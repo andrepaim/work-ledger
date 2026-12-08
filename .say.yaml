@@ -1,0 +1,12 @@
+# The gates, as sayt verbs. Each runs the npm script of the same job, so the two never drift.
+say:
+  self:
+    version: "v0.51.1"
+    verbs: [mutate]
+  lint:
+    rulemap:
+      app:
+        cmds:
+          - do: "mise exec -- npm run lint"
+  mutate:
+    do: "mise exec -- npm run mutate"

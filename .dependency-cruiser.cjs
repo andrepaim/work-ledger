@@ -1,0 +1,54 @@
+/** Which part of the code may depend on which. `npm run lint` fails on any violation. */
+module.exports = {
+  forbidden: [
+    {
+      name: "core-is-pure",
+      comment:
+        "The core computes from its arguments. It uses no Node built-in: no files, network, clock, process or randomness.",
+      severity: "error",
+      from: { path: "^src/core/" },
+      to: { dependencyTypes: ["core"] },
+    },
+    {
+      name: "core-stands-alone",
+      comment: "The core depends on nothing outside itself: no other part of the app and no package.",
+      severity: "error",
+      from: { path: "^src/core/" },
+      to: { pathNot: "^src/core/" },
+    },
+    {
+      name: "src-not-to-tests-or-scripts",
+      comment: "Shipped code never depends on tests or on development scripts.",
+      severity: "error",
+      from: { path: "^src/" },
+      to: { path: "^(test|scripts)/" },
+    },
+    {
+      name: "src-not-to-dev-packages",
+      comment: "Shipped code depends only on packages listed under dependencies.",
+      severity: "error",
+      from: { path: "^src/" },
+      to: { dependencyTypes: ["npm-dev", "npm-optional", "npm-peer", "npm-no-pkg", "npm-unknown"] },
+    },
+    {
+      name: "no-circular",
+      comment: "Two modules that need each other are one module, or share a third.",
+      severity: "error",
+      from: {},
+      to: { circular: true },
+    },
+    {
+      name: "not-to-unresolvable",
+      comment: "Every import resolves to a file or an installed package.",
+      severity: "error",
+      from: {},
+      to: { couldNotResolve: true },
+    },
+  ],
+  options: {
+    doNotFollow: { path: "node_modules" },
+    tsPreCompilationDeps: true,
+    tsConfig: { fileName: "tsconfig.json" },
+    enhancedResolveOptions: { exportsFields: ["exports"], conditionNames: ["import", "node", "default", "types"] },
+  },
+};

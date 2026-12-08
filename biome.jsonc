@@ -1,0 +1,51 @@
+{
+  "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
+  "vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
+  "files": { "includes": ["**", "!package-lock.json"] },
+  "formatter": { "enabled": true, "indentStyle": "space", "indentWidth": 2, "lineWidth": 120 },
+  // Prose is written by hand: the formatter would pad every table to its widest cell.
+  "markdown": { "formatter": { "enabled": false } },
+  "assist": { "enabled": true, "actions": { "source": { "organizeImports": "on" } } },
+  "linter": {
+    "enabled": true,
+    "domains": { "test": "recommended", "project": "recommended" },
+    "rules": {
+      "complexity": { "noExcessiveCognitiveComplexity": "error" },
+      "correctness": { "noUnusedImports": "error", "noUnusedVariables": "error" },
+      "style": { "noNonNullAssertion": "error", "noParameterAssign": "error", "useNumberNamespace": "error" },
+      "suspicious": { "noExplicitAny": "error", "noImportCycles": "error" },
+      "nursery": { "noFloatingPromises": "error", "noMisusedPromises": "error" }
+    }
+  },
+  "plugins": [{ "path": "./lint/core-no-random.grit", "includes": ["src/core/**"] }],
+  "overrides": [
+    {
+      // The core computes; it never reads a clock, the environment, the network or the console. Values come in as arguments.
+      "includes": ["src/core/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedGlobals": {
+              "level": "error",
+              "options": {
+                "deniedGlobals": {
+                  "Date": "The core reads no clock: take the date or instant as an argument.",
+                  "performance": "The core reads no clock: take the instant as an argument.",
+                  "setTimeout": "The core schedules nothing: return what should happen and let the caller schedule it.",
+                  "setInterval": "The core schedules nothing: return what should happen and let the caller schedule it.",
+                  "setImmediate": "The core schedules nothing: return what should happen and let the caller schedule it.",
+                  "queueMicrotask": "The core schedules nothing: return what should happen and let the caller schedule it.",
+                  "process": "The core reads no environment: take the value as an argument.",
+                  "console": "The core prints nothing: return the value and let the caller report it.",
+                  "fetch": "The core reaches no network: take the data as an argument.",
+                  "crypto": "The core takes no randomness of its own: take the value as an argument.",
+                  "globalThis": "The core uses no ambient state: take the value as an argument."
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

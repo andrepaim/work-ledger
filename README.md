@@ -1,0 +1,36 @@
+# work-ledger
+
+Financial management for small service businesses. The product is described in [docs/design.md](docs/design.md); what is
+already proven is listed in [docs/acceptance.md](docs/acceptance.md).
+
+## Checks
+
+Every change passes these checks before it lands. Each one exits non-zero when it fails.
+
+| Command | What it checks |
+|---|---|
+| `npm run lint` | Strict types, formatting and code rules, the boundaries between modules, and that acceptance claims and tests match. |
+| `npm test` | Unit and property tests. |
+| `npm run mutate` | Mutation testing: every artificial change to the code must break some test. The threshold is 100%. |
+| `npm run build` | Compiles `src/` to `dist/`. |
+| `npm run check` | `lint`, `test` and `mutate`, in that order. |
+
+The same steps run as `./saytw lint`, `./saytw test`, `./saytw build` and `./saytw mutate`.
+
+### Rules that `lint` enforces
+
+- **The core is pure.** `src/core/` computes from its arguments: it reads no clock, environment, network or file, takes no
+  randomness of its own, and depends on nothing outside itself. The rules live in `biome.jsonc`, `lint/` and
+  `.dependency-cruiser.cjs`.
+- **Every acceptance claim has a test.** Each line of `docs/acceptance.md` ends with a `{#accept-...}` identifier that a test
+  cites in its title. A claim with no test, or a test citing an identifier that does not exist, fails.
+
+## Setting up a machine
+
+```sh
+./saytw setup   # installs the Node version pinned in .mise.toml
+npm ci
+npm run check
+```
+
+Requires Node 22.18 or newer. `./saytw` downloads [sayt](https://github.com/bonisoft3/sayt) on first run.

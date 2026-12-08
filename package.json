@@ -1,0 +1,33 @@
+{
+  "name": "work-ledger",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "format": "biome check --write .",
+    "lint:code": "biome ci --error-on-warnings .",
+    "lint:boundaries": "depcruise src test scripts",
+    "lint:acceptance": "node scripts/check-acceptance.ts",
+    "lint": "npm run typecheck && npm run lint:code && npm run lint:boundaries && npm run lint:acceptance",
+    "build": "tsc -p tsconfig.build.json",
+    "test": "vitest run",
+    "mutate": "stryker run",
+    "check": "npm run lint && npm test && npm run mutate"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.10",
+    "@stryker-mutator/core": "10.1.1",
+    "@stryker-mutator/typescript-checker": "10.1.1",
+    "@stryker-mutator/vitest-runner": "10.1.1",
+    "@types/node": "22.20.7",
+    "dependency-cruiser": "18.9.0",
+    "fast-check": "4.11.0",
+    "typescript": "5.9.3",
+    "vitest": "5.1.2"
+  }
+}
