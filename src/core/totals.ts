@@ -1,9 +1,17 @@
-import { available, type Ledger, openBalance, type Payment, type Purpose } from "./ledger.ts";
+import {
+  activeAllocations,
+  available,
+  type Ledger,
+  netAmount,
+  openBalance,
+  type Payment,
+  type Purpose,
+} from "./ledger.ts";
 import { type Centavos, sum } from "./money.ts";
 
 /**
  * Payments in one direction, split by what they were allocated to. Contract price, service, reimbursement and "to
- * identify" add up to the total. A reimbursement is money passing through, not money earned.
+ * identify" add up to the total, which is net of refunds. A reimbursement is money passing through, not money earned.
  */
 export type Flow = {
   readonly total: Centavos;
@@ -48,15 +56,19 @@ function flow(ledger: Ledger, payments: readonly Payment[]): Flow {
   const ids = new Set(payments.map((payment) => payment.id));
   const allocatedTo = (kind: Purpose["kind"]): Centavos => {
     const ofKind = new Set(ledger.obligations.filter((each) => each.purpose.kind === kind).map((each) => each.id));
-    const allocations = ledger.allocations.filter((each) => ids.has(each.payment) && ofKind.has(each.obligation));
+    const allocations = activeAllocations(ledger).filter(
+      (each) => ids.has(each.payment) && ofKind.has(each.obligation),
+    );
     return sum(allocations.map((each) => each.amount));
   };
   return {
-    total: sum(payments.map((payment) => payment.amount)),
+    total: sum(payments.map((payment) => netAmount(ledger, payment))),
     contract: allocatedTo("contract"),
     service: allocatedTo("service"),
     reimbursement: allocatedTo("reimbursement"),
     toIdentify: sum(payments.map((payment) => available(ledger, payment))),
-    declared: sum(payments.filter((payment) => payment.origin === "statement").map((payment) => payment.amount)),
+    declared: sum(
+      payments.filter((payment) => payment.origin === "statement").map((payment) => netAmount(ledger, payment)),
+    ),
   };
 }

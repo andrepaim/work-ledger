@@ -31,8 +31,16 @@ export type Payment = {
 
 /** The part of a payment that goes towards an obligation. */
 export type Allocation = {
+  readonly id: string;
   readonly payment: string;
   readonly obligation: string;
+  readonly amount: Centavos;
+};
+
+/** Money that went back to the payer of a payment. The payment keeps the amount it was made for. */
+export type Refund = {
+  readonly id: string;
+  readonly payment: string;
   readonly amount: Centavos;
 };
 
@@ -40,7 +48,10 @@ export type Allocation = {
 export type Ledger = {
   readonly payments: readonly Payment[];
   readonly obligations: readonly Obligation[];
+  /** Every allocation ever made. One whose identifier is in `withdrawals` is no longer in force. */
   readonly allocations: readonly Allocation[];
+  readonly withdrawals: readonly string[];
+  readonly refunds: readonly Refund[];
 };
 
 /** A fact a reimbursement cannot be recognised without. */
@@ -52,6 +63,7 @@ export type Refusal =
   | { readonly reason: "duplicate-id"; readonly id: string }
   | { readonly reason: "unknown-payment"; readonly id: string }
   | { readonly reason: "unknown-obligation"; readonly id: string }
+  | { readonly reason: "unknown-allocation"; readonly id: string }
   | { readonly reason: "other-job" }
   | { readonly reason: "job-already-confirmed"; readonly job: string }
   | { readonly reason: "exceeds-available"; readonly available: Centavos }
@@ -68,17 +80,28 @@ export type ReimbursementRequest = {
   readonly job: string;
 };
 
-export const emptyLedger: Ledger = { payments: [], obligations: [], allocations: [] };
+export const emptyLedger: Ledger = { payments: [], obligations: [], allocations: [], withdrawals: [], refunds: [] };
 
-/** How much of the payment is not yet allocated to any obligation. */
+/** The allocations in force: those made and not withdrawn. */
+export function activeAllocations(ledger: Ledger): readonly Allocation[] {
+  return ledger.allocations.filter((allocation) => !ledger.withdrawals.includes(allocation.id));
+}
+
+/** What the payment amounts to once its refunds are taken off. */
+export function netAmount(ledger: Ledger, payment: Payment): Centavos {
+  const refunded = ledger.refunds.filter((refund) => refund.payment === payment.id);
+  return centavos(payment.amount - sum(refunded.map((refund) => refund.amount)));
+}
+
+/** How much of the payment is neither refunded nor allocated to any obligation. */
 export function available(ledger: Ledger, payment: Payment): Centavos {
-  const allocated = ledger.allocations.filter((allocation) => allocation.payment === payment.id);
-  return centavos(payment.amount - sum(allocated.map((allocation) => allocation.amount)));
+  const allocated = activeAllocations(ledger).filter((allocation) => allocation.payment === payment.id);
+  return centavos(netAmount(ledger, payment) - sum(allocated.map((allocation) => allocation.amount)));
 }
 
 /** How much of the obligation no payment has been allocated to yet. */
 export function openBalance(ledger: Ledger, obligation: Obligation): Centavos {
-  const allocated = ledger.allocations.filter((allocation) => allocation.obligation === obligation.id);
+  const allocated = activeAllocations(ledger).filter((allocation) => allocation.obligation === obligation.id);
   return centavos(obligation.amount - sum(allocated.map((allocation) => allocation.amount)));
 }
 
@@ -135,6 +158,9 @@ export function allocate(ledger: Ledger, allocation: Allocation): Outcome<Ledger
   if (allocation.amount <= 0) {
     return refused({ reason: "amount-not-positive" });
   }
+  if (ledger.allocations.some((entry) => entry.id === allocation.id)) {
+    return refused({ reason: "duplicate-id", id: allocation.id });
+  }
   const payment = ledger.payments.find((entry) => entry.id === allocation.payment);
   if (payment === undefined) {
     return refused({ reason: "unknown-payment", id: allocation.payment });
@@ -155,6 +181,33 @@ export function allocate(ledger: Ledger, allocation: Allocation): Outcome<Ledger
     return refused({ reason: "exceeds-open-balance", open });
   }
   return accepted({ ...ledger, allocations: [...ledger.allocations, allocation] });
+}
+
+/** Takes an allocation out of force. It stays in the record, and its identifier is not used again. */
+export function withdraw(ledger: Ledger, allocationId: string): Outcome<Ledger, Refusal> {
+  if (!activeAllocations(ledger).some((allocation) => allocation.id === allocationId)) {
+    return refused({ reason: "unknown-allocation", id: allocationId });
+  }
+  return accepted({ ...ledger, withdrawals: [...ledger.withdrawals, allocationId] });
+}
+
+/** Records money going back to the payer, out of what the payment still has available. */
+export function recordRefund(ledger: Ledger, refund: Refund): Outcome<Ledger, Refusal> {
+  if (refund.amount <= 0) {
+    return refused({ reason: "amount-not-positive" });
+  }
+  if (ledger.refunds.some((entry) => entry.id === refund.id)) {
+    return refused({ reason: "duplicate-id", id: refund.id });
+  }
+  const payment = ledger.payments.find((entry) => entry.id === refund.payment);
+  if (payment === undefined) {
+    return refused({ reason: "unknown-payment", id: refund.payment });
+  }
+  const stillAvailable = available(ledger, payment);
+  if (refund.amount > stillAvailable) {
+    return refused({ reason: "exceeds-available", available: stillAvailable });
+  }
+  return accepted({ ...ledger, refunds: [...ledger.refunds, refund] });
 }
 
 type Entry = { readonly id: string; readonly amount: Centavos };

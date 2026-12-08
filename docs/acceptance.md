@@ -17,3 +17,5 @@ fails when a claim has no test or a test cites an identifier that is not listed 
 - Confirming a proposal applies every one of its changes to the ledger, or none of them when one is refused. {#accept-confirm-all-or-nothing}
 - Confirming the same proposal twice leaves one decision, the same allocations and the same totals. {#accept-confirm-idempotent}
 - A change made against an outdated version is refused and changes nothing. {#accept-stale-version-refused}
+- A refund lowers the original payment's net amount, keeps its history, and returns the deposit example's advance to zero. {#accept-refund-adjusts-payment}
+- Reopening a closed settlement creates a revision with a reason; the closed version stays readable, and a refund touching it opens a divergence. {#accept-reopen-is-revision}

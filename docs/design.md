@@ -374,7 +374,7 @@ nothing reaches. Rules a database can state are constraints as well as code.
 | 1. Obligations, payments and allocations (done) | Rules 1, 4 and 8 in the core, with the R$ 5,800 Friday and the deposit example as tests. No storage, no screens. | Claims 1 to 6 of section 9 |
 | 2. The job's totals (done) | Rules 2 and 3: what was received, by kind; what was paid; advances to recover; and "to identify" kept apart. | Claims 7 to 10 |
 | 3a. Proposals and decisions (done) | Rule 6 and the proposal's lifecycle: suggest, confirm, correct, reject, leave pending; and confirming a payment's job. | Claims 11, 12 and 15 |
-| 3b. Settlements and refunds | Rule 5 and the settlement's lifecycle: close, reopen as a revision, refund. | Claims 13 and 14 |
+| 3b. Settlements and refunds (done) | Rule 5 and the settlement's lifecycle: close, reopen as a revision, refund. | Claims 13 and 14 |
 
 After slice 3 the order is coarse and is settled at each review: storage with database constraints; the bank connector and
 rule 7; the conversation connector; extraction behind its interface; matching suggestions; the API and one screen at a time;

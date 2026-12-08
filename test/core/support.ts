@@ -42,8 +42,14 @@ export function owed(id: string, amount: number, fields: Partial<Obligation> = {
   return { id, debtor: "client", creditor: "contractor", amount: reais(amount), job: "kitchen", purpose, ...fields };
 }
 
-export function allocation(payment: Payment, obligation: Obligation, amount: number): Allocation {
-  return { payment: payment.id, obligation: obligation.id, amount: reais(amount) };
+/** An allocation named after the payment and the obligation it links, unless `id` says otherwise. */
+export function allocation(
+  payment: Payment,
+  obligation: Obligation,
+  amount: number,
+  id = `${payment.id}-to-${obligation.id}`,
+): Allocation {
+  return { id, payment: payment.id, obligation: obligation.id, amount: reais(amount) };
 }
 
 export function ledgerOf(

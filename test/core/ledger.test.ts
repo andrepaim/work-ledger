@@ -5,10 +5,13 @@ import {
   assignJob,
   available,
   emptyLedger,
+  netAmount,
   openBalance,
   recordObligation,
   recordPayment,
+  recordRefund,
   reimbursement,
+  withdraw,
 } from "../../src/core/ledger.ts";
 import { centavos } from "../../src/core/money.ts";
 import { accepted, allocation, ledgerOf, owed, paid, reais } from "./support.ts";
@@ -55,20 +58,22 @@ describe("accept-allocation-within-payment: a payment is never allocated beyond 
   it.each([0, -1])("refuses an allocation of %s centavos", (amount) => {
     const ledger = ledgerOf([transfer], [stage]);
 
-    expect(allocate(ledger, { payment: transfer.id, obligation: stage.id, amount: centavos(amount) })).toEqual({
-      ok: false,
-      refusal: { reason: "amount-not-positive" },
-    });
+    expect(allocate(ledger, { id: "a", payment: transfer.id, obligation: stage.id, amount: centavos(amount) })).toEqual(
+      {
+        ok: false,
+        refusal: { reason: "amount-not-positive" },
+      },
+    );
   });
 
   it("refuses an allocation that names a payment or an obligation the ledger does not hold", () => {
     const ledger = ledgerOf([transfer], [stage]);
 
-    expect(allocate(ledger, { payment: "missing", obligation: stage.id, amount: reais(1) })).toEqual({
+    expect(allocate(ledger, { id: "a", payment: "missing", obligation: stage.id, amount: reais(1) })).toEqual({
       ok: false,
       refusal: { reason: "unknown-payment", id: "missing" },
     });
-    expect(allocate(ledger, { payment: transfer.id, obligation: "missing", amount: reais(1) })).toEqual({
+    expect(allocate(ledger, { id: "a", payment: transfer.id, obligation: "missing", amount: reais(1) })).toEqual({
       ok: false,
       refusal: { reason: "unknown-obligation", id: "missing" },
     });
@@ -94,6 +99,7 @@ describe("accept-allocation-within-payment: a payment is never allocated beyond 
           const before = structuredClone(ledger);
           const fits = amount > 0 && amount <= (left[payment] ?? 0) && amount <= (open[obligation] ?? 0);
           const outcome = allocate(ledger, {
+            id: `a${ledger.allocations.length}`,
             payment: `p${payment}`,
             obligation: `o${obligation}`,
             amount: centavos(amount),
@@ -287,6 +293,8 @@ describe("recording payments and obligations", () => {
       payments: [first, second],
       obligations: [stage, extra],
       allocations: [],
+      withdrawals: [],
+      refunds: [],
     });
   });
 
@@ -335,8 +343,8 @@ describe("recording payments and obligations", () => {
     accepted(recordObligation(ledger, owed("more", 5)));
     accepted(allocate(ledger, allocation(transfer, stage, 10)));
 
-    expect(ledger).toEqual({ payments: [transfer], obligations: [stage], allocations: [] });
-    expect(emptyLedger).toEqual({ payments: [], obligations: [], allocations: [] });
+    expect(ledger).toEqual({ ...emptyLedger, payments: [transfer], obligations: [stage] });
+    expect(emptyLedger).toEqual({ payments: [], obligations: [], allocations: [], withdrawals: [], refunds: [] });
   });
 });
 
@@ -390,6 +398,124 @@ describe("confirming the job of a payment", () => {
     expect(assignJob(ledgerOf([paid("transfer", 100)], []), "transfer", "bathroom")).toEqual({
       ok: false,
       refusal: { reason: "job-already-confirmed", job: "kitchen" },
+    });
+  });
+});
+
+describe("allocations have an identity", () => {
+  const transfer = paid("transfer", 800);
+  const stage = owed("stage", 5000);
+
+  it("refuses a second allocation under an identifier already used, even a withdrawn one", () => {
+    const first = allocation(transfer, stage, 100, "first");
+    const allocated = ledgerOf([transfer], [stage], [first]);
+    const refusal = { ok: false, refusal: { reason: "duplicate-id", id: "first" } };
+
+    expect(allocate(allocated, allocation(transfer, stage, 50, "first"))).toEqual(refusal);
+    expect(allocate(accepted(withdraw(allocated, "first")), allocation(transfer, stage, 50, "first"))).toEqual(refusal);
+  });
+});
+
+describe("withdrawing an allocation", () => {
+  const transfer = paid("transfer", 800);
+  const gravel = owed("gravel", 480);
+  const sand = owed("sand", 320);
+  const toGravel = allocation(transfer, gravel, 480);
+  const toSand = allocation(transfer, sand, 320);
+  const settled = ledgerOf([transfer], [gravel, sand], [toGravel, toSand]);
+
+  it("gives the amount back to the payment and reopens the obligation, leaving other allocations alone", () => {
+    const ledger = accepted(withdraw(settled, toGravel.id));
+
+    expect(available(ledger, transfer)).toBe(reais(480));
+    expect(openBalance(ledger, gravel)).toBe(reais(480));
+    expect(openBalance(ledger, sand)).toBe(0);
+  });
+
+  it("keeps the allocation in the record, marked as withdrawn", () => {
+    const ledger = accepted(withdraw(settled, toGravel.id));
+
+    expect(ledger.allocations).toEqual([toGravel, toSand]);
+    expect(ledger.withdrawals).toEqual([toGravel.id]);
+  });
+
+  it("refuses an allocation the ledger does not hold, or one already withdrawn", () => {
+    const refusal = (id: string) => ({ ok: false, refusal: { reason: "unknown-allocation", id } });
+
+    expect(withdraw(settled, "missing")).toEqual(refusal("missing"));
+    expect(withdraw(accepted(withdraw(settled, toGravel.id)), toGravel.id)).toEqual(refusal(toGravel.id));
+  });
+});
+
+describe("accept-refund-adjusts-payment: a refund lowers what the original payment amounts to", () => {
+  const deposit = paid("deposit", 100, { payer: "customer", receiver: "salon", job: "appointment" });
+  const booked = ledgerOf([deposit], []);
+  const returned = { id: "returned", payment: "deposit", amount: reais(100) };
+
+  it("returns the deposit example's advance to zero when the salon gives the R$ 100 back", () => {
+    const ledger = accepted(recordRefund(booked, returned));
+
+    expect(netAmount(ledger, deposit)).toBe(0);
+    expect(available(ledger, deposit)).toBe(0);
+  });
+
+  it("keeps the history: the payment as it was made, and each refund", () => {
+    const half = { id: "half", payment: "deposit", amount: reais(40) };
+    const rest = { id: "rest", payment: "deposit", amount: reais(60) };
+    const ledger = accepted(recordRefund(accepted(recordRefund(booked, half)), rest));
+
+    expect(ledger.payments).toEqual([deposit]);
+    expect(ledger.refunds).toEqual([half, rest]);
+    expect(netAmount(ledger, deposit)).toBe(0);
+  });
+
+  it("lowers only the payment it refers to", () => {
+    const other = paid("other", 30, { payer: "customer", receiver: "salon", job: "appointment" });
+    const ledger = accepted(recordRefund(ledgerOf([deposit, other], []), returned));
+
+    expect(netAmount(ledger, other)).toBe(reais(30));
+    expect(available(ledger, other)).toBe(reais(30));
+  });
+
+  it("refuses a refund above what the payment still has available, and says how much that is", () => {
+    const partly = accepted(recordRefund(booked, { id: "part", payment: "deposit", amount: reais(40) }));
+
+    expect(recordRefund(partly, { id: "more", payment: "deposit", amount: reais(60.01) })).toEqual({
+      ok: false,
+      refusal: { reason: "exceeds-available", available: reais(60) },
+    });
+    expect(recordRefund(partly, { id: "more", payment: "deposit", amount: reais(60) }).ok).toBe(true);
+  });
+
+  it("refuses to refund money that is allocated, until the allocation is withdrawn", () => {
+    const visit = owed("visit", 250, { debtor: "customer", creditor: "salon", job: "appointment" });
+    const used = allocation(deposit, visit, 100);
+    const attended = ledgerOf([deposit], [visit], [used]);
+
+    expect(recordRefund(attended, returned)).toEqual({
+      ok: false,
+      refusal: { reason: "exceeds-available", available: reais(0) },
+    });
+    expect(recordRefund(accepted(withdraw(attended, used.id)), returned).ok).toBe(true);
+  });
+
+  it.each([0, -1])("refuses a refund of %s centavos", (amount) => {
+    expect(recordRefund(booked, { ...returned, amount: centavos(amount) })).toEqual({
+      ok: false,
+      refusal: { reason: "amount-not-positive" },
+    });
+  });
+
+  it("refuses a refund of a payment the ledger does not hold, or under an identifier already used", () => {
+    const once = accepted(recordRefund(booked, { ...returned, amount: reais(10) }));
+
+    expect(recordRefund(booked, { ...returned, payment: "missing" })).toEqual({
+      ok: false,
+      refusal: { reason: "unknown-payment", id: "missing" },
+    });
+    expect(recordRefund(once, { ...returned, amount: reais(10) })).toEqual({
+      ok: false,
+      refusal: { reason: "duplicate-id", id: "returned" },
     });
   });
 });

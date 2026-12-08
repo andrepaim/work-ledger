@@ -1,9 +1,9 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { allocate, type Ledger, type Obligation, type Payment } from "../../src/core/ledger.ts";
+import { allocate, type Ledger, type Obligation, type Payment, recordRefund, withdraw } from "../../src/core/ledger.ts";
 import { centavos, sum } from "../../src/core/money.ts";
 import { type Flow, jobTotals } from "../../src/core/totals.ts";
-import { allocation, ledgerOf, owed, paid, reais } from "./support.ts";
+import { accepted, allocation, ledgerOf, owed, paid, reais } from "./support.ts";
 
 // The invented Friday of the design document, seen by the contractor.
 
@@ -60,6 +60,35 @@ describe("accept-received-by-kind: what the business received for a job, split b
       total: reais(250),
       service: reais(250),
     });
+  });
+
+  it("takes a refund off what was received", () => {
+    const transfer = paid("transfer", 900);
+    const inCash = paid("in-cash", 40, { origin: "statement" });
+    const ledger = [
+      { id: "back", payment: "transfer", amount: reais(50) },
+      { id: "cash-back", payment: "in-cash", amount: reais(10) },
+    ].reduce((current, refund) => accepted(recordRefund(current, refund)), ledgerOf([transfer, inCash], []));
+
+    expect(kitchen(ledger).received).toEqual({
+      ...nothing,
+      total: reais(880),
+      toIdentify: reais(880),
+      declared: reais(30),
+    });
+  });
+
+  it("stops counting an allocation once it is withdrawn", () => {
+    const ledger = accepted(withdraw(friday, "reimbursed-to-gravel"));
+
+    expect(kitchen(ledger).received).toEqual({
+      ...nothing,
+      total: reais(5800),
+      contract: reais(5000),
+      reimbursement: reais(320),
+      toIdentify: reais(480),
+    });
+    expect(kitchen(ledger).advancesToRecover).toBe(reais(480));
   });
 
   it("leaves out money the business did not receive", () => {
@@ -200,14 +229,16 @@ describe("the totals of any ledger", () => {
   });
   const obligation = fc.record({ amount, pair, job: fc.constantFrom(...jobs), kind: fc.constantFrom(...kinds) });
   const attempt = fc.record({ payment: fc.nat(4), obligation: fc.nat(4), amount });
+  const undo = fc.record({ withdraw: fc.nat(8), refund: fc.nat(4), amount });
 
   const ledgers = fc
     .tuple(
       fc.array(payment, { maxLength: 5 }),
       fc.array(obligation, { maxLength: 5 }),
       fc.array(attempt, { maxLength: 25 }),
+      fc.array(undo, { maxLength: 6 }),
     )
-    .map(([payments, obligations, attempts]) => {
+    .map(([payments, obligations, attempts, undone]) => {
       const paidList = payments.map(
         ({ amount, pair: [payer, receiver], job, origin }, index): Payment => ({
           id: `p${index}`,
@@ -228,9 +259,10 @@ describe("the totals of any ledger", () => {
           purpose: kind === "reimbursement" ? { kind, item: `item${index}` } : { kind },
         }),
       );
-      return attempts.reduce(
+      const allocated = attempts.reduce(
         (ledger, each) => {
           const outcome = allocate(ledger, {
+            id: `a${ledger.allocations.length}`,
             payment: `p${each.payment}`,
             obligation: `o${each.obligation}`,
             amount: centavos(each.amount),
@@ -239,6 +271,16 @@ describe("the totals of any ledger", () => {
         },
         ledgerOf(paidList, owedList),
       );
+      return undone.reduce((ledger, each, index) => {
+        const withdrawn = withdraw(ledger, `a${each.withdraw}`);
+        const before = withdrawn.ok ? withdrawn.value : ledger;
+        const refunded = recordRefund(before, {
+          id: `r${index}`,
+          payment: `p${each.refund}`,
+          amount: centavos(each.amount),
+        });
+        return refunded.ok ? refunded.value : before;
+      }, allocated);
     });
 
   const amountsOf = (entries: readonly { readonly amount: number }[]) =>
@@ -264,10 +306,15 @@ describe("the totals of any ledger", () => {
         const incoming = inJob.filter((each) => each.receiver === "contractor");
         const outgoing = inJob.filter((each) => each.payer === "contractor");
 
-        expect(received.total).toBe(amountsOf(incoming));
-        expect(paidOut.total).toBe(amountsOf(outgoing));
-        expect(received.declared).toBe(amountsOf(incoming.filter((each) => each.origin === "statement")));
-        expect(paidOut.declared).toBe(amountsOf(outgoing.filter((each) => each.origin === "statement")));
+        const net = (payments: readonly Payment[]) => {
+          const ids = new Set(payments.map((each) => each.id));
+          return amountsOf(payments) - amountsOf(ledger.refunds.filter((each) => ids.has(each.payment)));
+        };
+
+        expect(received.total).toBe(net(incoming));
+        expect(paidOut.total).toBe(net(outgoing));
+        expect(received.declared).toBe(net(incoming.filter((each) => each.origin === "statement")));
+        expect(paidOut.declared).toBe(net(outgoing.filter((each) => each.origin === "statement")));
       }),
     );
   });
@@ -279,7 +326,8 @@ describe("the totals of any ledger", () => {
           (each) => each.job === job && each.creditor === "contractor" && each.purpose.kind === "reimbursement",
         );
         const ids = new Set(advances.map((each) => each.id));
-        const recovered = amountsOf(ledger.allocations.filter((each) => ids.has(each.obligation)));
+        const inForce = ledger.allocations.filter((each) => !ledger.withdrawals.includes(each.id));
+        const recovered = amountsOf(inForce.filter((each) => ids.has(each.obligation)));
 
         expect(jobTotals(ledger, "contractor", job).advancesToRecover + recovered).toBe(amountsOf(advances));
       }),

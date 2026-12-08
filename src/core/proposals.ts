@@ -5,9 +5,12 @@ import {
   type Ledger,
   type Obligation,
   type Payment,
+  type Refund,
   type Refusal,
   recordObligation,
   recordPayment,
+  recordRefund,
+  withdraw,
 } from "./ledger.ts";
 import { accepted, type Outcome, refused } from "./outcome.ts";
 
@@ -16,7 +19,9 @@ export type Change =
   | { readonly kind: "record-payment"; readonly payment: Payment }
   | { readonly kind: "record-obligation"; readonly obligation: Obligation }
   | { readonly kind: "allocate"; readonly allocation: Allocation }
-  | { readonly kind: "assign-job"; readonly payment: string; readonly job: string };
+  | { readonly kind: "assign-job"; readonly payment: string; readonly job: string }
+  | { readonly kind: "withdraw"; readonly allocation: string }
+  | { readonly kind: "refund"; readonly refund: Refund };
 
 export type ProposalState = "suggested" | "pending" | "confirmed" | "corrected" | "rejected";
 
@@ -163,5 +168,9 @@ function applyOne(ledger: Ledger, change: Change): Outcome<Ledger, Refusal> {
       return allocate(ledger, change.allocation);
     case "assign-job":
       return assignJob(ledger, change.payment, change.job);
+    case "withdraw":
+      return withdraw(ledger, change.allocation);
+    case "refund":
+      return recordRefund(ledger, change.refund);
   }
 }

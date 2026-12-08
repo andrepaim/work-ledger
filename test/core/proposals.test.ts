@@ -121,6 +121,29 @@ describe("accept-confirm-all-or-nothing: confirming applies every change of a pr
     expect(openBalance(ledger, visit)).toBe(0);
   });
 
+  it("undoes a confirmed allocation and refunds the money in one decision, or does neither", () => {
+    const confirmed = accepted(decide(suggested, command("click-1", "confirm")));
+    const undo = (amount: number): readonly Change[] => [
+      { kind: "withdraw", allocation: "transfer-to-gravel" },
+      { kind: "refund", refund: { id: "returned", payment: "transfer", amount: reais(amount) } },
+    ];
+    const decideOn = (changes: readonly Change[]) =>
+      decide(accepted(suggest(confirmed, { id: "undo", changes })), {
+        ...command("click-2", "confirm"),
+        proposal: "undo",
+      });
+
+    expect(decideOn(undo(480.01))).toEqual({
+      ok: false,
+      refusal: { reason: "change-refused", index: 1, refusal: { reason: "exceeds-available", available: reais(480) } },
+    });
+
+    const { ledger } = accepted(decideOn(undo(480)));
+
+    expect(openBalance(ledger, gravel)).toBe(reais(480));
+    expect(available(ledger, transfer)).toBe(0);
+  });
+
   it("leaves every other proposal as it was", () => {
     const two = accepted(suggest(suggested, { id: "another", changes: coversGravelOnly }));
     const books = accepted(decide(two, command("click-1", "reject")));
