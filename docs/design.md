@@ -371,7 +371,7 @@ nothing reaches. Rules a database can state are constraints as well as code.
 | Slice | Delivers | Proves |
 |---|---|---|
 | 0. Gates (done) | The pipeline, and the money type. | `accept-money-exact` |
-| 1. Obligations, payments and allocations | Rules 1, 4 and 8 in the core, with the R$ 5,800 Friday and the deposit example as tests. No storage, no screens. | Claims 1 to 6 of section 9 |
+| 1. Obligations, payments and allocations (done) | Rules 1, 4 and 8 in the core, with the R$ 5,800 Friday and the deposit example as tests. No storage, no screens. | Claims 1 to 6 of section 9 |
 | 2. The job's totals | Rules 2 and 3: what was received, by kind; what was paid; advances to recover; and "to identify" kept apart. | Claims 7 to 10 |
 | 3. Decisions and settlements | Rules 5 and 6 and the three lifecycles: propose, confirm, correct, close, reopen, refund. | Claims 11 to 14 |
 
@@ -386,7 +386,7 @@ These are the claims the first three slices will prove. Later slices add theirs 
 | # | Identifier | Claim | Rule |
 |---|---|---|---|
 | 1 | `accept-allocation-within-payment` | The active allocations of a payment never exceed its available amount; an allocation that would is refused. | 1 |
-| 2 | `accept-open-balance` | An obligation's open balance is its recognised amount minus its confirmed allocations: a R$ 500 obligation with R$ 300 allocated shows R$ 200 open. | 1 |
+| 2 | `accept-open-balance` | An obligation's open balance is its recognised amount minus its confirmed allocations and never goes below zero: a R$ 500 obligation with R$ 300 allocated shows R$ 200 open, and an allocation above the open balance is refused. | 1 |
 | 3 | `accept-split-payment` | One R$ 800 payment allocated R$ 480 and R$ 320 settles both obligations and has nothing left available. | 1 |
 | 4 | `accept-excess-to-identify` | A R$ 900 payment with R$ 850 allocated shows R$ 50 available to identify. | 1 |
 | 5 | `accept-reimbursement-needs-parties` | A reimbursement obligation is refused unless it names who paid up front, who repays and the item. | 4 |

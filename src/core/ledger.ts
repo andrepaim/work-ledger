@@ -1,0 +1,149 @@
+import { type Centavos, centavos, sum } from "./money.ts";
+import { accepted, type Outcome, refused } from "./outcome.ts";
+
+/** Why an amount is owed. A reimbursement always points at the item that was paid for up front. */
+export type Purpose =
+  | { readonly kind: "reimbursement"; readonly item: string }
+  | { readonly kind: "contract" }
+  | { readonly kind: "service" };
+
+/** What the debtor owes the creditor. */
+export type Obligation = {
+  readonly id: string;
+  readonly debtor: string;
+  readonly creditor: string;
+  readonly amount: Centavos;
+  readonly purpose: Purpose;
+};
+
+/** Money that moved from the payer to the receiver. */
+export type Payment = {
+  readonly id: string;
+  readonly payer: string;
+  readonly receiver: string;
+  readonly amount: Centavos;
+};
+
+/** The part of a payment that goes towards an obligation. */
+export type Allocation = {
+  readonly payment: string;
+  readonly obligation: string;
+  readonly amount: Centavos;
+};
+
+/** Everything recorded so far. A change returns a new ledger and leaves the one it was given as it was. */
+export type Ledger = {
+  readonly payments: readonly Payment[];
+  readonly obligations: readonly Obligation[];
+  readonly allocations: readonly Allocation[];
+};
+
+/** A fact a reimbursement cannot be recognised without. */
+export type ReimbursementFact = "who-paid-up-front" | "who-repays" | "item";
+
+export type Refusal =
+  | { readonly reason: "amount-not-positive" }
+  | { readonly reason: "same-party" }
+  | { readonly reason: "duplicate-id"; readonly id: string }
+  | { readonly reason: "unknown-payment"; readonly id: string }
+  | { readonly reason: "unknown-obligation"; readonly id: string }
+  | { readonly reason: "exceeds-available"; readonly available: Centavos }
+  | { readonly reason: "exceeds-open-balance"; readonly open: Centavos }
+  | { readonly reason: "reimbursement-incomplete"; readonly missing: readonly ReimbursementFact[] };
+
+/** A request to be repaid, as far as it is known. A receipt alone does not say who paid or who repays. */
+export type ReimbursementRequest = {
+  readonly id: string;
+  readonly amount: Centavos;
+  readonly paidUpFrontBy: string | undefined;
+  readonly repaidBy: string | undefined;
+  readonly item: string | undefined;
+};
+
+export const emptyLedger: Ledger = { payments: [], obligations: [], allocations: [] };
+
+/** How much of the payment is not yet allocated to any obligation. */
+export function available(ledger: Ledger, payment: Payment): Centavos {
+  const allocated = ledger.allocations.filter((allocation) => allocation.payment === payment.id);
+  return centavos(payment.amount - sum(allocated.map((allocation) => allocation.amount)));
+}
+
+/** How much of the obligation no payment has been allocated to yet. */
+export function openBalance(ledger: Ledger, obligation: Obligation): Centavos {
+  const allocated = ledger.allocations.filter((allocation) => allocation.obligation === obligation.id);
+  return centavos(obligation.amount - sum(allocated.map((allocation) => allocation.amount)));
+}
+
+export function recordPayment(ledger: Ledger, payment: Payment): Outcome<Ledger, Refusal> {
+  const refusal = refusalToRecord(ledger.payments, payment, payment.payer, payment.receiver);
+  return refusal ? refused(refusal) : accepted({ ...ledger, payments: [...ledger.payments, payment] });
+}
+
+export function recordObligation(ledger: Ledger, obligation: Obligation): Outcome<Ledger, Refusal> {
+  const refusal = refusalToRecord(ledger.obligations, obligation, obligation.debtor, obligation.creditor);
+  return refusal ? refused(refusal) : accepted({ ...ledger, obligations: [...ledger.obligations, obligation] });
+}
+
+/** Turns a reimbursement request into an obligation, once it says who paid up front, who repays and for which item. */
+export function reimbursement(request: ReimbursementRequest): Outcome<Obligation, Refusal> {
+  const { id, amount, paidUpFrontBy, repaidBy, item } = request;
+  if (isNamed(paidUpFrontBy) && isNamed(repaidBy) && isNamed(item)) {
+    return accepted({
+      id,
+      debtor: repaidBy,
+      creditor: paidUpFrontBy,
+      amount,
+      purpose: { kind: "reimbursement", item },
+    });
+  }
+  const facts: readonly (readonly [ReimbursementFact, string | undefined])[] = [
+    ["who-paid-up-front", paidUpFrontBy],
+    ["who-repays", repaidBy],
+    ["item", item],
+  ];
+  const missing = facts.filter(([, value]) => !isNamed(value)).map(([fact]) => fact);
+  return refused({ reason: "reimbursement-incomplete", missing });
+}
+
+/** Puts part of a payment towards an obligation, within what the payment has available and the obligation has open. */
+export function allocate(ledger: Ledger, allocation: Allocation): Outcome<Ledger, Refusal> {
+  if (allocation.amount <= 0) {
+    return refused({ reason: "amount-not-positive" });
+  }
+  const payment = ledger.payments.find((entry) => entry.id === allocation.payment);
+  if (payment === undefined) {
+    return refused({ reason: "unknown-payment", id: allocation.payment });
+  }
+  const obligation = ledger.obligations.find((entry) => entry.id === allocation.obligation);
+  if (obligation === undefined) {
+    return refused({ reason: "unknown-obligation", id: allocation.obligation });
+  }
+  const stillAvailable = available(ledger, payment);
+  if (allocation.amount > stillAvailable) {
+    return refused({ reason: "exceeds-available", available: stillAvailable });
+  }
+  const open = openBalance(ledger, obligation);
+  if (allocation.amount > open) {
+    return refused({ reason: "exceeds-open-balance", open });
+  }
+  return accepted({ ...ledger, allocations: [...ledger.allocations, allocation] });
+}
+
+type Entry = { readonly id: string; readonly amount: Centavos };
+
+function refusalToRecord(recorded: readonly Entry[], entry: Entry, from: string, to: string): Refusal | undefined {
+  if (entry.amount <= 0) {
+    return { reason: "amount-not-positive" };
+  }
+  if (from === to) {
+    return { reason: "same-party" };
+  }
+  if (recorded.some((other) => other.id === entry.id)) {
+    return { reason: "duplicate-id", id: entry.id };
+  }
+  return undefined;
+}
+
+function isNamed(value: string | undefined): value is string {
+  return value !== undefined && value.trim() !== "";
+}
