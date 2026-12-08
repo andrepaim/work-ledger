@@ -14,3 +14,6 @@ fails when a claim has no test or a test cites an identifier that is not listed 
 - The R$ 800 of material paid up front shows as an advance to recover until the reimbursement is allocated, and as recovered after. {#accept-advance-to-recover}
 - Recording R$ 1,200 paid to an electrician shows it under the job's costs as the contractor's statement, and leaves the R$ 5,800 received unchanged. {#accept-declared-cost-separate}
 - A payment whose job is not confirmed is in no job's total and cannot be allocated to an obligation; one confirmed to the job without a purpose counts under "to identify". {#accept-uncertain-job-excluded}
+- Confirming a proposal applies every one of its changes to the ledger, or none of them when one is refused. {#accept-confirm-all-or-nothing}
+- Confirming the same proposal twice leaves one decision, the same allocations and the same totals. {#accept-confirm-idempotent}
+- A change made against an outdated version is refused and changes nothing. {#accept-stale-version-refused}

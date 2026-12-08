@@ -53,6 +53,7 @@ export type Refusal =
   | { readonly reason: "unknown-payment"; readonly id: string }
   | { readonly reason: "unknown-obligation"; readonly id: string }
   | { readonly reason: "other-job" }
+  | { readonly reason: "job-already-confirmed"; readonly job: string }
   | { readonly reason: "exceeds-available"; readonly available: Centavos }
   | { readonly reason: "exceeds-open-balance"; readonly open: Centavos }
   | { readonly reason: "reimbursement-incomplete"; readonly missing: readonly ReimbursementFact[] };
@@ -89,6 +90,19 @@ export function recordPayment(ledger: Ledger, payment: Payment): Outcome<Ledger,
 export function recordObligation(ledger: Ledger, obligation: Obligation): Outcome<Ledger, Refusal> {
   const refusal = refusalToRecord(ledger.obligations, obligation, obligation.debtor, obligation.creditor);
   return refusal ? refused(refusal) : accepted({ ...ledger, obligations: [...ledger.obligations, obligation] });
+}
+
+/** Confirms the job of a payment that had none. A payment already confirmed to a job keeps it. */
+export function assignJob(ledger: Ledger, paymentId: string, job: string): Outcome<Ledger, Refusal> {
+  const payment = ledger.payments.find((entry) => entry.id === paymentId);
+  if (payment === undefined) {
+    return refused({ reason: "unknown-payment", id: paymentId });
+  }
+  if (payment.job !== undefined) {
+    return refused({ reason: "job-already-confirmed", job: payment.job });
+  }
+  const payments = ledger.payments.map((entry) => (entry === payment ? { ...payment, job } : entry));
+  return accepted({ ...ledger, payments });
 }
 
 /** Turns a reimbursement request into an obligation, once it says who paid up front, who repays and for which item. */

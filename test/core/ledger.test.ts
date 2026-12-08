@@ -2,6 +2,7 @@ import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import {
   allocate,
+  assignJob,
   available,
   emptyLedger,
   openBalance,
@@ -357,6 +358,38 @@ describe("accept-uncertain-job-excluded: a payment goes only to obligations of t
     expect(allocate(ledgerOf([uncertain], [stage]), allocation(uncertain, stage, 100))).toEqual({
       ok: false,
       refusal: { reason: "other-job" },
+    });
+  });
+});
+
+describe("confirming the job of a payment", () => {
+  const uncertain = paid("uncertain", 100, { job: undefined });
+  const other = paid("other", 50, { job: undefined });
+
+  it("assigns the job to that payment only, and keeps the order of the payments", () => {
+    const ledger = accepted(assignJob(ledgerOf([other, uncertain], []), "uncertain", "kitchen"));
+
+    expect(ledger.payments).toEqual([other, { ...uncertain, job: "kitchen" }]);
+  });
+
+  it("lets the payment be allocated to the job's obligations afterwards", () => {
+    const stage = owed("stage", 5000);
+    const assigned = accepted(assignJob(ledgerOf([uncertain], [stage]), "uncertain", "kitchen"));
+
+    expect(allocate(assigned, allocation(uncertain, stage, 100)).ok).toBe(true);
+  });
+
+  it("refuses a payment the ledger does not hold", () => {
+    expect(assignJob(ledgerOf([uncertain], []), "missing", "kitchen")).toEqual({
+      ok: false,
+      refusal: { reason: "unknown-payment", id: "missing" },
+    });
+  });
+
+  it("refuses a payment whose job is already confirmed, and says which job", () => {
+    expect(assignJob(ledgerOf([paid("transfer", 100)], []), "transfer", "bathroom")).toEqual({
+      ok: false,
+      refusal: { reason: "job-already-confirmed", job: "kitchen" },
     });
   });
 });

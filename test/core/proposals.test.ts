@@ -1,0 +1,333 @@
+import fc from "fast-check";
+import { describe, expect, it } from "vitest";
+import { available, openBalance } from "../../src/core/ledger.ts";
+import {
+  type Action,
+  type Books,
+  type Change,
+  type Command,
+  decide,
+  type ProposalState,
+  proposalChart,
+  suggest,
+} from "../../src/core/proposals.ts";
+import { jobTotals } from "../../src/core/totals.ts";
+import { accepted, allocation, ledgerOf, owed, paid, reais } from "./support.ts";
+
+// The invented Friday: one R$ 800 transfer that may cover two receipts. Every name, time and amount is invented.
+
+const gravel = owed("gravel", 480, { purpose: { kind: "reimbursement", item: "gravel-receipt" } });
+const sand = owed("sand", 320, { purpose: { kind: "reimbursement", item: "sand-receipt" } });
+const transfer = paid("transfer", 800);
+
+const coversBoth: readonly Change[] = [
+  { kind: "allocate", allocation: allocation(transfer, gravel, 480) },
+  { kind: "allocate", allocation: allocation(transfer, sand, 320) },
+];
+const coversGravelOnly: readonly Change[] = [{ kind: "allocate", allocation: allocation(transfer, gravel, 480) }];
+
+const start: Books = { ledger: ledgerOf([transfer], [gravel, sand]), proposals: [] };
+const suggested = accepted(suggest(start, { id: "covers-both", changes: coversBoth }));
+
+function command(id: string, action: Action, expectedVersion = 1, changes = coversGravelOnly): Command {
+  const base = { id, proposal: "covers-both", expectedVersion, author: "operator", at: "2026-01-09T18:00:00-03:00" };
+  return action === "correct" ? { ...base, action, changes } : { ...base, action };
+}
+
+const only = (books: Books) => {
+  const [proposal] = books.proposals;
+  if (proposal === undefined) {
+    throw new Error("no proposal");
+  }
+  return proposal;
+};
+
+describe("suggesting a change", () => {
+  it("keeps it as a suggestion at version 1, with no decision", () => {
+    expect(suggested.proposals).toEqual([
+      { id: "covers-both", state: "suggested", version: 1, changes: coversBoth, decisions: [] },
+    ]);
+  });
+
+  it("changes nothing in the ledger until someone confirms it", () => {
+    expect(suggested.ledger).toBe(start.ledger);
+  });
+
+  it("keeps earlier suggestions, in order", () => {
+    const two = accepted(suggest(suggested, { id: "another", changes: coversGravelOnly }));
+
+    expect(two.proposals.map((proposal) => proposal.id)).toEqual(["covers-both", "another"]);
+  });
+
+  it("refuses a second suggestion under an identifier already used", () => {
+    expect(suggest(suggested, { id: "covers-both", changes: coversGravelOnly })).toEqual({
+      ok: false,
+      refusal: { reason: "duplicate-id", id: "covers-both" },
+    });
+  });
+
+  it("refuses a suggestion that proposes nothing", () => {
+    expect(suggest(start, { id: "empty", changes: [] })).toEqual({ ok: false, refusal: { reason: "no-changes" } });
+  });
+});
+
+describe("accept-confirm-all-or-nothing: confirming applies every change of a proposal, or none", () => {
+  it("applies both allocations of the R$ 800 transfer and records who decided, when, and from which version", () => {
+    const confirm = command("click-1", "confirm");
+    const books = accepted(decide(suggested, confirm));
+
+    expect(only(books)).toEqual({
+      id: "covers-both",
+      state: "confirmed",
+      version: 2,
+      changes: coversBoth,
+      decisions: [confirm],
+    });
+    expect(openBalance(books.ledger, gravel)).toBe(0);
+    expect(openBalance(books.ledger, sand)).toBe(0);
+    expect(available(books.ledger, transfer)).toBe(0);
+  });
+
+  it("applies none when one change is refused, and says which change and why", () => {
+    const tooMuch: readonly Change[] = [
+      { kind: "allocate", allocation: allocation(transfer, gravel, 480) },
+      { kind: "allocate", allocation: allocation(transfer, sand, 320.01) },
+    ];
+    const books = accepted(suggest(start, { id: "covers-both", changes: tooMuch }));
+
+    expect(decide(books, command("click-1", "confirm"))).toEqual({
+      ok: false,
+      refusal: {
+        reason: "change-refused",
+        index: 1,
+        refusal: { reason: "exceeds-available", available: reais(320) },
+      },
+    });
+  });
+
+  it("applies each kind of change: a payment, its job, an obligation and an allocation", () => {
+    const cash = paid("cash", 250, { job: undefined, origin: "statement" });
+    const visit = owed("visit", 250, { purpose: { kind: "service" } });
+    const changes: readonly Change[] = [
+      { kind: "record-payment", payment: cash },
+      { kind: "assign-job", payment: "cash", job: "kitchen" },
+      { kind: "record-obligation", obligation: visit },
+      { kind: "allocate", allocation: allocation(cash, visit, 250) },
+    ];
+    const books = accepted(suggest(start, { id: "covers-both", changes }));
+    const { ledger } = accepted(decide(books, command("click-1", "confirm")));
+
+    expect(ledger.payments).toEqual([transfer, { ...cash, job: "kitchen" }]);
+    expect(openBalance(ledger, visit)).toBe(0);
+  });
+
+  it("leaves every other proposal as it was", () => {
+    const two = accepted(suggest(suggested, { id: "another", changes: coversGravelOnly }));
+    const books = accepted(decide(two, command("click-1", "reject")));
+
+    expect(books.proposals.map((proposal) => proposal.state)).toEqual(["rejected", "suggested"]);
+    expect(books.proposals[1]).toBe(two.proposals[1]);
+  });
+
+  it("decides the proposal the command names, not the first one", () => {
+    const two = accepted(suggest(suggested, { id: "another", changes: coversGravelOnly }));
+    const books = accepted(decide(two, { ...command("click-1", "confirm"), proposal: "another" }));
+
+    expect(books.proposals.map((proposal) => proposal.state)).toEqual(["suggested", "confirmed"]);
+    expect(openBalance(books.ledger, sand)).toBe(reais(320));
+  });
+
+  it("refuses a decision on a proposal that does not exist", () => {
+    expect(decide(start, command("click-1", "confirm"))).toEqual({
+      ok: false,
+      refusal: { reason: "unknown-proposal", id: "covers-both" },
+    });
+  });
+});
+
+describe("correcting, rejecting and leaving pending", () => {
+  it("applies the corrected changes in place of the suggested ones, and keeps the suggestion as it was", () => {
+    const correct = command("click-1", "correct");
+    const books = accepted(decide(suggested, correct));
+
+    expect(only(books)).toEqual({
+      id: "covers-both",
+      state: "corrected",
+      version: 2,
+      changes: coversBoth,
+      decisions: [correct],
+    });
+    expect(openBalance(books.ledger, gravel)).toBe(0);
+    expect(openBalance(books.ledger, sand)).toBe(reais(320));
+  });
+
+  it("refuses a correction to nothing", () => {
+    expect(decide(suggested, command("click-1", "correct", 1, []))).toEqual({
+      ok: false,
+      refusal: { reason: "no-changes" },
+    });
+  });
+
+  it("refuses a correction whose changes the ledger refuses", () => {
+    const unknown: readonly Change[] = [{ kind: "assign-job", payment: "missing", job: "kitchen" }];
+
+    expect(decide(suggested, command("click-1", "correct", 1, unknown))).toEqual({
+      ok: false,
+      refusal: { reason: "change-refused", index: 0, refusal: { reason: "unknown-payment", id: "missing" } },
+    });
+  });
+
+  it.each(["reject", "defer"] as const)("records a decision to %s without touching the ledger", (action) => {
+    const books = accepted(decide(suggested, command("click-1", action)));
+
+    expect(books.ledger).toBe(suggested.ledger);
+    expect(only(books).decisions).toEqual([command("click-1", action)]);
+  });
+
+  it("lets a proposal left pending be confirmed later, from its new version", () => {
+    const pending = accepted(decide(suggested, command("click-1", "defer")));
+    const books = accepted(decide(pending, command("click-2", "confirm", 2)));
+
+    expect(only(books).state).toBe("confirmed");
+    expect(only(books).version).toBe(3);
+    expect(available(books.ledger, transfer)).toBe(0);
+  });
+});
+
+describe("accept-confirm-idempotent: confirming the same proposal twice leaves one decision", () => {
+  const confirmed = accepted(decide(suggested, command("click-1", "confirm")));
+
+  it("changes nothing when the same confirmation arrives again", () => {
+    const again = accepted(decide(confirmed, command("click-1", "confirm")));
+
+    expect(again).toBe(confirmed);
+    expect(only(again).decisions).toHaveLength(1);
+    expect(again.ledger.allocations).toHaveLength(2);
+    expect(jobTotals(again.ledger, "contractor", "kitchen")).toEqual(
+      jobTotals(confirmed.ledger, "contractor", "kitchen"),
+    );
+  });
+
+  it("refuses a second, separate confirmation, so the allocations are not applied twice", () => {
+    expect(decide(confirmed, command("click-2", "confirm")).ok).toBe(false);
+    expect(decide(confirmed, command("click-2", "confirm", 2))).toEqual({
+      ok: false,
+      refusal: { reason: "not-allowed", state: "confirmed", action: "confirm" },
+    });
+  });
+
+  it("keeps the earlier decisions when every accepted command of any run is sent again", () => {
+    const actions = fc.constantFrom<Action>("confirm", "correct", "reject", "defer");
+    const attempt = fc.record({ action: actions, expectedVersion: fc.integer({ min: 1, max: 3 }) });
+
+    fc.assert(
+      fc.property(fc.array(attempt, { maxLength: 8 }), (attempts) => {
+        const commands = attempts.map((each, index) => command(`click-${index}`, each.action, each.expectedVersion));
+        const taken: Command[] = [];
+        let books = suggested;
+        for (const each of commands) {
+          const outcome = decide(books, each);
+          if (outcome.ok) {
+            books = outcome.value;
+            taken.push(each);
+          }
+        }
+
+        expect(only(books).decisions).toEqual(taken);
+        expect(only(books).version).toBe(1 + taken.length);
+        expect(taken.map((each) => each.expectedVersion)).toEqual(taken.map((_each, index) => index + 1));
+        for (const each of taken) {
+          expect(accepted(decide(books, each))).toBe(books);
+        }
+      }),
+    );
+  });
+});
+
+describe("accept-stale-version-refused: a change made against an outdated version is refused", () => {
+  it("refuses a decision made on version 1 once the proposal is at version 2, and says the current version", () => {
+    const pending = accepted(decide(suggested, command("click-1", "defer")));
+
+    expect(decide(pending, command("click-2", "reject"))).toEqual({
+      ok: false,
+      refusal: { reason: "stale-version", current: 2 },
+    });
+  });
+
+  it("refuses a decision made on a version the proposal has not reached", () => {
+    expect(decide(suggested, command("click-1", "confirm", 2))).toEqual({
+      ok: false,
+      refusal: { reason: "stale-version", current: 1 },
+    });
+  });
+
+  it("changes nothing: the proposal can still be decided from its current version", () => {
+    const pending = accepted(decide(suggested, command("click-1", "defer")));
+
+    expect(decide(pending, command("click-2", "confirm")).ok).toBe(false);
+    expect(only(accepted(decide(pending, command("click-3", "confirm", 2)))).decisions).toHaveLength(2);
+  });
+});
+
+describe("the lifecycle of a proposal", () => {
+  const states = Object.keys(proposalChart) as ProposalState[];
+  const actions: readonly Action[] = ["confirm", "correct", "reject", "defer"];
+
+  /** The actions that take a new proposal to each state, found by walking the chart from "suggested". */
+  function paths(): Map<ProposalState, readonly Action[]> {
+    const found = new Map<ProposalState, readonly Action[]>([["suggested", []]]);
+    const queue: ProposalState[] = ["suggested"];
+    for (const state of queue) {
+      for (const action of actions) {
+        const next = proposalChart[state][action];
+        if (next !== undefined && !found.has(next)) {
+          found.set(next, [...(found.get(state) ?? []), action]);
+          queue.push(next);
+        }
+      }
+    }
+    return found;
+  }
+
+  function reach(state: ProposalState): Books {
+    const path = paths().get(state) ?? [];
+    return path.reduce(
+      (books, action, index) => accepted(decide(books, command(`path-${index}`, action, index + 1))),
+      suggested,
+    );
+  }
+
+  it("is the one of the design document", () => {
+    expect(proposalChart).toEqual({
+      suggested: { confirm: "confirmed", correct: "corrected", reject: "rejected", defer: "pending" },
+      pending: { confirm: "confirmed", correct: "corrected", reject: "rejected" },
+      confirmed: {},
+      corrected: {},
+      rejected: {},
+    });
+  });
+
+  it("reaches every state from a new suggestion", () => {
+    expect([...paths().keys()].sort()).toEqual([...states].sort());
+    for (const state of states) {
+      expect(only(reach(state)).state).toBe(state);
+    }
+  });
+
+  it.each(states.flatMap((state) => actions.map((action) => [state, action] as const)))(
+    "from %s, %s goes where the chart says or is refused",
+    (state, action) => {
+      const books = reach(state);
+      const version = only(books).version;
+      const outcome = decide(books, command("next", action, version));
+      const target = proposalChart[state][action];
+
+      if (target === undefined) {
+        expect(outcome).toEqual({ ok: false, refusal: { reason: "not-allowed", state, action } });
+      } else {
+        expect(only(accepted(outcome)).state).toBe(target);
+        expect(only(accepted(outcome)).version).toBe(version + 1);
+      }
+    },
+  );
+});

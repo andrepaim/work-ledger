@@ -373,7 +373,8 @@ nothing reaches. Rules a database can state are constraints as well as code.
 | 0. Gates (done) | The pipeline, and the money type. | `accept-money-exact` |
 | 1. Obligations, payments and allocations (done) | Rules 1, 4 and 8 in the core, with the R$ 5,800 Friday and the deposit example as tests. No storage, no screens. | Claims 1 to 6 of section 9 |
 | 2. The job's totals (done) | Rules 2 and 3: what was received, by kind; what was paid; advances to recover; and "to identify" kept apart. | Claims 7 to 10 |
-| 3. Decisions and settlements | Rules 5 and 6 and the three lifecycles: propose, confirm, correct, close, reopen, refund. | Claims 11 to 14 |
+| 3a. Proposals and decisions (done) | Rule 6 and the proposal's lifecycle: suggest, confirm, correct, reject, leave pending; and confirming a payment's job. | Claims 11, 12 and 15 |
+| 3b. Settlements and refunds | Rule 5 and the settlement's lifecycle: close, reopen as a revision, refund. | Claims 13 and 14 |
 
 After slice 3 the order is coarse and is settled at each review: storage with database constraints; the bank connector and
 rule 7; the conversation connector; extraction behind its interface; matching suggestions; the API and one screen at a time;
@@ -399,6 +400,7 @@ These are the claims the first three slices will prove. Later slices add theirs 
 | 12 | `accept-stale-version-refused` | A change made against an outdated version is refused and changes nothing. | 6 |
 | 13 | `accept-refund-adjusts-payment` | A refund lowers the original payment's net amount, keeps its history, and returns the deposit example's advance to zero. | 5 |
 | 14 | `accept-reopen-is-revision` | Reopening a closed settlement creates a revision with a reason; the closed version stays readable, and a refund touching it opens a divergence. | 5 |
+| 15 | `accept-confirm-all-or-nothing` | Confirming a proposal applies every one of its changes to the ledger, or none of them when one is refused. | 6 |
 
 **Checks on the pilot period**, which are measurements rather than claims a test can hold:
 
