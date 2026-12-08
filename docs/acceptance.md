@@ -19,3 +19,6 @@ fails when a claim has no test or a test cites an identifier that is not listed 
 - A change made against an outdated version is refused and changes nothing. {#accept-stale-version-refused}
 - A refund lowers the original payment's net amount, keeps its history, and returns the deposit example's advance to zero. {#accept-refund-adjusts-payment}
 - Reopening a closed settlement creates a revision with a reason; the closed version stays readable, and a refund touching it opens a divergence. {#accept-reopen-is-revision}
+- What is written to the database is read back the same, after every change and after the database is closed and opened again. {#accept-store-round-trip}
+- A change is written to the database whole or not at all: a refused change, or one that fails part way, leaves the database as it was. {#accept-store-all-or-nothing}
+- The database itself refuses a row that breaks a rule it can state, such as an amount that is not a positive whole number, a party paying itself, an allocation to a payment that does not exist, or a reimbursement without an item. {#accept-store-refuses-invalid-rows}

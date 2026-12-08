@@ -230,7 +230,7 @@ flowchart LR
 | Part | Responsibility | May depend on |
 |---|---|---|
 | **Core** | The financial model: validation, allocation arithmetic, the job's totals, lifecycles, matching candidates. Pure functions over values; time, identifiers and randomness come in as arguments. | Nothing |
-| **Store** | The SQLite schema and the transactions that read and write it. The rules of section 4 that a database can express are constraints, so no code path can break them. | Core |
+| **Store** | The SQLite schema and the transactions that read and write it. The rules of section 4 that a database can express are constraints, so no code path can break them: those about one row, and about a row and the one it refers to. Rules about sums across rows, such as rule 1, are checked by the core before anything is written. | Core |
 | **Connectors** | Run the source tools, page through results, and return observations with source id, date, permitted fields and availability. A change in a tool is contained here. | Core |
 | **Extraction** | Reads the selected text, images and PDFs and returns structured fields, each with the excerpt or page supporting it and a mark on what was unreadable. Runs on the operator's own ChatGPT plan, behind an interface, with a scripted stand-in for tests. | Core |
 | **API and screens** | Serve the summary and the detail, show permitted evidence, and take decisions. Only the backend reaches connectors, files and the database. | Core, store |
@@ -375,10 +375,12 @@ nothing reaches. Rules a database can state are constraints as well as code.
 | 2. The job's totals (done) | Rules 2 and 3: what was received, by kind; what was paid; advances to recover; and "to identify" kept apart. | Claims 7 to 10 |
 | 3a. Proposals and decisions (done) | Rule 6 and the proposal's lifecycle: suggest, confirm, correct, reject, leave pending; and confirming a payment's job. | Claims 11, 12 and 15 |
 | 3b. Settlements and refunds (done) | Rule 5 and the settlement's lifecycle: close, reopen as a revision, refund. | Claims 13 and 14 |
+| 4. Storage (done) | The SQLite schema with its constraints, and a store that reads the records and writes a change in one transaction. | `accept-store-round-trip`, `accept-store-all-or-nothing`, `accept-store-refuses-invalid-rows` |
 
-After slice 3 the order is coarse and is settled at each review: storage with database constraints; the bank connector and
-rule 7; the conversation connector; extraction behind its interface; matching suggestions; the API and one screen at a time;
-and the pilot run on a real closed period, with its data kept outside the repository.
+After the storage slice the order is coarse and is settled at each review: a read-only summary screen over the invented
+Friday; the bank connector and rule 7; the conversation connector; extraction behind its interface; matching suggestions;
+the rest of the API and one screen at a time; and the pilot run on a real closed period, with its data kept outside the
+repository.
 
 ## 9. Planned acceptance claims
 
@@ -415,7 +417,7 @@ These are the claims the first three slices will prove. Later slices add theirs 
 | Question | Proposal and consequence |
 |---|---|
 | Which model reads receipts and messages? | Decided: the operator's own ChatGPT plan, through a ChatGPT sign-in, as Saldo's assistant already does in TypeScript. Content is sent unmasked (section 7). Still to check at the start of the extraction slice: that this sign-in accepts photos and PDFs of receipts, since Saldo sends only text. If it does not, the documents need a local text-recognition step first. |
-| What comes after slice 3: storage, or something to look at? | Storage first, then a read-only summary screen over the invented Friday, so there is something visible before any connector exists. |
+| What comes after slice 3: storage, or something to look at? | Decided: storage first, which is done, then a read-only summary screen over the invented Friday, so there is something visible before any connector exists. |
 | How does the bank connector guarantee it never writes to Saldo? | Require Saldo's current line and its read-only mode, and refuse to run without it. A trial showed that line migrates an existing database cleanly. Its earlier line has no such mode and migrates the database on start, so supporting it would mean copying the database and running the tool against the copy. |
 | Whose bank account is the source? | In the pilot, the client's, as evidence of what the contractor received. The product is meant to read the contractor's own account, and connecting it is the first step after the pilot. Until then the contractor's costs come only from what they record by hand. |
 | What does closing a Friday mean? | Confirming one version of the settlement between client and contractor. Pending items and amounts outside it may remain visible. A later change creates a revision. |

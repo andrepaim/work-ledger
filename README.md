@@ -22,6 +22,8 @@ The same steps run as `./saytw lint`, `./saytw test`, `./saytw build` and `./say
 - **The core is pure.** `src/core/` computes from its arguments: it reads no clock, environment, network or file, takes no
   randomness of its own, and depends on nothing outside itself. The rules live in `biome.jsonc`, `lint/` and
   `.dependency-cruiser.cjs`.
+- **The store uses the core only.** `src/store/` keeps the records in SQLite and depends on no other part of the
+  application.
 - **Every acceptance claim has a test.** Each line of `docs/acceptance.md` ends with a `{#accept-...}` identifier that a test
   cites in its title. A claim with no test, or a test citing an identifier that does not exist, fails.
 

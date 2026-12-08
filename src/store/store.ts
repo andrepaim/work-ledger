@@ -1,0 +1,122 @@
+import Database from "better-sqlite3";
+import type { Outcome } from "../core/outcome.ts";
+import { fromRows, type Records, type Rows, toRows } from "./rows.ts";
+import { migrations } from "./schema.ts";
+
+export { emptyRecords, type Records } from "./rows.ts";
+
+/** The records of one installation, kept in a SQLite database. */
+export type Store = {
+  read(): Records;
+  /**
+   * Reads the records, lets `change` work out new ones, and writes them, all in one transaction. A refusal writes
+   * nothing. If `change` or the database fails, nothing is written and the error is thrown.
+   */
+  change<Refusal>(change: (records: Records) => Outcome<Records, Refusal>): Outcome<Records, Refusal>;
+  close(): void;
+};
+
+type Connection = InstanceType<typeof Database>;
+
+type Row = Readonly<Record<string, string | number | null>>;
+
+/**
+ * Each table with the columns that identify a row and the rest of its columns, in the order rows must be written
+ * for a row to exist before another refers to it.
+ */
+const tables: Readonly<Record<keyof Rows, { readonly key: readonly string[]; readonly rest: readonly string[] }>> = {
+  payments: { key: ["id"], rest: ["payer", "receiver", "amount", "job", "origin"] },
+  obligations: { key: ["id"], rest: ["debtor", "creditor", "amount", "job", "purpose", "item"] },
+  allocations: { key: ["id"], rest: ["payment", "obligation", "amount"] },
+  withdrawals: { key: ["allocation"], rest: [] },
+  refunds: { key: ["id"], rest: ["payment", "amount"] },
+  proposals: { key: ["id"], rest: ["state", "version", "changes"] },
+  decisions: { key: ["proposal", "id"], rest: ["expected_version", "author", "at", "action", "changes"] },
+  settlements: { key: ["id"], rest: ["job", "state", "revision", "reason"] },
+  closed_revisions: { key: ["settlement", "number"], rest: ["reason", "lines"] },
+};
+
+const names = Object.keys(tables) as readonly (keyof Rows)[];
+
+/** Opens the database at `path`, creating it or bringing its schema up to date. `:memory:` gives a temporary one. */
+export function openStore(path: string): Store {
+  const connection = new Database(path);
+  connection.pragma("foreign_keys = ON");
+  migrate(connection);
+  return {
+    read: () => read(connection),
+    change: (change) =>
+      connection
+        .transaction(() => {
+          const before = read(connection);
+          const outcome = change(before);
+          if (outcome.ok) {
+            write(connection, toRows(before), toRows(outcome.value));
+          }
+          return outcome;
+        })
+        .immediate(),
+    close: () => {
+      connection.close();
+    },
+  };
+}
+
+function migrate(connection: Connection): void {
+  const version = connection.pragma("user_version", { simple: true }) as number;
+  if (version > migrations.length) {
+    throw new Error(
+      `the database is at schema version ${version}; this program knows up to version ${migrations.length}`,
+    );
+  }
+  connection.transaction(() => {
+    for (const step of migrations.slice(version)) {
+      connection.exec(step);
+    }
+    connection.pragma(`user_version = ${migrations.length}`);
+  })();
+}
+
+function read(connection: Connection): Records {
+  const select = <Name extends keyof Rows>(name: Name) => {
+    const { key, rest } = tables[name];
+    const rows = connection.prepare(`SELECT ${[...key, ...rest].join(", ")} FROM ${name} ORDER BY position`).all();
+    return rows as Rows[Name];
+  };
+  return fromRows({
+    payments: select("payments"),
+    obligations: select("obligations"),
+    allocations: select("allocations"),
+    withdrawals: select("withdrawals"),
+    refunds: select("refunds"),
+    proposals: select("proposals"),
+    decisions: select("decisions"),
+    settlements: select("settlements"),
+    closed_revisions: select("closed_revisions"),
+  });
+}
+
+/**
+ * Writes every row of `after`: a new one is added and an existing one takes its new values. Nothing is ever removed,
+ * so `after` must still hold every row of `before`.
+ */
+function write(connection: Connection, before: Rows, after: Rows): void {
+  for (const name of names) {
+    const { key, rest } = tables[name];
+    const keyOf = (row: Row) => JSON.stringify(key.map((column) => row[column]));
+    const kept = new Set(after[name].map(keyOf));
+    if (before[name].some((row) => !kept.has(keyOf(row)))) {
+      throw new Error(`${name}: a stored row is missing from the new records`);
+    }
+    const columns = [...key, ...rest];
+    const onConflict =
+      rest.length === 0 ? "NOTHING" : `UPDATE SET ${rest.map((column) => `${column} = excluded.${column}`).join(", ")}`;
+    const upsert = connection.prepare(
+      `INSERT INTO ${name} (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})
+       ON CONFLICT (${key.join(", ")}) DO ${onConflict}`,
+    );
+    for (const row of after[name] as readonly Row[]) {
+      upsert.run(...columns.map((column) => row[column]));
+    }
+  }
+}

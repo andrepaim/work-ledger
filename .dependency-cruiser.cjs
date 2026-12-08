@@ -17,6 +17,13 @@ module.exports = {
       to: { pathNot: "^src/core/" },
     },
     {
+      name: "store-on-core-only",
+      comment: "The store uses the core and nothing else of the application.",
+      severity: "error",
+      from: { path: "^src/store/" },
+      to: { path: "^src/", pathNot: "^src/(core|store)/" },
+    },
+    {
       name: "src-not-to-tests-or-scripts",
       comment: "Shipped code never depends on tests or on development scripts.",
       severity: "error",
