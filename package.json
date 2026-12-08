@@ -11,13 +11,14 @@
     "typecheck": "tsc --noEmit",
     "format": "biome check --write .",
     "lint:code": "biome ci --error-on-warnings .",
-    "lint:boundaries": "depcruise src test scripts",
+    "lint:boundaries": "depcruise src test scripts bin",
     "lint:acceptance": "node scripts/check-acceptance.ts",
     "lint": "npm run typecheck && npm run lint:code && npm run lint:boundaries && npm run lint:acceptance",
     "build": "tsc -p tsconfig.build.json",
     "test": "vitest run",
     "mutate": "stryker run",
-    "check": "npm run lint && npm test && npm run mutate"
+    "check": "npm run lint && npm test && npm run mutate",
+    "demo": "node bin/demo.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.10",

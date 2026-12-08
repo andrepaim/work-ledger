@@ -210,7 +210,8 @@ the first schema does not implement them.
 ## 5. Architecture
 
 A local web application in TypeScript on Node, with its own SQLite database and a browser interface. It runs on the
-operator's machine and listens on the loopback address only. The browser talks only to the application's API.
+operator's machine, listens on the loopback address only, and answers only requests addressed to it by its own name. The
+backend builds each page; the browser runs no script and loads nothing from elsewhere.
 
 ```mermaid
 flowchart LR
@@ -376,9 +377,9 @@ nothing reaches. Rules a database can state are constraints as well as code.
 | 3a. Proposals and decisions (done) | Rule 6 and the proposal's lifecycle: suggest, confirm, correct, reject, leave pending; and confirming a payment's job. | Claims 11, 12 and 15 |
 | 3b. Settlements and refunds (done) | Rule 5 and the settlement's lifecycle: close, reopen as a revision, refund. | Claims 13 and 14 |
 | 4. Storage (done) | The SQLite schema with its constraints, and a store that reads the records and writes a change in one transaction. | `accept-store-round-trip`, `accept-store-all-or-nothing`, `accept-store-refuses-invalid-rows` |
+| 5. Summary screen (done) | A local server on the loopback address, the list of jobs and the read-only summary of a job, in Portuguese, and a demonstration over the invented Friday. | `accept-summary-shows-friday`, `accept-local-only`, `accept-page-shows-data-as-text` |
 
-After the storage slice the order is coarse and is settled at each review: a read-only summary screen over the invented
-Friday; the bank connector and rule 7; the conversation connector; extraction behind its interface; matching suggestions;
+After the summary screen the order is coarse and is settled at each review: the bank connector and rule 7; the conversation connector; extraction behind its interface; matching suggestions;
 the rest of the API and one screen at a time; and the pilot run on a real closed period, with its data kept outside the
 repository.
 

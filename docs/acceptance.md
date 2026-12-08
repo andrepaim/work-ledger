@@ -22,3 +22,6 @@ fails when a claim has no test or a test cites an identifier that is not listed 
 - What is written to the database is read back the same, after every change and after the database is closed and opened again. {#accept-store-round-trip}
 - A change is written to the database whole or not at all: a refused change, or one that fails part way, leaves the database as it was. {#accept-store-all-or-nothing}
 - The database itself refuses a row that breaks a rule it can state, such as an amount that is not a positive whole number, a party paying itself, an allocation to a payment that does not exist, or a reimbursement without an item. {#accept-store-refuses-invalid-rows}
+- The summary page shows the invented Friday in Portuguese: R$ 5.800,00 received, of which R$ 5.000,00 contract price and R$ 800,00 reimbursed material; R$ 1.200,00 paid, marked as the contractor's statement; and the advances still to recover. {#accept-summary-shows-friday}
+- The application listens on the loopback address only and answers only requests addressed to it by its own name. {#accept-local-only}
+- What comes from the data is shown on a page as text, never as markup. {#accept-page-shows-data-as-text}

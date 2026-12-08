@@ -24,11 +24,18 @@ module.exports = {
       to: { path: "^src/", pathNot: "^src/(core|store)/" },
     },
     {
+      name: "web-on-core-and-store-only",
+      comment: "The pages and the server use the core and the store, and nothing else of the application.",
+      severity: "error",
+      from: { path: "^src/web/" },
+      to: { path: "^src/", pathNot: "^src/(core|store|web)/" },
+    },
+    {
       name: "src-not-to-tests-or-scripts",
-      comment: "Shipped code never depends on tests or on development scripts.",
+      comment: "Shipped code never depends on tests, on development scripts or on the programs that start it.",
       severity: "error",
       from: { path: "^src/" },
-      to: { path: "^(test|scripts)/" },
+      to: { path: "^(test|scripts|bin)/" },
     },
     {
       name: "src-not-to-dev-packages",

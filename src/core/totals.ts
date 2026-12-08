@@ -72,3 +72,9 @@ function flow(ledger: Ledger, payments: readonly Payment[]): Flow {
     ),
   };
 }
+
+/** The jobs the ledger knows, each once, in the order it first appears among the payments and then the obligations. */
+export function jobs(ledger: Ledger): readonly string[] {
+  const named = [...ledger.payments, ...ledger.obligations].flatMap((entry) => entry.job ?? []);
+  return [...new Set(named)];
+}

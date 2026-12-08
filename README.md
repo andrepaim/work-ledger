@@ -23,9 +23,14 @@ The same steps run as `./saytw lint`, `./saytw test`, `./saytw build` and `./say
   randomness of its own, and depends on nothing outside itself. The rules live in `biome.jsonc`, `lint/` and
   `.dependency-cruiser.cjs`.
 - **The store uses the core only.** `src/store/` keeps the records in SQLite and depends on no other part of the
-  application.
+  application. The pages and the server in `src/web/` use the core and the store.
 - **Every acceptance claim has a test.** Each line of `docs/acceptance.md` ends with a `{#accept-...}` identifier that a test
   cites in its title. A claim with no test, or a test citing an identifier that does not exist, fails.
+
+## Seeing it
+
+`npm run demo` serves the summary of an invented job at <http://127.0.0.1:4320/>. The data is made up, lives in memory and
+is gone when the program stops. The interface is in Portuguese.
 
 ## Setting up a machine
 

@@ -2,7 +2,7 @@ import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { allocate, type Ledger, type Obligation, type Payment, recordRefund, withdraw } from "../../src/core/ledger.ts";
 import { centavos, sum } from "../../src/core/money.ts";
-import { type Flow, jobTotals } from "../../src/core/totals.ts";
+import { type Flow, jobs, jobTotals } from "../../src/core/totals.ts";
 import { accepted, allocation, ledgerOf, owed, paid, reais } from "./support.ts";
 
 // The invented Friday of the design document, seen by the contractor.
@@ -332,5 +332,20 @@ describe("the totals of any ledger", () => {
         expect(jobTotals(ledger, "contractor", job).advancesToRecover + recovered).toBe(amountsOf(advances));
       }),
     );
+  });
+});
+
+describe("the jobs of a ledger", () => {
+  it("lists each job once, in the order it first appears among payments and then obligations", () => {
+    const ledger = ledgerOf(
+      [paid("a", 1, { job: "bathroom" }), paid("b", 1, { job: undefined }), paid("c", 1)],
+      [owed("d", 1, { job: "garden" }), owed("e", 1, { job: "bathroom" })],
+    );
+
+    expect(jobs(ledger)).toEqual(["bathroom", "kitchen", "garden"]);
+  });
+
+  it("lists none for an empty ledger", () => {
+    expect(jobs(ledgerOf([], []))).toEqual([]);
   });
 });
