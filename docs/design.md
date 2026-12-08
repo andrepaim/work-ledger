@@ -1,0 +1,423 @@
+# work-ledger: financial management for small service businesses
+
+**Design document · 8 December 2026**
+
+## 1. Product vision
+
+Someone who provides a service remembers the work by the customer's name: *the kitchen renovation*, *Saturday's haircut*,
+*the clinic's air conditioner*. The bank statement records a date, an amount and a payer who is sometimes another person. The
+product lets a small Brazilian business owner, including a sole trader, open a piece of work by the name they know and find
+out **how much they received, what they paid to carry it out, and which amounts still need checking**.
+
+The owner chooses the accounts and conversations used in the business. Starting from a question such as "has this customer
+paid?", the product brings together the agreed service, any deposit, the receipt that was sent and the bank movement. An agent
+suggests the links and shows the evidence. When it is unclear which job a transfer belongs to, the person settles the doubt
+once. That decision then holds both on the job's own page and in the period's financial summary.
+
+### Where the same idea can serve
+
+These examples illustrate possible uses. The first validation uses data from one real renovation job. The routines of the
+other businesses are hypotheses to test afterwards.
+
+| Business | The owner's question | What the product has to relate |
+|---|---|---|
+| Hair salon | "The customer paid a deposit. How much was left after the appointment?" | The price of the service performed, the deposit and the final payment. Whether the appointment happened and whether the money arrived are confirmed separately. |
+| Air-conditioning technician | "Did the clinic's transfer cover the part and the installation?" | A request in a chat, the invoice for the part, and one payment covering material and labour. The cost of the part and the amount charged can be read separately. |
+| Renovation contractor | "Did Friday's settlement cover the material I paid for up front? How much have I received for this stage?" | Several receipts, a reimbursement and an instalment of the contract price. A payment to the crew may be the contractor's own internal cost. |
+
+What these cases share is the relation between **the work done, who owes whom, and the money that actually moved**. The owner
+can start from a customer, a job or a period. Opening any total shows what it is made of, and tells apart what came from the
+bank, what someone stated, and what still needs a decision.
+
+### What to build first
+
+The product has its own repository and its own database. **Saldo**, a personal-finance tool, supplies bank movements.
+**wacli**, a WhatsApp command-line client, gives access to the selected conversations. The meaning of each purchase or
+receipt, the split of a payment, and the confirmed decisions belong to this product.
+
+The first version delivers that whole cycle for **one renovation job**. The interface is in Portuguese and uses the terms the
+pilot's users already know:
+
+| Term in the interface | Meaning in this document |
+|---|---|
+| *obra* | The job: one renovation for one client |
+| *empreitada* | The contract price for a stage of the job, paid in instalments |
+| *material adiantado* | Material the contractor paid for and the client reimburses |
+| *acerto de sexta* | The Friday settlement: what was presented and paid that week |
+| *a conferir* | The review queue: items that need a person's decision |
+
+## 2. First validation: one renovation job
+
+The product's user is **the contractor**, who runs the renovation. The pilot has one view, the contractor's business, and
+**the client**, who is paying for the renovation, appears in it as the customer. On a Friday the contractor should be able to
+open the job and answer three questions: **what went into this settlement with the client, how much have I received, and
+what do I still need to check?** Once the contractor adds their own records, a fourth: **how much did I spend to carry out
+this stage?** Every amount opens the path back to the purchase, service or payment that explains it.
+
+The first delivery is a job already filled in for the contractor to try. The sources available today are the client's: the
+job's group chat and the client's bank statement, which is evidence of what the contractor received. So for the pilot the
+client prepares the data: picks a Friday that is already closed, imports the chat and the transfers made to the contractor,
+resolves the doubts they know the answer to, and hands the result over. The contractor's first use starts on a screen with
+recognisable content. The contractor's own bank account is the source the product is meant to use, and connecting it comes
+next.
+
+### What is known about the job
+
+The contractor sends material receipts and payment requests to the job's group chat. On Fridays the client gathers the
+documents with an agent's help, pays, and posts the proof of payment to the group. The client keeps a spreadsheet of spending
+by category. The contractor also keeps a spreadsheet, and has said that someone on their side spends time gathering receipts
+and spotting gaps. The client knows their own payments. Part of the contractor's arrangements with crew and suppliers is
+known only to the contractor.
+
+Knowing that a document is missing depends on some sign of it, such as a request with no receipt or a payment with no
+explanation. A purchase absent from every source stays unknown.
+
+### What the pilot validates and what it leaves open
+
+The pilot's data comes from the client's side: the transfers the client made and the job's group chat. From the contractor's
+point of view that covers what was presented and what was received. It does not cover what the contractor spent, which
+depends on records only the contractor has.
+
+Any one of these counts as a positive sign from the contractor. They recognise the settlement's lines without anyone
+explaining them. They find a missing receipt or a wrong amount they did not know about. They ask to record their own costs or
+to load another week. If none of these happens, the hypothesis about the contractor remains untested.
+
+Because the client prepared the data and knows the answers, the client's part in the pilot is to check correctness: what the
+product says the contractor received must equal, to the centavo, what the client paid.
+
+A cheap next step is to ask the contractor for one week of receipts and their spreadsheet, and load them as the contractor's
+own source.
+
+### Scope of the first version
+
+| In the pilot | Left out |
+|---|---|
+| One job, one dedicated group chat, one account or selected set of accounts of the client, one closed period. The screen states the participant, sources and period covered. | "Since the start of the job" appears only once that coverage has been checked. |
+| Purchases and services carried out, contract instalments charged, payments, reimbursements, and what is pending among them. | Budgets, cash-flow forecasts, schedules, stock, tax documents and making payments. |
+| Summary by category, the Friday settlement, and the review queue. | The current spreadsheet is a reference for validation; the product keeps its own decisions. |
+| The contractor's view only: what was presented, what was received, what is still to recover, and the internal costs the contractor chooses to add. | A view for the customer, remote accounts, per-participant permissions, simultaneous collaboration and calendar integration. The first demonstration is in person, on one machine. |
+| A group chat used only for this job. | Conversations shared between jobs, such as a supplier serving several, and general business expenses. |
+
+### One Friday, end to end
+
+**Illustrative example.** The flow is the real one. The amounts, documents and links below are invented.
+
+1. The contractor posts a gravel receipt for **R$ 480** and a sand receipt for **R$ 320**, and on Friday asks to be
+   reimbursed for both. The agent extracts the items and keeps the message that says who paid up front.
+2. The client transfers **R$ 800** to the contractor and posts the proof. The bank connector finds the outgoing movement. The
+   system suggests one payment with two allocations, of R$ 480 and R$ 320. The proof is one more piece of evidence for that
+   payment.
+3. In the same week the client pays **R$ 5,000 for a stage of the contract**. The message naming the stage is what tells
+   this payment apart from the reimbursement, although both transfers go to the same person.
+4. The contractor opens the summary. For this period it shows **R$ 5,800 received from the client**: **R$ 5,000 of contract
+   price** and **R$ 800 recovering material paid up front**. Each line opens the receipt, message or transfer behind it.
+5. The contractor records **R$ 1,200 paid to an electrician** within the stage. It appears under the stage's costs, marked
+   as the contractor's own statement until a bank confirmation exists. What was received stays at R$ 5,800.
+
+If there is only the R$ 800 transfer, the bank movement exists but its purpose still needs identifying. If there is only the
+request for the two receipts, the request can appear on the job with its payment still to check. The interface keeps that
+difference on every line.
+
+### Second invented example: a deposit for an appointment
+
+This example exists only in test data. It checks that the same rules serve a different business, without building screens
+for it.
+
+1. A customer books a **R$ 250** appointment and pays a **R$ 100 deposit** two days before. When the transfer arrives no
+   obligation exists yet. The payment is recorded as the customer's advance, with R$ 100 available.
+2. The appointment takes place. The system creates the R$ 250 obligation and proposes allocating the advance. Once
+   confirmed, the obligation shows **R$ 150 open**.
+3. The customer pays **R$ 150** on the way out. The obligation is settled, with two payments and two allocations.
+4. Variation: the appointment is cancelled and the salon returns the R$ 100. The refund refers to the original payment
+   (rule 5) and the available advance goes back to zero.
+
+## 3. Screens in the pilot
+
+| Screen | What it shows and what the person can do |
+|---|---|
+| **Set up the job** | Name, participants and roles. The owner of a source picks the account, group chat and period, sees a preview, and starts the import. |
+| **Summary** | A period. "Received from the client", split into contract price and reimbursed material; "paid to suppliers and crew"; and "advances to recover". A figure appears only when the data supports it, and each one opens the list that makes it up. |
+| **Friday settlement** | The chosen period, items presented, linked payments, partial amounts and differences. The person opens an item, sees the receipt or the part of the conversation, and can confirm the settlement. Older items can enter a later Friday with their original dates visible. |
+| **Review queue** | Questions with a concrete decision, such as "does this R$ 800 transfer cover these two receipts?". Actions: confirm, split the amount, correct the category, mark as outside the job, record manual information, or leave pending. |
+| **Detail of an entry** | Description, parties, stage, category, amount, origin, available attachments and change history. The person can see whether the record came from the bank, a document, a statement, or a suggestion still under review. |
+
+The category table is also a way to navigate: choosing "material" opens that category's purchases and keeps the period. A
+notice such as "bank statement available up to 4 December" accompanies the totals when a source is behind. For internal
+costs the screen starts with "coverage not yet stated"; entering a payment changes it to "costs recorded so far".
+
+## 4. Financial model
+
+The **business** holds the participants, the authorised sources and the entries. Within it a **job** groups the service
+provided to one customer and lets its costs and receipts be followed. In the pilot each job is a renovation and may have
+stages. A bank movement of unknown purpose stays in its owner's private area until it is assigned. A transfer between the
+client and the contractor is one payment, even when both later supply their own statements.
+
+| Record | Essential fields and relations |
+|---|---|
+| Business, job and participation | The job's customer, covered period, participants and roles. A stage is optional and, when present, holds the **agreed amount**, which is what answers "how much is left to receive for this stage". |
+| Party | A person or company that pays, receives, sells or provides a service. It holds the identifiers by which it appears in the sources: name on the statement, tax number when available, payment key, phone and chat name. A transfer received in a third person's account becomes one more identifier of the party once the operator confirms it. |
+| Source and scope | Owner, connector, local reference of the account or conversation, and the authorised range. Each import records its range, the time of the query and the result. |
+| Evidence | Source, external key, version, date, minimal fields, reference to the attachment, and whether it is private or assigned to the job. A message, a document and a statement line can all support the same fact. |
+| Economic item | A purchase, a service or a contract instalment: amount, category, stage, date of the fact, who bears the cost, supplier and evidence. A purchase may have several lines when categories differ. |
+| Obligation | Debtor, creditor, purpose, recognised amount and originating item. Every obligation comes from a proposal the operator confirms, never straight from extraction. The pilot's three triggers are a reimbursement request tied to an item, the charging of a stage instalment, and the recording of a service performed. The stage's agreed amount is a ceiling for reference and becomes an obligation only as instalments are charged. |
+| Payment | Payer, receiver, amount, currency, date, origin of the confirmation and evidence. A declared cash payment fits here too. The payment has its own identity in the application; the bank transaction is evidence for it and can be replaced by another without losing the allocations. |
+| Allocation | Links a payment and an obligation for an amount in centavos. Many to many: a partial payment, or one transfer mixing contract price and reimbursement. |
+| Settlement | Job, parties, reference period, and the obligations and allocations included. Closing keeps a version of the composition. Reopening creates a revision with a reason. |
+| Proposal and decision | Proposed fields, evidence, justification, version, state, and the operator's decision with author, time and previous value. |
+
+**Conventions.** Money is a whole number of centavos of real. Payer and receiver define direction. The date of the purchase,
+the date of the payment and the date it entered a settlement are kept apart, so "what I bought in November" and "what I paid
+this Friday" are both answerable. The interface uses the job's time zone, initially America/Sao_Paulo.
+
+**Rules the code must guarantee**
+
+1. The active allocations of a payment never add up to more than its available amount. An obligation's open balance is its
+   recognised amount minus the net sum of confirmed allocations. An excess stays available, to identify or to record as an
+   advance.
+2. What the business received and what it paid each add distinct payments assigned to the job. The split by kind and by
+   category uses the allocations. An amount confirmed as belonging to the job but with no known purpose appears as "to
+   identify". A transfer whose job is itself uncertain stays out of the job's total.
+3. Money passing through is kept apart from money earned. A reimbursement recovers an advance and is not income; a contract
+   instalment is. Material paid up front counts as an advance to recover until it is reimbursed. Costs of carrying out the
+   work are shown beside what was received, and the two are not netted into one result while the coverage of costs is
+   unstated.
+4. A reimbursement requires knowing who paid up front, who must repay, and which item it belongs to. A reimbursement request
+   on its own keeps its declared origin. The existence of a receipt does not prove that anyone paid.
+5. A refund refers to the original payment and adjusts its net amount, with history. If that invalidates the composition of
+   a closed settlement, a divergence is opened for review.
+6. Confirming a proposal, its allocations and the history are written in one transaction. Every change checks the version
+   it expects. Repeating the click or reprocessing the batch keeps the earlier decision.
+7. When a re-read of the bank source no longer brings the transaction supporting a confirmed payment, the payment and its
+   allocations stay, and the payment is shown as "bank confirmation to re-link". If the same range brings a new transaction
+   on the same account, with the same amount, direction and description, dated within five days of the earlier one, the
+   system proposes replacing the evidence. With more than one candidate the operator decides. Nothing is re-linked
+   automatically and nothing is re-linked on amount alone.
+8. A confirmed payment with no matching obligation stays as the party's advance, with an available amount. When the
+   obligation is created, the system proposes the allocation. This is the deposit in the second example.
+
+**Lifecycles.** Three records move through named states, and each move is explicit:
+
+| Record | States |
+|---|---|
+| Proposal | suggested → confirmed, corrected, rejected, or left pending |
+| Settlement | open → closed → reopened as a new revision |
+| Payment's bank confirmation | none → confirmed → to re-link → re-linked |
+
+**Outside the first version.** A view for the customer, per-participant permissions, visibility beyond private or released, conversations shared
+between jobs, one payment allocated across jobs, and general business expenses. The model describes how they will behave;
+the first schema does not implement them.
+
+## 5. Architecture
+
+A local web application in TypeScript on Node, with its own SQLite database and a browser interface. It runs on the
+operator's machine and listens on the loopback address only. The browser talks only to the application's API.
+
+```mermaid
+flowchart LR
+    S[Saldo CLI] --> CS[Bank connector]
+    W[wacli] --> CW[Conversation connector]
+    CS --> E[Evidence]
+    CW --> E
+    E --> X[Extraction]
+    X --> C[Core]
+    C --> D[(SQLite)]
+    D --> A[API]
+    A --> V[Screens]
+    V --> A
+    A --> C
+```
+
+| Part | Responsibility | May depend on |
+|---|---|---|
+| **Core** | The financial model: validation, allocation arithmetic, the job's totals, lifecycles, matching candidates. Pure functions over values; time, identifiers and randomness come in as arguments. | Nothing |
+| **Store** | The SQLite schema and the transactions that read and write it. The rules of section 4 that a database can express are constraints, so no code path can break them. | Core |
+| **Connectors** | Run the source tools, page through results, and return observations with source id, date, permitted fields and availability. A change in a tool is contained here. | Core |
+| **Extraction** | Reads the selected text, images and PDFs and returns structured fields, each with the excerpt or page supporting it and a mark on what was unreadable. Runs on the operator's own ChatGPT plan, behind an interface, with a scripted stand-in for tests. | Core |
+| **API and screens** | Serve the summary and the detail, show permitted evidence, and take decisions. Only the backend reaches connectors, files and the database. | Core, store |
+
+The build checks these dependencies: a core module that imports a Node built-in, a package or another part of the
+application fails `lint`, as does any use of the clock, the environment, the network, the console or randomness there.
+Keeping the model pure is what lets it be tested exhaustively and replayed: the same inputs always give the same result.
+
+The import runs inside the backend process and is idempotent: every observation is stored under its source key, and
+importing the same range twice gives the same result. A week has tens of messages and movements, so an interrupted import is
+redone from the start of the range. Selected attachments live in a private directory referenced by the database.
+
+### Contracts with the sources
+
+Both tools are separate programs on the operator's machine. Each connector starts with a **preflight** that checks the
+binary, the capabilities it needs and the session, and reports plainly what is missing. A preflight is needed because the
+tool installed on a machine can differ from the documentation one reads: a trial run found exactly that, with a documented
+option absent from the installed program.
+
+Each connector is developed against **recorded outputs with invented content**, kept in the repository as fixtures, and a
+contract test pins every field the connector reads. Real output is never committed.
+
+**Saldo (bank).** Read from Saldo's command reference, for its current line:
+
+- `transaction list` takes a period, a repeatable `--account`, `--limit` (default 100, at most 500) and `--offset`, and
+  includes forecasts only when `--include-forecast` is passed. The connector never passes it.
+- A read-only mode (`--read-only`) refuses every command that would write, and read commands do not migrate the database.
+- A status command reports the last synchronisation, which feeds the "statement available up to" notice.
+
+Confirmed by running Saldo's current line against a migrated copy of a real database, and pinned by the contract test:
+
+- The response carries `total`, `limit`, `offset` and `rows`. With no period given the command covers only the current
+  month, so the connector always passes an explicit period, and checks that the rows read equal `total`.
+- `amount` is always positive. Direction comes from `transactionType` (`CREDIT` or `DEBIT`); the sign of `rawAmount` does
+  not reliably agree with it and is not used.
+- `status` is `PENDING` or `POSTED`, `isForecast` flags forecasts, `currency` names the currency, and `counterparty` may be
+  absent. The connector reads only posted movements in BRL and converts to centavos with explicit rounding.
+
+The connector reads movements in both directions. In the product the source is the contractor's own account, where a
+customer's payment arrives as a credit. In the pilot it is the client's account, where the same payment leaves as a debit.
+
+Saldo's identifiers are not permanent. Its synchronisation removes a transaction the bank stops returning, and banks reissue
+the same transaction under another identifier, typically when it goes from pending to posted. The identifier is therefore
+the key of an observation, not the identity of a payment. Rule 7 handles this.
+
+**wacli (conversations).** Selection uses the list of conversations. Reading uses the conversation's stable id, an explicit
+range and message ids, with cursor pagination. Downloading an attachment is a separate operation with its own state. The
+application shows "attachment unavailable" when the session holds only the message; the owner can supply the file by hand,
+tied to the same message. Audio messages are imported as evidence to listen to, without transcription.
+
+**What the trial run on real data showed.** It was read-only, and its output stays outside the repository.
+
+- A large share of bank rows in a period can be pending card entries, and a few are in another currency. Filtering is not
+  optional.
+- Most attachments from a recent week could still be downloaded. Older weeks may differ, so the import reports availability
+  before the operator relies on a period.
+- Payment requests arrive as text; audio is used to clarify. That is why audio is not transcribed in the pilot.
+
+## 6. Import, suggestions and review
+
+**Input.** The operator picks the job, the owner of the source, the source and the dates. Each observation is stored under a
+uniqueness key: source and transaction id for the bank; session, conversation and message id for chat. The import reads the
+whole range and writes it in one database transaction, so an interruption leaves nothing half-written. A re-read of the same
+range compares identifiers with the previous read and applies rule 7 to the ones that disappeared.
+
+**Extraction.** The agent runs on the operator's own ChatGPT plan: the operator signs in with ChatGPT once, and there is no
+API key and no separate bill. It receives the messages and documents of the job and period being imported, as they are:
+names, amounts and document contents are sent to the model unmasked. It returns document type, amount, date, parties, items,
+suggested purpose, and the excerpt or page supporting each field. A quote received in the group can look like a receipt; in
+that doubt the item goes to review before counting as spending. The agent treats content as data and has no access to a
+shell, to sending messages or to bank operations.
+
+**Matching.** The system narrows candidates by job, owner, parties, direction and dates. The agent may suggest that a
+description such as "sand and gravel from that delivery" corresponds to two receipts. The core checks the arithmetic in
+centavos and that the amounts are still available. A combination that adds up exactly can be a coincidence. In the pilot
+every link suggested by the agent needs confirmation before it enters a settlement. Batch actions show items, differences
+and sources before confirming.
+
+**Duplicates.** A group used only for the job suggests the job by default. Forwarded messages keep distinct ids. Equal hashes
+help recognise the same attachment. Documents with the same amount in different photos become duplicate candidates and stay
+separate until there is enough evidence.
+
+**Failures.** One import runs per source at a time. A disconnected session, unavailable media, an invalid model response and
+a failed bank read each have a visible state per source or item. Valid items of a batch stay available. An absence in a
+partial page never removes a payment. Human corrections survive new extractions; if the evidence changes in an incompatible
+way, a new review item is opened.
+
+| Situation | Expected behaviour |
+|---|---|
+| Two R$ 480 transfers in the same week | Show both candidates with date, direction and parties. Keep the doubt if both explain the receipt. |
+| A R$ 500 receipt, a R$ 300 transfer | After confirmation, allocate R$ 300 and show R$ 200 open on the obligation. |
+| One R$ 900 transfer, confirmed documents of R$ 850 | Show the whole transfer and R$ 50 to identify. The split by category adds only what was assigned to each. |
+| Proof in the group, statement not yet updated | Show the documentary evidence and the bank coverage. When the movement arrives, propose linking it to the payment already recorded. |
+| The contractor paid in cash | Accept a statement with date, participant and amount. Mark it as entered by hand. |
+| A confirmed R$ 800 transfer disappears from the bank source and reappears under another id | Keep the payment and both allocations. Propose swapping the bank evidence. The job's total does not change while the proposal waits. |
+| A reimbursement request explained in an audio message | Show the audio as evidence to listen to. The operator records the request by hand and ties it to the message. |
+| The transfer goes to another person's account at the contractor's request | Show the receiver from the statement and ask whether they receive on the contractor's behalf. Confirming adds the identifier to the party. |
+
+## 7. Privacy and operation
+
+The installation belongs to its local operator. A bank account mixes personal and business movements, so the owner of a
+bank source sees the candidates in a private area and chooses which ones belong to the job. The rest never enter it. Each
+piece of evidence is either private or assigned to the job, and the backend applies that filter everywhere, including on
+direct requests for attachments.
+
+Full statements, personal conversations, Saldo's credentials and the WhatsApp session stay with their owner. The product
+keeps the necessary fields of the selected records and references to their origin. In the pilot the bank source is the
+client's, so only the transfers made to the contractor are assigned to the job, and the operator can share just the amount,
+the date and the party of a proof of payment while keeping the file private.
+
+**What leaves the machine.** Extraction sends the messages and documents of the imported period to OpenAI, under the
+operator's personal ChatGPT account and that account's terms. Nothing is masked or replaced. This is a deliberate choice for
+a single-operator tool on a personal account, the same one Saldo makes for its assistant, and the screen that starts an
+import says so. The sign-in is kept encrypted on the machine and outside the database and its backups. Nothing else is sent
+anywhere: bank movements reach the model only where a matching suggestion needs them.
+
+Operational logs hold counts, internal ids and classes of error, never content. A backup is the database plus the referenced
+attachments, restricted to the operator. Disconnecting a source stops new reads. Removing imported data states which
+documents and settlements will lose their evidence.
+
+**No real data in the repository.** Code, tests, fixtures, documents and commit messages contain no real names, messages,
+documents, identifiers or amounts. Fixtures are invented and marked as such. Real imports, attachments and the application's
+database live outside the repository, in the operator's data directory.
+
+## 8. How it gets built
+
+Every change passes the same gates before it lands: `lint` (strict types, formatting, code rules, module boundaries, and the
+acceptance check), `test` (unit and property tests), `mutate` (mutation testing with a 100% threshold) and `build`. They are
+described in the README and run the same way locally and in CI.
+
+The work proceeds in **slices**. A slice is small enough to review in one sitting, is written test-first, ends with every
+gate green, and stops for review before the next one starts. Each slice names the acceptance claims it proves. A claim
+enters [acceptance.md](acceptance.md) in the slice that proves it, because the build refuses a claim with no test.
+
+Lifecycles are written as explicit state charts, and tests are generated to fire every transition and to flag a state
+nothing reaches. Rules a database can state are constraints as well as code.
+
+| Slice | Delivers | Proves |
+|---|---|---|
+| 0. Gates (done) | The pipeline, and the money type. | `accept-money-exact` |
+| 1. Obligations, payments and allocations | Rules 1, 4 and 8 in the core, with the R$ 5,800 Friday and the deposit example as tests. No storage, no screens. | Claims 1 to 6 of section 9 |
+| 2. The job's totals | Rules 2 and 3: what was received, by kind; what was paid; advances to recover; and "to identify" kept apart. | Claims 7 to 10 |
+| 3. Decisions and settlements | Rules 5 and 6 and the three lifecycles: propose, confirm, correct, close, reopen, refund. | Claims 11 to 14 |
+
+After slice 3 the order is coarse and is settled at each review: storage with database constraints; the bank connector and
+rule 7; the conversation connector; extraction behind its interface; matching suggestions; the API and one screen at a time;
+and the pilot run on a real closed period, with its data kept outside the repository.
+
+## 9. Planned acceptance claims
+
+These are the claims the first three slices will prove. Later slices add theirs when they are planned.
+
+| # | Identifier | Claim | Rule |
+|---|---|---|---|
+| 1 | `accept-allocation-within-payment` | The active allocations of a payment never exceed its available amount; an allocation that would is refused. | 1 |
+| 2 | `accept-open-balance` | An obligation's open balance is its recognised amount minus its confirmed allocations: a R$ 500 obligation with R$ 300 allocated shows R$ 200 open. | 1 |
+| 3 | `accept-split-payment` | One R$ 800 payment allocated R$ 480 and R$ 320 settles both obligations and has nothing left available. | 1 |
+| 4 | `accept-excess-to-identify` | A R$ 900 payment with R$ 850 allocated shows R$ 50 available to identify. | 1 |
+| 5 | `accept-reimbursement-needs-parties` | A reimbursement obligation is refused unless it names who paid up front, who repays and the item. | 4 |
+| 6 | `accept-advance-then-obligation` | A R$ 100 payment with no obligation is an advance; allocating it to a later R$ 250 obligation leaves R$ 150 open, and a further R$ 150 settles it. | 8 |
+| 7 | `accept-received-by-kind` | For the invented Friday the contractor received R$ 5,800 from the client: R$ 5,000 contract price and R$ 800 reimbursed material. | 2, 3 |
+| 8 | `accept-advance-to-recover` | The R$ 800 of material paid up front shows as an advance to recover until the reimbursement is allocated, and as recovered after. | 3 |
+| 9 | `accept-declared-cost-separate` | Recording R$ 1,200 paid to an electrician shows it under the stage's costs as the contractor's statement, and leaves the R$ 5,800 received unchanged. | 3 |
+| 10 | `accept-uncertain-job-excluded` | A payment whose job is not confirmed is in no job's total; one confirmed to the job without a purpose counts under "to identify". | 2 |
+| 11 | `accept-confirm-idempotent` | Confirming the same proposal twice leaves one decision, the same allocations and the same totals. | 6 |
+| 12 | `accept-stale-version-refused` | A change made against an outdated version is refused and changes nothing. | 6 |
+| 13 | `accept-refund-adjusts-payment` | A refund lowers the original payment's net amount, keeps its history, and returns the deposit example's advance to zero. | 5 |
+| 14 | `accept-reopen-is-revision` | Reopening a closed settlement creates a revision with a reason; the closed version stays readable, and a refund touching it opens a divergence. | 5 |
+
+**Checks on the pilot period**, which are measurements rather than claims a test can hold:
+
+- Reconcile what the product says the contractor received, to the centavo, with what the client paid. Record each difference
+  with a cause or as an explicit pending item.
+- Record the time spent preparing and reviewing the period, and how many links were suggested, accepted, corrected, and
+  left without evidence.
+- Record the contractor's reaction against the signs of section 2.
+
+## 10. Open decisions
+
+| Question | Proposal and consequence |
+|---|---|
+| Which model reads receipts and messages? | Decided: the operator's own ChatGPT plan, through a ChatGPT sign-in, as Saldo's assistant already does in TypeScript. Content is sent unmasked (section 7). Still to check at the start of the extraction slice: that this sign-in accepts photos and PDFs of receipts, since Saldo sends only text. If it does not, the documents need a local text-recognition step first. |
+| What comes after slice 3: storage, or something to look at? | Storage first, then a read-only summary screen over the invented Friday, so there is something visible before any connector exists. |
+| How does the bank connector guarantee it never writes to Saldo? | Require Saldo's current line and its read-only mode, and refuse to run without it. A trial showed that line migrates an existing database cleanly. Its earlier line has no such mode and migrates the database on start, so supporting it would mean copying the database and running the tool against the copy. |
+| Whose bank account is the source? | In the pilot, the client's, as evidence of what the contractor received. The product is meant to read the contractor's own account, and connecting it is the first step after the pilot. Until then the contractor's costs come only from what they record by hand. |
+| What does closing a Friday mean? | Confirming one version of the settlement between client and contractor. Pending items and amounts outside it may remain visible. A later change creates a revision. |
+| What evidence is enough to enter the totals? | The screen states the origin of every amount. Bank totals require a posted movement. Costs and settlements may rest on documents or a confirmed statement, with that difference visible on the line. |
+| When do suppliers' conversations come in? | After the dedicated group is validated. They widen the reach and also the work of telling jobs apart. |
+| What counts as validation with the contractor? | The three signs of section 2. Without any of them, the next step is to load a week of the contractor's own receipts before building screens for the contractor. |
+| How much of the model to build now? | Only what one job needs. The extensions at the end of section 4 are described and not implemented, at the price of a schema migration when a second job or remote access arrives. |
