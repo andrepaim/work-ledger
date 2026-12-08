@@ -10,3 +10,7 @@ fails when a claim has no test or a test cites an identifier that is not listed 
 - A R$ 900 payment with R$ 850 allocated shows R$ 50 available to identify. {#accept-excess-to-identify}
 - A reimbursement is refused unless it names who paid up front, who repays and the item. {#accept-reimbursement-needs-parties}
 - A R$ 100 payment with no obligation stays wholly available as an advance; allocating it to a later R$ 250 obligation leaves R$ 150 open, and a further R$ 150 settles it. {#accept-advance-then-obligation}
+- For the invented Friday the contractor received R$ 5,800 from the client: R$ 5,000 contract price and R$ 800 reimbursed material. {#accept-received-by-kind}
+- The R$ 800 of material paid up front shows as an advance to recover until the reimbursement is allocated, and as recovered after. {#accept-advance-to-recover}
+- Recording R$ 1,200 paid to an electrician shows it under the job's costs as the contractor's statement, and leaves the R$ 5,800 received unchanged. {#accept-declared-cost-separate}
+- A payment whose job is not confirmed is in no job's total and cannot be allocated to an obligation; one confirmed to the job without a purpose counts under "to identify". {#accept-uncertain-job-excluded}

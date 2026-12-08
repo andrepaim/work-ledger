@@ -7,12 +7,13 @@ export type Purpose =
   | { readonly kind: "contract" }
   | { readonly kind: "service" };
 
-/** What the debtor owes the creditor. */
+/** What the debtor owes the creditor, within one job. */
 export type Obligation = {
   readonly id: string;
   readonly debtor: string;
   readonly creditor: string;
   readonly amount: Centavos;
+  readonly job: string;
   readonly purpose: Purpose;
 };
 
@@ -22,6 +23,10 @@ export type Payment = {
   readonly payer: string;
   readonly receiver: string;
   readonly amount: Centavos;
+  /** The job the payment was confirmed to belong to, or `undefined` while that is not known. */
+  readonly job: string | undefined;
+  /** Whether a bank movement confirms the payment or only someone's statement does. */
+  readonly origin: "bank" | "statement";
 };
 
 /** The part of a payment that goes towards an obligation. */
@@ -47,6 +52,7 @@ export type Refusal =
   | { readonly reason: "duplicate-id"; readonly id: string }
   | { readonly reason: "unknown-payment"; readonly id: string }
   | { readonly reason: "unknown-obligation"; readonly id: string }
+  | { readonly reason: "other-job" }
   | { readonly reason: "exceeds-available"; readonly available: Centavos }
   | { readonly reason: "exceeds-open-balance"; readonly open: Centavos }
   | { readonly reason: "reimbursement-incomplete"; readonly missing: readonly ReimbursementFact[] };
@@ -58,6 +64,7 @@ export type ReimbursementRequest = {
   readonly paidUpFrontBy: string | undefined;
   readonly repaidBy: string | undefined;
   readonly item: string | undefined;
+  readonly job: string;
 };
 
 export const emptyLedger: Ledger = { payments: [], obligations: [], allocations: [] };
@@ -86,13 +93,14 @@ export function recordObligation(ledger: Ledger, obligation: Obligation): Outcom
 
 /** Turns a reimbursement request into an obligation, once it says who paid up front, who repays and for which item. */
 export function reimbursement(request: ReimbursementRequest): Outcome<Obligation, Refusal> {
-  const { id, amount, paidUpFrontBy, repaidBy, item } = request;
+  const { id, amount, paidUpFrontBy, repaidBy, item, job } = request;
   if (isNamed(paidUpFrontBy) && isNamed(repaidBy) && isNamed(item)) {
     return accepted({
       id,
       debtor: repaidBy,
       creditor: paidUpFrontBy,
       amount,
+      job,
       purpose: { kind: "reimbursement", item },
     });
   }
@@ -105,7 +113,10 @@ export function reimbursement(request: ReimbursementRequest): Outcome<Obligation
   return refused({ reason: "reimbursement-incomplete", missing });
 }
 
-/** Puts part of a payment towards an obligation, within what the payment has available and the obligation has open. */
+/**
+ * Puts part of a payment towards an obligation of the same job, within what the payment has available and the
+ * obligation has open.
+ */
 export function allocate(ledger: Ledger, allocation: Allocation): Outcome<Ledger, Refusal> {
   if (allocation.amount <= 0) {
     return refused({ reason: "amount-not-positive" });
@@ -117,6 +128,9 @@ export function allocate(ledger: Ledger, allocation: Allocation): Outcome<Ledger
   const obligation = ledger.obligations.find((entry) => entry.id === allocation.obligation);
   if (obligation === undefined) {
     return refused({ reason: "unknown-obligation", id: allocation.obligation });
+  }
+  if (payment.job !== obligation.job) {
+    return refused({ reason: "other-job" });
   }
   const stillAvailable = available(ledger, payment);
   if (allocation.amount > stillAvailable) {

@@ -372,7 +372,7 @@ nothing reaches. Rules a database can state are constraints as well as code.
 |---|---|---|
 | 0. Gates (done) | The pipeline, and the money type. | `accept-money-exact` |
 | 1. Obligations, payments and allocations (done) | Rules 1, 4 and 8 in the core, with the R$ 5,800 Friday and the deposit example as tests. No storage, no screens. | Claims 1 to 6 of section 9 |
-| 2. The job's totals | Rules 2 and 3: what was received, by kind; what was paid; advances to recover; and "to identify" kept apart. | Claims 7 to 10 |
+| 2. The job's totals (done) | Rules 2 and 3: what was received, by kind; what was paid; advances to recover; and "to identify" kept apart. | Claims 7 to 10 |
 | 3. Decisions and settlements | Rules 5 and 6 and the three lifecycles: propose, confirm, correct, close, reopen, refund. | Claims 11 to 14 |
 
 After slice 3 the order is coarse and is settled at each review: storage with database constraints; the bank connector and
@@ -393,8 +393,8 @@ These are the claims the first three slices will prove. Later slices add theirs 
 | 6 | `accept-advance-then-obligation` | A R$ 100 payment with no obligation is an advance; allocating it to a later R$ 250 obligation leaves R$ 150 open, and a further R$ 150 settles it. | 8 |
 | 7 | `accept-received-by-kind` | For the invented Friday the contractor received R$ 5,800 from the client: R$ 5,000 contract price and R$ 800 reimbursed material. | 2, 3 |
 | 8 | `accept-advance-to-recover` | The R$ 800 of material paid up front shows as an advance to recover until the reimbursement is allocated, and as recovered after. | 3 |
-| 9 | `accept-declared-cost-separate` | Recording R$ 1,200 paid to an electrician shows it under the stage's costs as the contractor's statement, and leaves the R$ 5,800 received unchanged. | 3 |
-| 10 | `accept-uncertain-job-excluded` | A payment whose job is not confirmed is in no job's total; one confirmed to the job without a purpose counts under "to identify". | 2 |
+| 9 | `accept-declared-cost-separate` | Recording R$ 1,200 paid to an electrician shows it under the job's costs as the contractor's statement, and leaves the R$ 5,800 received unchanged. | 3 |
+| 10 | `accept-uncertain-job-excluded` | A payment whose job is not confirmed is in no job's total and cannot be allocated to an obligation; one confirmed to the job without a purpose counts under "to identify". | 2 |
 | 11 | `accept-confirm-idempotent` | Confirming the same proposal twice leaves one decision, the same allocations and the same totals. | 6 |
 | 12 | `accept-stale-version-refused` | A change made against an outdated version is refused and changes nothing. | 6 |
 | 13 | `accept-refund-adjusts-payment` | A refund lowers the original payment's net amount, keeps its history, and returns the deposit example's advance to zero. | 5 |

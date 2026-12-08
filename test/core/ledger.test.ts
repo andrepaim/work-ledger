@@ -1,48 +1,16 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import {
-  type Allocation,
   allocate,
   available,
   emptyLedger,
-  type Ledger,
-  type Obligation,
   openBalance,
-  type Payment,
   recordObligation,
   recordPayment,
   reimbursement,
 } from "../../src/core/ledger.ts";
 import { centavos } from "../../src/core/money.ts";
-import type { Outcome } from "../../src/core/outcome.ts";
-
-// Every party, amount and item below is invented.
-
-const reais = (value: number) => centavos(Math.round(value * 100));
-
-function accepted<Value>(outcome: Outcome<Value, unknown>): Value {
-  if (!outcome.ok) {
-    throw new Error(`refused: ${JSON.stringify(outcome.refusal)}`);
-  }
-  return outcome.value;
-}
-
-function paid(id: string, amount: number, payer = "client", receiver = "contractor"): Payment {
-  return { id, payer, receiver, amount: reais(amount) };
-}
-
-function owed(id: string, amount: number, purpose: Obligation["purpose"] = { kind: "contract" }): Obligation {
-  return { id, debtor: "client", creditor: "contractor", amount: reais(amount), purpose };
-}
-
-function allocation(payment: Payment, obligation: Obligation, amount: number): Allocation {
-  return { payment: payment.id, obligation: obligation.id, amount: reais(amount) };
-}
-
-function ledgerOf(payments: readonly Payment[], obligations: readonly Obligation[]): Ledger {
-  const withPayments = payments.reduce((ledger, payment) => accepted(recordPayment(ledger, payment)), emptyLedger);
-  return obligations.reduce((ledger, obligation) => accepted(recordObligation(ledger, obligation)), withPayments);
-}
+import { accepted, allocation, ledgerOf, owed, paid, reais } from "./support.ts";
 
 describe("accept-allocation-within-payment: a payment is never allocated beyond what it has available", () => {
   const transfer = paid("transfer", 800);
@@ -188,8 +156,8 @@ describe("accept-open-balance: an obligation's open balance is its amount minus 
 });
 
 describe("accept-split-payment: one payment can settle several obligations", () => {
-  const gravel = owed("gravel", 480, { kind: "reimbursement", item: "gravel-receipt" });
-  const sand = owed("sand", 320, { kind: "reimbursement", item: "sand-receipt" });
+  const gravel = owed("gravel", 480, { purpose: { kind: "reimbursement", item: "gravel-receipt" } });
+  const sand = owed("sand", 320, { purpose: { kind: "reimbursement", item: "sand-receipt" } });
   const stage = owed("stage", 5000);
   const reimbursed = paid("reimbursed", 800);
   const instalment = paid("instalment", 5000);
@@ -237,6 +205,7 @@ describe("accept-reimbursement-needs-parties: a reimbursement names who paid, wh
     paidUpFrontBy: "contractor",
     repaidBy: "client",
     item: "gravel-receipt",
+    job: "kitchen",
   };
 
   it("recognises a complete request as owed by who repays to who paid up front", () => {
@@ -246,6 +215,7 @@ describe("accept-reimbursement-needs-parties: a reimbursement names who paid, wh
         id: "gravel",
         debtor: "client",
         creditor: "contractor",
+        job: "kitchen",
         amount: reais(480),
         purpose: { kind: "reimbursement", item: "gravel-receipt" },
       },
@@ -272,15 +242,15 @@ describe("accept-reimbursement-needs-parties: a reimbursement names who paid, wh
 });
 
 describe("accept-advance-then-obligation: a payment with no obligation is an advance until one exists", () => {
-  const deposit = paid("deposit", 100, "customer", "salon");
-  const onTheWayOut = paid("on-the-way-out", 150, "customer", "salon");
-  const appointment: Obligation = {
-    id: "appointment",
+  const fromCustomer = { payer: "customer", receiver: "salon", job: "appointment" };
+  const deposit = paid("deposit", 100, fromCustomer);
+  const onTheWayOut = paid("on-the-way-out", 150, fromCustomer);
+  const appointment = owed("appointment", 250, {
     debtor: "customer",
     creditor: "salon",
-    amount: reais(250),
+    job: "appointment",
     purpose: { kind: "service" },
-  };
+  });
 
   it("holds the whole R$ 100 deposit available while the ledger has no obligation", () => {
     const ledger = accepted(recordPayment(emptyLedger, deposit));
@@ -332,7 +302,7 @@ describe("recording payments and obligations", () => {
   });
 
   it("refuses a payment from a party to itself", () => {
-    expect(recordPayment(emptyLedger, paid("transfer", 10, "client", "client"))).toEqual({
+    expect(recordPayment(emptyLedger, paid("transfer", 10, { receiver: "client" }))).toEqual({
       ok: false,
       refusal: { reason: "same-party" },
     });
@@ -366,5 +336,27 @@ describe("recording payments and obligations", () => {
 
     expect(ledger).toEqual({ payments: [transfer], obligations: [stage], allocations: [] });
     expect(emptyLedger).toEqual({ payments: [], obligations: [], allocations: [] });
+  });
+});
+
+describe("accept-uncertain-job-excluded: a payment goes only to obligations of the job it is assigned to", () => {
+  const stage = owed("stage", 5000);
+
+  it("refuses to allocate a payment assigned to another job", () => {
+    const elsewhere = paid("elsewhere", 100, { job: "bathroom" });
+
+    expect(allocate(ledgerOf([elsewhere], [stage]), allocation(elsewhere, stage, 100))).toEqual({
+      ok: false,
+      refusal: { reason: "other-job" },
+    });
+  });
+
+  it("refuses to allocate a payment whose job is not confirmed", () => {
+    const uncertain = paid("uncertain", 100, { job: undefined });
+
+    expect(allocate(ledgerOf([uncertain], [stage]), allocation(uncertain, stage, 100))).toEqual({
+      ok: false,
+      refusal: { reason: "other-job" },
+    });
   });
 });
