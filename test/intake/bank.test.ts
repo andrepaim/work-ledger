@@ -1,5 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
 import { join } from "node:path";
 import Database from "better-sqlite3";
 import { afterAll, describe, expect, it } from "vitest";
@@ -23,11 +22,12 @@ import {
   unanswered,
 } from "../connectors/support.ts";
 import { fridayMovements } from "../core/support.ts";
+import { databaseFolder } from "../temp.ts";
 
 // Every database here is created for the test, in memory or in a temporary folder, and holds invented data only. Every
 // answer of Saldo is a recorded answer with invented content, or built from one.
 
-const folder = mkdtempSync(join(tmpdir(), "work-ledger-intake-"));
+const folder = databaseFolder("intake");
 afterAll(() => rmSync(folder, { recursive: true, force: true }));
 
 let files = 0;

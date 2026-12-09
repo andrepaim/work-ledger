@@ -1,5 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
 import { join } from "node:path";
 import Database from "better-sqlite3";
 import fc from "fast-check";
@@ -21,10 +20,11 @@ import { close, newSettlement, reopen, type Settlement } from "../../src/core/se
 import { migrations } from "../../src/store/schema.ts";
 import { emptyRecords, openStore, type Records } from "../../src/store/store.ts";
 import { allocation, fridayMovements, ledgerOf, owed, paid, reading, reais, someReading } from "../core/support.ts";
+import { databaseFolder } from "../temp.ts";
 
 // Every database here is created for the test, in memory or in a temporary folder, and holds invented data only.
 
-const folder = mkdtempSync(join(tmpdir(), "work-ledger-store-"));
+const folder = databaseFolder("store");
 afterAll(() => rmSync(folder, { recursive: true, force: true }));
 
 let files = 0;
