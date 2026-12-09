@@ -20,8 +20,8 @@ export type DocumentKind = "receipt" | "quote" | "payment-proof" | "other";
 /** Who sold or received the money, or who bought or paid: a name, and a tax number (CPF or CNPJ). */
 export type Party = { readonly name: Field<string>; readonly taxNumber: Field<string> };
 
-/** One line of a purchase: what it is, its amount and the words of the document that say both. */
-export type Item<Amount = Centavos> = {
+/** One line of a document: what it is, its amount and the words of the document that say both. */
+export type Line<Amount = Centavos> = {
   readonly description: string;
   readonly amount: Amount;
   readonly excerpt: string;
@@ -29,7 +29,7 @@ export type Item<Amount = Centavos> = {
 
 /**
  * What one document says, checked: amounts in centavos, the day as `YYYY-MM-DD`, each tax number as its 11 or 14 digits,
- * and the items, none when the document shows none.
+ * and its lines, under `items`, none when the document shows none.
  */
 export type Reading = {
   readonly kind: Field<DocumentKind>;
@@ -37,13 +37,13 @@ export type Reading = {
   readonly date: Field<string>;
   readonly receiver: Party;
   readonly payer: Party;
-  readonly items: readonly Item[];
+  readonly items: readonly Line[];
 };
 
 /** What a reader says a document holds, before its content is checked: amounts as numbers, tax numbers as printed. */
 export type Draft = Omit<Reading, "total" | "items"> & {
   readonly total: Field<number>;
-  readonly items: readonly Item<number>[];
+  readonly items: readonly Line<number>[];
 };
 
 /** Why a reading was refused: the field, by its path in the reading, that breaks a rule. */

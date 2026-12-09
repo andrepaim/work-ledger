@@ -105,7 +105,24 @@ export function filesToRead(
   readings: readonly ReadingRecord[],
   scope: Scope,
 ): readonly FileToRead[] {
-  const files = conversations.observations
+  const files = fetchedFiles(conversations, scope);
+  const failed = files
+    .flatMap((file) => {
+      const record = recordOf(readings, file.hash);
+      return record?.state === "failed" ? [{ file, triedAt: record.at }] : [];
+    })
+    .toSorted((left, right) => left.triedAt.localeCompare(right.triedAt))
+    .map(({ file }) => file);
+  return [...files.filter((file) => recordOf(readings, file.hash) === undefined), ...failed];
+}
+
+/**
+ * The fetched files of a conversation's range, whatever reading them gave: those of the messages the product holds in
+ * the scope, not marked missing, with an image or a document whose file was fetched, each content once, where its
+ * oldest message is, oldest first.
+ */
+export function fetchedFiles(conversations: Conversations, scope: Scope): readonly FileToRead[] {
+  return conversations.observations
     .filter(
       ({ message, missingSince }) =>
         inScope(scope, message) &&
@@ -119,14 +136,6 @@ export function filesToRead(
       return record?.state === "fetched" ? [{ hash: record.hash, bytes: record.bytes }] : [];
     })
     .filter((file, index, all) => all.findIndex((other) => other.hash === file.hash) === index);
-  const failed = files
-    .flatMap((file) => {
-      const record = recordOf(readings, file.hash);
-      return record?.state === "failed" ? [{ file, triedAt: record.at }] : [];
-    })
-    .toSorted((left, right) => left.triedAt.localeCompare(right.triedAt))
-    .map(({ file }) => file);
-  return [...files.filter((file) => recordOf(readings, file.hash) === undefined), ...failed];
 }
 
 /** The first field of a record that is not as the store keeps it, if any. */

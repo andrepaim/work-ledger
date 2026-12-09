@@ -203,8 +203,9 @@ this Friday" are both answerable. The interface uses the job's time zone, initia
 8. A confirmed payment with no matching obligation stays as the party's advance, with an available amount. When the
    obligation is created, the system proposes the allocation. This is the deposit in the second example.
 
-**Items, as built.** Slice 11a puts the item in the ledger (`src/core/ledger.ts`, pure) and in the store, and nothing
-reads a reading into one yet. An item is recorded with each field checked: an amount above zero; a description and a
+**Items, as built.** Slice 11a puts the item in the ledger (`src/core/ledger.ts`, pure) and in the store, and slice
+11b proposes one from each receipt read ("Proposing items, as built", section 6); an item enters the ledger only when a
+person confirms such a proposal. An item is recorded with each field checked: an amount above zero; a description and a
 supplier's name not blank and at most 200 characters, the bounds a reading has, so that what a reading gives fits; a day
 that is a real `YYYY-MM-DD` day; a tax number of 11 or 14 digits, as a reading keeps it; and evidence of SHA-256 hashes
 in lowercase hex, none twice, which are not checked against the readings kept. One that breaks a rule, or whose id is an
@@ -263,7 +264,7 @@ flowchart LR
 | **Store** | The SQLite schema and the transactions that read and write it. The rules of section 4 that a database can express are constraints, so no code path can break them: those about one row, and about a row and the one it refers to. Rules about sums across rows, such as rule 1, are checked by the core before anything is written. | Core |
 | **Connectors** | Run the source tools, page through results, and return what they read with source id, date, permitted fields and availability, which the core keeps as observations. A change in a tool is contained here. | Core |
 | **Extraction** | Reads the selected text, images and PDFs and returns structured fields, each with the excerpt or page supporting it and a mark on what was unreadable. Runs on the operator's own ChatGPT plan, behind an interface, with a scripted stand-in for tests. | Core; Node's built-ins and `jose` |
-| **Intake** | Runs an import end to end: asks a connector for what the source holds, hands what it read to the core, and writes the result through the store in one transaction, together with the proposals the core derives from it. One import of each source runs at a time. Also fetches the attachments of a conversation's range one after the other, and reads the files fetched one after the other through the reader of extraction, recording each outcome in a transaction of its own as it comes, one run of each at a time. Takes no time and makes no identifier of its own: the time and the import's id come with the request, and the core derives the identifiers of the proposals from what they propose. | Core, store, connectors; of extraction, the reader (`src/extraction/reader.ts`) only |
+| **Intake** | Runs an import end to end: asks a connector for what the source holds, hands what it read to the core, and writes the result through the store in one transaction, together with the proposals the core derives from it. One import of each source runs at a time. Also fetches the attachments of a conversation's range one after the other, and reads the files fetched one after the other through the reader of extraction, recording each outcome in a transaction of its own as it comes, one run of each at a time. Also proposes, in one transaction, an item from each receipt read in a conversation's range, for the job the operator names. Takes no time and makes no identifier of its own: the time and the import's id come with the request, and the core derives the identifiers of the proposals from what they propose. | Core, store, connectors; of extraction, the reader (`src/extraction/reader.ts`) only |
 | **API and screens** | Serve the summary and the detail, show permitted evidence, and take decisions. Only the backend reaches connectors, files and the database. | Core, store |
 
 The build checks these dependencies: a core module that imports a Node built-in, a package or another part of the
@@ -567,11 +568,11 @@ the files to read.
   with its value and its excerpt, the words of the document that say it; absent, when the document does not say it; or
   unreadable, when it is there but cannot be read. The fields are the kind (receipt, quote, proof of payment or other),
   the total, the date, the receiver and the payer, each with a name and a tax number, and the items, each a
-  description, an amount and the excerpt of its line. The core checks what arrives and never repairs it: an amount is a
-  whole number of centavos above zero and at most R$ 1 billion, so that the sum of a hundred items stays exact; a day is
-  a real one as the core writes days; a tax number has 11 or 14 digits once its dots, dashes, slashes and spaces are
-  removed, and is kept as those digits; a name and a description are at most 200 characters and an excerpt 300, none of
-  them blank; and there are at most 100 items. A reading that breaks one rule is refused whole, by the path of the first
+  description, an amount and the excerpt of its line (the type `Line`, kept under `items`, apart from the ledger's
+  `Item`). The core checks what arrives and never repairs it: an amount is a whole number of centavos above zero and at
+  most R$ 1 billion, so that the sum of a hundred items stays exact; a day is a real one as the core writes days; a tax
+  number has 11 or 14 digits once its dots, dashes, slashes and spaces are removed, and is kept as those digits; a name
+  and a description are at most 200 characters and an excerpt 300, none of them blank; and there are at most 100 items. A reading that breaks one rule is refused whole, by the path of the first
   field at fault. The core also says whether the items add up to the total, and when not, their sum minus the total; the
   model is never asked for that sum.
 - *The reader* is an interface, `Reader` in `src/extraction/reader.ts`, with one operation: the bytes of a document and
@@ -599,12 +600,29 @@ the files to read.
   which it names as such; it is not told apart from an answer that is empty for another reason.
 
 `npm run check:reading` is the live check: on the kept sign-in, it reads the five invented documents of
-`test/extraction/fixtures/` and gives each a verdict on its kind, total and day. Not known until the owner runs it:
-whether the flow takes a strict schema that uses `anyOf` for a field's states, as OpenAI's guide on structured outputs
-says strict mode does; whether it takes a message whose only part is the document, with no text beside it; how large a
-document it takes, which is why the 15 MiB limit is the reader's own; whether the model tells the quote from a receipt,
-marks the hidden tax numbers unreadable, and keeps the receipt's total on the document that orders another; and how a
-refusal comes.
+`test/extraction/fixtures/` and gives each a verdict on its kind, total and day. The owner signed in and it was run
+on 9 December 2026, on `gpt-6.2-sol`: all five passed. So the flow takes a strict schema that uses `anyOf` for a
+field's states, and a message whose only part is the document, with no text beside it; the model told the quote from
+the receipt, marked the hidden tax numbers of the proof of payment unreadable instead of guessing them, and kept the
+receipt's total on the document that orders another. Still not known: how large a document the flow takes, which is why
+the 15 MiB limit is the reader's own, and how a refusal comes.
+
+**A first run on real documents.** On the same day, with the owner's word, the files of 45 days of one conversation
+were fetched and read: 46 documents, 41 photos and 5 PDFs, of 7 to 166 KB, all fetched and all read, in 6 to 17
+seconds each, with no refusal and no answer that was not a reading. The model read 22 proofs of payment, 10 receipts,
+10 quotes and 2 other documents, and marked the kind unreadable on 2. Two checks say how well:
+
+- *Against the bank.* The amount and day of every one of the 22 proofs of payment matched exactly one movement in
+  Saldo within a day, among 410 movements of 250 distinct amounts.
+- *By the owner's eye.* The owner audited 45 of the 46 on a local page, field by field: 44 were right in every field,
+  and every line read was right. Where the lines of a receipt or a quote did not add up to its total, the reading was
+  right all the same: discounts and freight are real.
+
+It found two faults, both of something left unread and neither of a wrong value: a PDF of two pages was read as its
+first page only; and a quote whose lines are subtotals came back with no line, the instructions having told the model
+to leave totals out. Both are to be reproduced with invented documents and fixed. Nothing here was above 166 KB, since
+WhatsApp shrinks photos, so the flow's size limit is still not known. The run kept nothing: the files and the readings
+were deleted after the audit.
 
 **Keeping readings, as built.** Slice 10b keeps what reading each fetched file gave, and reads the fetched files of a
 conversation's range. Nothing yet runs it against real attachments: the scripted reader stands in for the model in
@@ -649,6 +667,38 @@ every test, and real photos and documents reach the model only when the owner sa
   failing with a status the connector does not take for "no longer served". Neither keeps a count of attempts yet: the
   pilot will show which of these problems last, and those are then given a record of their own.
 
+**Proposing items, as built.** Slice 11b proposes, for a conversation's range and a job the operator names, an item from
+each receipt read there. It only suggests: nothing enters the ledger until a person confirms the proposal through the
+decision every proposal takes, and no screen shows the proposals yet.
+
+- *The readings of a range* are those of its fetched files, by the rule of the files to read (`fetchedFiles` in
+  `src/core/kept-readings.ts`, which both share): the images and documents of the messages the product holds in the
+  range, from its start, included, to its end, excluded, not marked missing, whose file was fetched, each content once,
+  where its oldest message is; and among them, those read.
+- *What is proposed* (`src/core/item-proposals.ts`, pure) is a reading whose kind was read as a receipt and whose total
+  was read. A quote is never proposed, since it is not spending; a proof of payment is evidence of a payment, which is
+  for matching; another document, one whose kind is absent or unreadable, and a receipt with no total read are left for
+  a person to look at on a later screen. Each is counted by why: `quote`, `payment-proof`, `other`, `kind-not-read`,
+  `no-total`.
+- *The item* comes from the reading alone: the total as its amount; the date when read, and otherwise no day, since the
+  day of the message is when it was posted, not when it was bought; the receiver's name and tax number as the
+  supplier's, each when read; as its description the descriptions of the lines in order, joined by ", ", or with no
+  line the excerpt that says what the document is, and when that is longer than 200 characters, its first 199 UTF-16
+  code units and an ellipsis, one unit fewer when the cut would split a surrogate pair, so it is never blank or half a
+  character; and the content read, by its SHA-256, as its evidence. Such an item is always one the ledger accepts.
+- *Once per content.* The proposal is named `item-proposal:` and its item `item:`, each followed by the SHA-256 of the
+  content read, and the proposal holds that single change. A content whose proposal exists, in whatever state, is not
+  proposed again and its proposal is left as it is: one the operator rejected stays rejected, and one confirmed for a
+  job is not proposed for another.
+- *A run* (`src/intake/item-proposals.ts`) works out the proposals from what the store holds and suggests them all in one
+  transaction, or none when the write fails; it refuses a blank job by name, and reports counts only: how many readings
+  the range holds, how many it proposed, how many were proposed already, and how many were not proposed, by why. Run
+  again right after, it proposes nothing. The store needed nothing new: proposals and their changes are kept as before.
+- *Known limits.* The job is named by the operator at each run, since nothing ties a conversation to a job yet. A
+  content already proposed for one job is not proposed for another, even once the operator rejected it for the first.
+  The lines of a receipt are not kept on the item, only in its reading, which the item names. Who paid for the purchase
+  and whether a reimbursement was asked are in the messages, which nothing reads yet.
+
 **Matching.** The system narrows candidates by job, owner, parties, direction and dates. The agent may suggest that a
 description such as "sand and gravel from that delivery" corresponds to two receipts. The core checks the arithmetic in
 centavos and that the amounts are still available. A combination that adds up exactly can be a coincidence. In the pilot
@@ -657,8 +707,8 @@ and sources before confirming.
 
 **Duplicates.** A group used only for the job suggests the job by default. Forwarded messages keep distinct ids. Equal hashes
 help recognise the same attachment, and the same content, sent twice or forwarded, is read once, since what reading it
-gave is kept by its hash. Documents with the same amount in different photos become duplicate candidates and stay
-separate until there is enough evidence.
+gave is kept by its hash, and proposed as an item once, since the proposal is named by that hash. Documents with the
+same amount in different photos become duplicate candidates and stay separate until there is enough evidence.
 
 **Failures.** One import runs per source at a time, one run of fetches of attachments, and one run of readings. A disconnected session,
 unavailable media, an invalid model response and a failed bank read each have a visible state per source or item:
@@ -702,7 +752,7 @@ a single-operator tool on a personal account, the same one Saldo makes for its a
 import says so. Nothing else is sent anywhere: bank movements reach the model only where a matching suggestion needs them.
 A run of readings sends each fetched image and document of the range as it is, one at a time, and nothing yet runs it
 on real attachments. What reading a document gave is kept in the database whole, with its excerpts, as the evidence
-proposals will rest on.
+proposals rest on: an item proposed from a receipt names its reading by the hash of the content read.
 
 **The sign-in.** The operator decided how it is kept: in one file, `sign-in.json`, in the operator's data folder,
 outside the repository, and never in the database, the repository or a log. The data folder is `$WORK_LEDGER_DATA` when
@@ -762,14 +812,16 @@ nothing reaches. Rules a database can state are constraints as well as code.
 | 10a. Reading a document (done) | The reading of one document, a photo or a PDF, into checked fields, behind an interface. A reading in the core: kind, total, date, receiver and payer with their tax numbers, and items, each field read with its excerpt, absent or unreadable, checked on arrival and refused whole by the field at fault, and whether the items add up to the total. A reader in extraction that tells the document's type by its first bytes and refuses any other, an empty one or one too large without asking; sends the document with fixed instructions and a strict schema, and nothing else; and checks the answer against that schema, naming every problem. A scripted reader for the tests of what will use it. Three more invented documents: a quote, a proof of a PIX transfer and the receipt with a printed order. `npm run check:reading` reads the five on the kept sign-in and gives each a verdict; it has a dry run on the stand-in. Nothing is stored, no message text is read, no attachment is chosen and nothing is proposed. | `accept-reading-fields`, `accept-reading-checked`, `accept-reading-arithmetic`, `accept-reading-document-type`, `accept-reading-request`, `accept-reading-answer-checked`, `accept-reading-live-check` |
 | 10b. Keeping readings (done) | What reading each fetched file gave, in the core and the store, by the SHA-256 of its content, so the same content is read once: not tried yet, failed with the problem and field and the model, unsupported with why, or read with the reading and the model, moving as an explicit chart allows, and recorded only for a content an attachment was fetched with. A sixth migration step adds the table, with the reading kept whole as JSON and read back only when the core takes it for a reading. The standing of every problem a reader names, beside the problems, says whether it is recorded as unsupported or failed, stops a run, or may pass. A kept file is given by its hash only when its content still has that hash. The intake reads the fetched images and documents of a conversation's range one after the other through a reader, the never tried first, at most a limit of them, records each outcome as it happens, sends nothing above 15 MiB, stops when the model access cannot be used or it is interrupted, and reports counts only. It may use the reader of extraction and nothing else of it. Nothing runs it against real attachments, no message text is read and nothing is proposed. | `accept-reading-kept-lifecycle`, `accept-reading-kept-consistent`, `accept-readings-to-read`, `accept-readings-one-by-one`, `accept-readings-repeatable`, `accept-kept-file-by-content`, and an example added to `accept-store-refuses-invalid-rows` |
 | 11a. Items in the ledger (done) | The economic item, as a purchase for a job, in the core and the store: its amount, what was bought, the day when known, the supplier's name and tax number when known, and the readings that support it by their hashes, each field checked and refused by name. Recording one records no payment and no obligation and changes no total (rule 4). A reimbursement is recorded only for an item of its job that the ledger holds, in the core and through a foreign key in the database, and the invented Friday gives each reimbursement the receipt it names. A proposal can record an item, all or nothing with its other changes. A seventh migration step adds the two tables and builds `obligations` again, and refuses a database holding a reimbursement, naming it, since no earlier version kept its item. Nothing reads a reading into an item, the item has no category, stage or bearer of the cost yet, and no screen shows it. | `accept-item-recorded`, `accept-item-proves-no-payment`, `accept-reimbursement-item-exists`, `accept-item-by-proposal`, an example added to `accept-store-refuses-invalid-rows`, and the refused migration added to `accept-store-migrates` |
+| 11b. Proposing items from receipts (done) | For a conversation's range and a job the operator names, one proposal of an item from each receipt read with its total among the range's fetched images and documents, by the same rule of range, missing and distinct content as the files to read. The item comes from the reading alone: the total, the date when read and never the message's day, the receiver's name and tax number, each when read, the lines' descriptions joined in order or, with no line, the words that say what the document is, cut to 200 characters with an ellipsis and never through a character, and the content read as its evidence; it is always one the ledger accepts. A quote, a proof of payment, another document, a document whose kind was not read and a receipt with no total are not proposed, and are counted by why. The proposal's and the item's identifiers derive from the SHA-256 of the content read, so a content is proposed once, whatever the run, the conversation or the job, and a rejected proposal is not made again. The intake suggests them in one transaction, all or none, refuses a blank job by name and reports counts only; the store needed nothing new. The reading's line is now the type `Line`, apart from the ledger's `Item`. Nothing is recorded until a person confirms, no screen shows the proposals, nothing ties a conversation to a job, and no payment, obligation or match is proposed. | `accept-item-proposed-from-receipt`, `accept-item-proposal-only-receipts`, `accept-item-proposed-once`, `accept-item-proposal-confirms` |
 
 After the summary screen the order is coarse and is settled at each review. Rule 7 is now complete, conversations are
 read and kept, the attachments of a range are fetched and the state of each is kept, the model can be reached with a
 sign-in kept between runs and takes photos, PDFs and a schema for its answer, one document can be read into checked
-fields, the fetched files of a range are read and what each gave is kept by its content, and the ledger keeps the items
-that receipts show, which reimbursements point at; what follows is proposing an item from each receipt read; reading
-the messages of a conversation; matching suggestions; the rest of the API and one screen at a time; and the pilot run on
-a real closed period, with its data kept outside the repository.
+fields, the fetched files of a range are read and what each gave is kept by its content, the ledger keeps the items
+that receipts show, which reimbursements point at, and an item is proposed from each receipt read; what follows is
+reading the messages of a conversation, which is where a reimbursement request and who paid up front come from;
+matching suggestions; the review screens, the rest of the API and one screen at a time; and the pilot run on a real
+closed period, with its data kept outside the repository.
 
 ## 9. Planned acceptance claims
 
