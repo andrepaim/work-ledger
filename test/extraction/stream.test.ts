@@ -31,6 +31,16 @@ describe("accept-model-call: the answer is read from the event stream as it arri
     );
   });
 
+  it.each(["³", "é", "—"])("reads the character %s when its bytes come in two pieces", async (character) => {
+    const text = frames(answerEvents(`Brita 2 m${character} entregue`));
+    const before = new TextEncoder().encode(text.slice(0, text.indexOf(character))).length;
+
+    expect(await read(text, [before + 1])).toEqual({
+      ok: true,
+      value: { text: `Brita 2 m${character} entregue`, ended: "completed" },
+    });
+  });
+
   it("reads an event whose data comes on several lines, and passes over named events, comments and unknown types", async () => {
     const text = [
       ": a comment",
