@@ -193,4 +193,24 @@ export const migrations: readonly string[] = [
            OR (attachment_mime_type IS NULL AND attachment_file_name IS NULL AND attachment_caption IS NULL))
   ) STRICT;
   `,
+  `
+  CREATE TABLE attachments (
+    position     INTEGER PRIMARY KEY,
+    source       TEXT NOT NULL,
+    conversation TEXT NOT NULL,
+    message_id   TEXT NOT NULL,
+    state        TEXT NOT NULL CHECK (state IN ('fetched', 'unavailable')),
+    hash         TEXT CHECK (length(hash) = 64 AND hash NOT GLOB '*[^0-9a-f]*'),
+    bytes        INTEGER CHECK (bytes >= 0),
+    mime_type    TEXT,
+    status       INTEGER CHECK (status BETWEEN 100 AND 599),
+    at           TEXT NOT NULL
+                 CHECK (at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9]Z'),
+    UNIQUE (source, conversation, message_id),
+    FOREIGN KEY (source, conversation, message_id)
+      REFERENCES message_observations (source, conversation, message_id),
+    CHECK ((state = 'fetched') = (hash IS NOT NULL AND bytes IS NOT NULL AND status IS NULL)),
+    CHECK ((state = 'unavailable') = (status IS NOT NULL AND hash IS NULL AND bytes IS NULL AND mime_type IS NULL))
+  ) STRICT;
+  `,
 ];

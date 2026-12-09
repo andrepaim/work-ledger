@@ -1,6 +1,7 @@
 import { type Bank, type BankImport, emptyBank, type Movement, type Observation } from "../core/bank.ts";
 import {
   type Attachment,
+  type AttachmentRecord,
   type ConversationImport,
   type Conversations,
   emptyConversations,
@@ -172,6 +173,28 @@ type MessageObservationRow = {
   readonly previous: string;
 };
 
+type AttachmentRow = {
+  readonly source: AttachmentRecord["source"];
+  readonly conversation: string;
+  readonly message_id: string;
+  readonly at: string;
+} & (
+  | {
+      readonly state: "fetched";
+      readonly hash: string;
+      readonly bytes: number;
+      readonly mime_type: string | null;
+      readonly status: null;
+    }
+  | {
+      readonly state: "unavailable";
+      readonly hash: null;
+      readonly bytes: null;
+      readonly mime_type: null;
+      readonly status: number;
+    }
+);
+
 /** The records as rows, one list per table. The names are the tables' and the fields are their columns. */
 export type Rows = {
   readonly payments: readonly PaymentRow[];
@@ -188,6 +211,7 @@ export type Rows = {
   readonly bank_evidence: readonly BankEvidenceRow[];
   readonly conversation_imports: readonly ConversationImportRow[];
   readonly message_observations: readonly MessageObservationRow[];
+  readonly attachments: readonly AttachmentRow[];
 };
 
 export function toRows({ ledger, proposals, settlements, bank, conversations }: Records): Rows {
@@ -233,6 +257,7 @@ export function toRows({ ledger, proposals, settlements, bank, conversations }: 
     })),
     conversation_imports: conversations.imports.map(conversationImportRow),
     message_observations: conversations.observations.map(messageObservationRow),
+    attachments: conversations.attachments.map(attachmentRow),
   };
 }
 
@@ -289,6 +314,7 @@ export function fromRows(rows: Rows): Records {
     conversations: {
       imports: rows.conversation_imports.map(conversationImport),
       observations: rows.message_observations.map(messageObservation),
+      attachments: rows.attachments.map(attachmentRecord),
     },
   };
 }
@@ -472,6 +498,27 @@ function messageObservation(row: MessageObservationRow): MessageObservation {
     missingSince: row.missing_since ?? undefined,
     previous: JSON.parse(row.previous) as readonly Message[],
   };
+}
+
+function attachmentRow(record: AttachmentRecord): AttachmentRow {
+  const key = { source: record.source, conversation: record.conversation, message_id: record.message, at: record.at };
+  return record.state === "fetched"
+    ? {
+        ...key,
+        state: record.state,
+        hash: record.hash,
+        bytes: record.bytes,
+        mime_type: record.mimeType ?? null,
+        status: null,
+      }
+    : { ...key, state: record.state, hash: null, bytes: null, mime_type: null, status: record.status };
+}
+
+function attachmentRecord(row: AttachmentRow): AttachmentRecord {
+  const key = { source: row.source, conversation: row.conversation, message: row.message_id, at: row.at };
+  return row.state === "fetched"
+    ? { ...key, state: row.state, hash: row.hash, bytes: row.bytes, mimeType: row.mime_type ?? undefined }
+    : { ...key, state: row.state, status: row.status };
 }
 
 function flag(value: boolean): Flag {

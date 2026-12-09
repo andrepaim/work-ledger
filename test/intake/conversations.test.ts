@@ -108,6 +108,7 @@ describe("accept-chat-intake-whole: an import reads the range and records it who
     expect(reopened.read().conversations).toEqual({
       imports: [saturday],
       observations: fridayMessages.map((each) => kept(each)),
+      attachments: [],
     });
     reopened.close();
   });
@@ -210,6 +211,7 @@ describe("accept-chat-intake-repeatable: an import is made once, and the same re
     expect(store.read().conversations).toEqual({
       imports: [saturday, sunday],
       observations: before.conversations.observations,
+      attachments: [],
     });
   });
 

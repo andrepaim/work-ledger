@@ -59,11 +59,11 @@ of the checks: CI has no Saldo.
 `npm run check:wacli [-- position [fetches]]` tries the conversation connector on the
 [wacli](docs/design.md#contracts-with-the-sources) installed on this machine, in its read-only mode: it lists the
 conversations and reads the one at the given position, by default the first, over the 30 days up to its last message,
-then imports that range twice into a database in memory. It then fetches the attachments of the first images,
-documents and audio messages read, by default at most 5, into a new folder under the system's temporary directory, and
-deletes the folder with everything in it before it ends. It prints only counts and facts about the read, the imports
-and the fetches, never a text, name, phone number, identifier, file name, path, hash or mime type. It is not one of the
-checks either.
+then imports that range twice into a database in memory. It then runs the fetching of that range's attachments twice,
+each run fetching at most the given number, by default 5, into a new folder under the system's temporary directory, so
+the second run shows that what the first fetched is not fetched again; and it deletes the folder with everything in it
+before it ends. It prints only counts and facts about the read, the imports and the fetches, never a text, name, phone
+number, identifier, file name, path, hash or mime type. It is not one of the checks either.
 
 `npm run check:model [-- [--model <slug>] [--kept] [--dry-run]]` tries the model on your own ChatGPT plan, through
 [Sign in with ChatGPT](docs/design.md#reaching-the-model): it prints an address on OpenAI's sign-in and tries to open it in

@@ -4,28 +4,27 @@ import { join } from "node:path";
 import { runner } from "../src/connectors/run.ts";
 import {
   type FetchProblem,
-  fetchAttachment,
   fetchTimeoutSeconds,
   listConversations,
   preflight,
   readConversation,
 } from "../src/connectors/wacli.ts";
 import type { Message } from "../src/core/conversation.ts";
+import { type AttachmentFetchReport, attachmentFetcher } from "../src/intake/attachments.ts";
 import { type ConversationIntakeRefusal, conversationImporter } from "../src/intake/conversations.ts";
 import { openStore } from "../src/store/store.ts";
 
 // Tries the conversation connector on this machine's wacli, in its read-only mode: the preflight, the list of
 // conversations, and the read of one of them over the 30 days up to its last message, which it then imports twice into
-// a database in memory, and the fetch of the attachments of its first images, documents and audio messages into a new
-// folder under the system's temporary directory, which it deletes with everything in it before it ends. Prints only
-// counts and facts about the read, the imports and the fetches: never a text, a name, a phone number, an id, a time of
-// a conversation, a file name, a path, a hash or a mime type. Not part of the checks: CI has no wacli.
+// a database in memory; then two runs of the fetching of its attachments, each of at most a few, into a new folder under
+// the system's temporary directory, which it deletes with everything in it before it ends. Prints only counts and facts
+// about the read, the imports and the fetches: never a text, a name, a phone number, an id, a time of a conversation, a
+// file name, a path, a hash or a mime type. Not part of the checks: CI has no wacli.
 // Usage: node bin/check-wacli.ts [position [fetches]]   the conversation's position in the list of direct and group
-// conversations, most recent first, counted from 1, by default the first; and how many attachments to fetch at most,
-// by default 5.
+// conversations, most recent first, counted from 1, by default the first; and how many attachments each run fetches at
+// most, by default 5.
 
 const days = 30;
-const fetchedKinds: readonly string[] = ["image", "document", "audio"];
 
 /** The problem in words that carry nothing from the data. wacli's message is left out: it can name a chat or a path. */
 function described(problem: FetchProblem): string {
@@ -65,6 +64,27 @@ function instant(time: number): string {
 /** Counts by what they count, as `image 3, audio 1`, or with another separator. */
 function tally(counts: ReadonlyMap<string, number>, separator = " "): string {
   return [...counts].map(([what, count]) => `${what}${separator}${count}`).join(", ") || "none";
+}
+
+/** The counts of a record of them, each named by `name`, such as those of a run of fetches by status or by problem. */
+function tallied(
+  counts: Readonly<Partial<Record<string | number, number>>>,
+  name: (what: string) => string = (what) => what,
+): string {
+  return tally(new Map(Object.entries(counts).map(([what, count]) => [name(what), count ?? 0])), ": ");
+}
+
+/** What a run of fetches reports, in its own counts. */
+function reported(report: AttachmentFetchReport): string {
+  return [
+    `to fetch ${report.toFetch}`,
+    `fetched ${report.fetched}`,
+    `unavailable ${tallied(report.unavailable, (status) => `status ${status}`)}`,
+    `not fetched ${tallied(report.notFetched)}`,
+    `not recorded ${report.notRecorded}`,
+    `left for later ${report.left}`,
+    `stopped ${report.stopped ?? "no"}`,
+  ].join("; ");
 }
 
 function byKind(messages: readonly Message[]): string {
@@ -157,34 +177,22 @@ for (const id of ["first", "second"]) {
   console.log(`import ${id}: added ${added}, changed ${changed}, missing ${missing}, returned ${returned}`);
 }
 console.log(`observations kept: ${store.read().conversations.observations.length}`);
-store.close();
 
-const toFetch = messages
-  .filter(({ attachment }) => attachment !== undefined && fetchedKinds.includes(attachment.kind))
-  .slice(0, fetches);
-console.log(`fetching the attachments of ${toFetch.length} messages (image, document or audio), at most ${fetches}`);
+console.log(`fetching attachments (image, document or audio), at most ${fetches} a run, twice`);
 const folder = mkdtempSync(join(tmpdir(), "work-ledger-attachments-"));
 try {
   const fetchRun = runner("wacli", { timeoutMs: (fetchTimeoutSeconds + 60) * 1000 });
-  const failures = new Map<string, number>();
-  const hashes = new Set<string>();
-  let fetched = 0;
-  let bytes = 0;
-  for (const message of toFetch) {
-    const outcome = await fetchAttachment(fetchRun, message, folder);
-    if (outcome.ok) {
-      fetched += 1;
-      bytes += outcome.value.bytes;
-      hashes.add(outcome.value.hash);
-    } else {
-      const what = described(outcome.refusal);
-      failures.set(what, (failures.get(what) ?? 0) + 1);
-    }
+  const fetchAttachments = attachmentFetcher(store, fetchRun, folder);
+  for (const name of ["first", "second"]) {
+    const made = await fetchAttachments({ ...range, at: new Date().toISOString(), limit: fetches });
+    console.log(`fetch ${name}: ${made.ok ? reported(made.value) : "refused, another run is going"}`);
   }
-  console.log(`fetched: ${fetched}, ${bytes} bytes in all, ${hashes.size} distinct contents`);
-  console.log(`not fetched: ${toFetch.length - fetched} (${tally(failures, ": ")})`);
+  const { attachments } = store.read().conversations;
+  const kept = (state: string) => attachments.filter((each) => each.state === state).length;
+  console.log(`attachment records kept: fetched ${kept("fetched")}, unavailable ${kept("unavailable")}`);
   console.log(`files in the folder: ${readdirSync(folder).length}`);
 } finally {
   rmSync(folder, { recursive: true, force: true });
   console.log(`attachments folder deleted: ${!existsSync(folder)}`);
+  store.close();
 }

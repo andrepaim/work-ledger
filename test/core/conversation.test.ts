@@ -71,8 +71,8 @@ const contentOf = ({ senderName: _, attachment, ...rest }: Message) => ({
 });
 
 describe("keeping a conversation read", () => {
-  it("starts with no import and no observation", () => {
-    expect(emptyConversations).toEqual({ imports: [], observations: [] });
+  it("starts with no import, no observation and no record of an attachment", () => {
+    expect(emptyConversations).toEqual({ imports: [], observations: [], attachments: [] });
   });
 
   it("keeps each of the Friday's messages as an observation, in the order read, first brought by the import", () => {

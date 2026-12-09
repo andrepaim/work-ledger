@@ -6,8 +6,10 @@ import { afterAll, describe, expect, it } from "vitest";
 import { type Bank, recordImport } from "../../src/core/bank.ts";
 import {
   type Attachment,
+  type AttachmentRecord,
   type Conversations,
   type Message,
+  recordAttachment,
   recordConversationImport,
 } from "../../src/core/conversation.ts";
 import { bankConfirmation, bankEvidenceOf, linkBankEvidence, relinkBankEvidence } from "../../src/core/evidence.ts";
@@ -27,7 +29,15 @@ import { close, newSettlement, reopen, type Settlement } from "../../src/core/se
 import { migrations } from "../../src/store/schema.ts";
 import { emptyRecords, openStore, type Records } from "../../src/store/store.ts";
 import { fridayLeftOut, fridayMessages, kitchen } from "../connectors/wacli-support.ts";
-import { chatReading, someChatReading, supplier } from "../core/conversation-support.ts";
+import {
+  chatReading,
+  fetchedAt,
+  fetchedFile,
+  hashOf,
+  someChatReading,
+  supplier,
+  unavailableFile,
+} from "../core/conversation-support.ts";
 import {
   allocation,
   fridayMovements,
@@ -259,6 +269,24 @@ const conversationSteps: readonly Step[] = [
   onConversations((conversations) => recordConversationImport(conversations, chatTuesdayRead())),
 ];
 
+// Then the files of its attachments are fetched: the gravel receipt's photo is no longer served on Saturday and comes
+// back on the next Saturday; the sand receipt's photo is fetched at once; the voice message is unavailable twice, with
+// another status the second time; and the contractor's PDF is fetched without a mime type.
+
+const [, , , , voice, budget] = fridayMessages as readonly [Message, Message, Message, Message, Message, Message];
+const onAttachment = (record: AttachmentRecord): Step =>
+  onConversations((conversations) => recordAttachment(conversations, record));
+const nextSaturday = "2026-01-17T12:30:00.000Z";
+
+const attachmentSteps: readonly Step[] = [
+  onAttachment(unavailableFile(gravelPhoto, 403)),
+  onAttachment(fetchedFile(sandPhoto, hashOf(2))),
+  onAttachment(unavailableFile(voice, 410)),
+  onAttachment(fetchedFile(budget, hashOf(5), { bytes: 0, mimeType: undefined })),
+  onAttachment(unavailableFile(voice, 404, nextSaturday)),
+  onAttachment(fetchedFile(gravelPhoto, hashOf(1), { at: nextSaturday })),
+];
+
 describe("accept-store-round-trip: what is written to the database is read back the same", () => {
   it("starts with nothing", () => {
     const store = openStore(":memory:");
@@ -269,7 +297,7 @@ describe("accept-store-round-trip: what is written to the database is read back 
       proposals: [],
       settlements: [],
       bank: { imports: [], observations: [] },
-      conversations: { imports: [], observations: [] },
+      conversations: { imports: [], observations: [], attachments: [] },
     });
     store.close();
   });
@@ -447,6 +475,77 @@ describe("accept-store-round-trip: what is written to the database is read back 
       "Cliente Inventada",
       "Seu Inventado",
     ]);
+  });
+
+  it("reads back the record of each attachment after every step, and after a reopening", () => {
+    const file = newFile();
+    const store = openStore(file);
+    let expected = run(conversationSteps);
+    store.change(() => accepted(expected));
+
+    for (const step of attachmentSteps) {
+      expected = run([step], expected);
+
+      expect(store.change(step).ok).toBe(true);
+      expect(store.read()).toEqual(expected);
+    }
+    store.close();
+    const reopened = openStore(file);
+    const { attachments } = reopened.read().conversations;
+
+    expect(reopened.read()).toEqual(expected);
+    expect(attachments).toStrictEqual(expected.conversations.attachments);
+    expect(attachments).toEqual([
+      fetchedFile(gravelPhoto, hashOf(1), { at: nextSaturday }),
+      fetchedFile(sandPhoto, hashOf(2)),
+      unavailableFile(voice, 404, nextSaturday),
+      fetchedFile(budget, hashOf(5), { bytes: 0, mimeType: undefined }),
+    ]);
+    reopened.close();
+  });
+
+  it("reads back the same as a plain run of any sequence of conversation imports and attachment outcomes", () => {
+    const outcome = fc
+      .record({ index: fc.nat(11), fetched: fc.boolean(), n: fc.nat(2), at: fc.constantFrom(fetchedAt, nextSaturday) })
+      .map(
+        ({ index, fetched, n, at }): Step =>
+          (records) => {
+            const { observations } = records.conversations;
+            const observation = observations[index % Math.max(observations.length, 1)];
+            if (observation === undefined) {
+              return refused("nothing kept");
+            }
+            const { message } = observation;
+            const record = fetched
+              ? fetchedFile(message, hashOf(n), { at, bytes: n, mimeType: n === 0 ? undefined : "image/jpeg" })
+              : unavailableFile(message, [403, 404, 410][n], at);
+            return onAttachment(record)(records);
+          },
+      );
+    const imports = fc
+      .tuple(fc.nat(9), someChatReading)
+      .map(([n, read]) =>
+        onConversations((conversations) => recordConversationImport(conversations, { ...read, id: `c${n}` })),
+      );
+
+    fc.assert(
+      fc.property(fc.array(fc.oneof(imports, outcome), { minLength: 1, maxLength: 12 }), (steps) => {
+        const store = openStore(":memory:");
+        let expected = emptyRecords;
+
+        for (const each of steps) {
+          expected = run([each], expected);
+          store.change(each);
+
+          expect(store.read()).toEqual(expected);
+        }
+        expect(store.read().conversations.attachments).toStrictEqual(expected.conversations.attachments);
+        store.close();
+      }),
+      // Each run writes and reads the whole database up to twelve times, and mutation testing repeats the test for every
+      // mutant it covers.
+      { numRuns: 20 },
+    );
   });
 
   it("reads back the same as a plain run of any sequence of conversation imports", () => {
@@ -737,6 +836,23 @@ describe("accept-store-all-or-nothing: a change is written whole, or not at all"
     expect(store.read()).toEqual(before);
     store.close();
   });
+
+  it("refuses a change that would drop the record of an attachment already stored", () => {
+    const store = openStore(":memory:");
+    for (const step of [...conversationSteps, ...attachmentSteps]) {
+      store.change(step);
+    }
+    const before = store.read();
+    const dropping: Step = (records) =>
+      accepted({
+        ...records,
+        conversations: { ...records.conversations, attachments: records.conversations.attachments.slice(1) },
+      });
+
+    expect(() => store.change(dropping)).toThrow("attachments: a stored row is missing from the new records");
+    expect(store.read()).toEqual(before);
+    store.close();
+  });
 });
 
 describe("accept-store-refuses-invalid-rows: the database refuses rows that break the rules it can state", () => {
@@ -845,13 +961,26 @@ describe("accept-store-refuses-invalid-rows: the database refuses rows that brea
       missing_since: "chat-monday",
       previous: "[]",
     },
+    attachments: {
+      source: "wacli",
+      conversation: kitchen,
+      message_id: budget.message,
+      state: "fetched",
+      hash: hashOf(7),
+      bytes: 27,
+      mime_type: "application/pdf",
+      status: null,
+      at: "2026-01-10T12:30:00.000Z",
+    },
   };
+
+  const unavailableRow: Row = { state: "unavailable", hash: null, bytes: null, mime_type: null, status: 403 };
 
   /** A database holding the invented Friday, opened directly, the way another program or a person could. */
   function direct(): InstanceType<typeof Database> {
     const file = newFile();
     const store = openStore(file);
-    for (const step of [...fridaySteps, ...evidenceSteps, ...conversationSteps]) {
+    for (const step of [...fridaySteps, ...evidenceSteps, ...conversationSteps, ...attachmentSteps.slice(0, 3)]) {
       store.change(step);
     }
     store.close();
@@ -897,6 +1026,18 @@ describe("accept-store-refuses-invalid-rows: the database refuses rows that brea
     const database = direct();
 
     expect(() => insert(database, "message_observations", changed)).not.toThrow();
+    database.close();
+  });
+
+  it.each<[string, Row]>([
+    ["a file of no bytes and with no mime type", { bytes: 0, mime_type: null }],
+    ["an attachment the source no longer serves", unavailableRow],
+    ["the lowest status", { ...unavailableRow, status: 100 }],
+    ["the highest status", { ...unavailableRow, status: 599 }],
+  ])("admits the record of %s", (_what, changed) => {
+    const database = direct();
+
+    expect(() => insert(database, "attachments", changed)).not.toThrow();
     database.close();
   });
 
@@ -1037,6 +1178,31 @@ describe("accept-store-refuses-invalid-rows: the database refuses rows that brea
     ["a message first brought by a bank import", "message_observations", { first_import: "saturday" }],
     ["a message missing since an import that does not exist", "message_observations", { missing_since: "missing" }],
     ["a message whose earlier contents are not valid JSON", "message_observations", { previous: "[" }],
+    ["a second record of the same message's attachment", "attachments", { message_id: sandPhoto.message }],
+    ["the record of a message that is not kept", "attachments", { message_id: "3EB000000000000000FF" }],
+    ["the record of a message kept only in another conversation", "attachments", { conversation: supplier }],
+    ["the record of a message kept only from another source", "attachments", { source: "elsewhere" }],
+    ["an attachment in an unknown state", "attachments", { state: "pending" }],
+    ["a fetched file without its hash", "attachments", { hash: null }],
+    ["a fetched file whose hash is a character short", "attachments", { hash: hashOf(7).slice(1) }],
+    ["a fetched file whose hash is a character long", "attachments", { hash: `${hashOf(7)}0` }],
+    ["a fetched file whose hash is in capitals", "attachments", { hash: `${"A".repeat(63)}7` }],
+    ["a fetched file whose hash has a letter beyond f", "attachments", { hash: `g${hashOf(7).slice(1)}` }],
+    ["a fetched file without its size", "attachments", { bytes: null }],
+    ["a fetched file of a negative size", "attachments", { bytes: -1 }],
+    ["a fetched file of a fraction of a byte", "attachments", { bytes: 0.5 }],
+    ["a fetched file with a status", "attachments", { status: 403 }],
+    ["an unavailable attachment without its status", "attachments", { ...unavailableRow, status: null }],
+    ["an unavailable attachment with a hash", "attachments", { ...unavailableRow, hash: hashOf(7) }],
+    ["an unavailable attachment with a size", "attachments", { ...unavailableRow, bytes: 27 }],
+    ["an unavailable attachment with a mime type", "attachments", { ...unavailableRow, mime_type: "image/jpeg" }],
+    ["a status below a status's", "attachments", { ...unavailableRow, status: 99 }],
+    ["a status above a status's", "attachments", { ...unavailableRow, status: 600 }],
+    ["a status with a fraction", "attachments", { ...unavailableRow, status: 403.5 }],
+    ["an attachment's time that is a day", "attachments", { at: "2026-01-10" }],
+    ["an attachment's time in whole seconds", "attachments", { at: "2026-01-10T12:30:00Z" }],
+    ["an attachment's time with an offset", "attachments", { at: "2026-01-10T09:30:00.000-03:00" }],
+    ["an attachment without its time", "attachments", { at: null }],
   ])("refuses %s", (_what, table, changed) => {
     const database = direct();
 
@@ -1184,6 +1350,66 @@ describe("accept-store-migrates: a database made by an earlier version opens int
     return made(3, rows);
   }
 
+  /** A database as the fourth version of the schema made it, holding Saturday's read of the kitchen group. */
+  function versionFour(): string {
+    const rows: Inserts = [
+      [
+        `conversation_imports (id, source, conversation, from_instant, to_instant, at, synced_at, rows_read,
+          left_out_reaction, left_out_revoked, left_out_deleted_for_me, left_out_sticker, left_out_empty, added, changed,
+          missing, returned)`,
+        [
+          "chat-saturday",
+          "wacli",
+          kitchen,
+          "2026-01-09T03:00:00Z",
+          "2026-01-10T03:00:00Z",
+          "2026-01-10T12:00:00.000Z",
+          "2026-01-10T11:58:41Z",
+          2,
+          0,
+          0,
+          0,
+          0,
+          0,
+          2,
+          0,
+          0,
+          0,
+        ],
+      ],
+      ...[gravelPhoto, askToReimburse].map(
+        (message) =>
+          [
+            `message_observations (source, conversation, message_id, at, from_owner, sender, sender_name, text, quotes,
+              forwarded, edited, attachment_kind, attachment_mime_type, attachment_file_name, attachment_caption,
+              attachment_on_machine, first_import, missing_since, previous)`,
+            [
+              message.source,
+              message.conversation,
+              message.message,
+              message.at,
+              0,
+              message.sender ?? null,
+              message.senderName ?? null,
+              message.text ?? null,
+              null,
+              0,
+              0,
+              message.attachment?.kind ?? null,
+              message.attachment?.mimeType ?? null,
+              null,
+              message.attachment?.caption ?? null,
+              message.attachment === undefined ? null : 0,
+              "chat-saturday",
+              null,
+              "[]",
+            ],
+          ] as const,
+      ),
+    ];
+    return made(4, rows);
+  }
+
   const schemaOf = (file: string) => {
     const database = new Database(file);
     const schema = database.prepare("SELECT type, name, tbl_name, sql FROM sqlite_schema ORDER BY name").all();
@@ -1220,7 +1446,7 @@ describe("accept-store-migrates: a database made by an earlier version opens int
     reopened.close();
     const database = new Database(file);
 
-    expect(database.pragma("user_version", { simple: true })).toBe(4);
+    expect(database.pragma("user_version", { simple: true })).toBe(5);
     database.close();
   });
 
@@ -1273,7 +1499,7 @@ describe("accept-store-migrates: a database made by an earlier version opens int
     reopened.close();
     const database = new Database(file);
 
-    expect(database.pragma("user_version", { simple: true })).toBe(4);
+    expect(database.pragma("user_version", { simple: true })).toBe(5);
     database.close();
   });
 
@@ -1300,7 +1526,7 @@ describe("accept-store-migrates: a database made by an earlier version opens int
         ],
         observations: [{ movement: transfer(), firstImport: "saturday", missingSince: undefined, previous: [] }],
       },
-      conversations: { imports: [], observations: [] },
+      conversations: { imports: [], observations: [], attachments: [] },
     });
     store.close();
   });
@@ -1320,12 +1546,62 @@ describe("accept-store-migrates: a database made by an earlier version opens int
     reopened.close();
     const database = new Database(file);
 
-    expect(database.pragma("user_version", { simple: true })).toBe(4);
+    expect(database.pragma("user_version", { simple: true })).toBe(5);
+    database.close();
+  });
+
+  it("opens a database of the fourth version with its messages intact, and no attachment yet tried", () => {
+    const store = openStore(versionFour());
+    const kept = (message: Message) => ({
+      message,
+      firstImport: "chat-saturday",
+      missingSince: undefined,
+      previous: [],
+    });
+
+    expect(store.read().conversations).toEqual({
+      imports: [
+        {
+          id: "chat-saturday",
+          source: "wacli",
+          conversation: kitchen,
+          from: "2026-01-09T03:00:00Z",
+          to: "2026-01-10T03:00:00Z",
+          at: "2026-01-10T12:00:00.000Z",
+          syncedAt: "2026-01-10T11:58:41Z",
+          rows: 2,
+          leftOut: { reaction: 0, revoked: 0, deletedForMe: 0, sticker: 0, empty: 0 },
+          result: { added: 2, changed: 0, missing: 0, returned: 0 },
+        },
+      ],
+      observations: [kept(gravelPhoto), kept(askToReimburse)],
+      attachments: [],
+    });
+    store.close();
+  });
+
+  it("brings it to the latest version, which keeps the record of an attachment across a reopening", () => {
+    const file = versionFour();
+    const steps = [onAttachment(unavailableFile(gravelPhoto, 410)), onAttachment(fetchedFile(gravelPhoto, hashOf(1)))];
+    const store = openStore(file);
+    const before = store.read();
+    for (const step of steps) {
+      expect(store.change(step).ok).toBe(true);
+    }
+    store.close();
+    const reopened = openStore(file);
+
+    expect(reopened.read()).toEqual(run(steps, before));
+    expect(reopened.read().conversations.attachments).toEqual([fetchedFile(gravelPhoto, hashOf(1))]);
+    reopened.close();
+    const database = new Database(file);
+
+    expect(database.pragma("user_version", { simple: true })).toBe(5);
     database.close();
   });
 
   it("gives a migrated database the same schema as a new one", () => {
-    const migrated = [versionOne(), versionTwo(), versionThree()];
+    const migrated = [versionOne(), versionTwo(), versionThree(), versionFour()];
     for (const file of migrated) {
       openStore(file).close();
     }
@@ -1336,7 +1612,13 @@ describe("accept-store-migrates: a database made by an earlier version opens int
       expect(schemaOf(file)).toEqual(schemaOf(created));
     }
     expect(schemaOf(created).map((each) => (each as { readonly name: string }).name)).toEqual(
-      expect.arrayContaining(["bank_observations", "bank_evidence", "conversation_imports", "message_observations"]),
+      expect.arrayContaining([
+        "bank_observations",
+        "bank_evidence",
+        "conversation_imports",
+        "message_observations",
+        "attachments",
+      ]),
     );
   });
 });
@@ -1349,7 +1631,7 @@ describe("opening a database", () => {
     database.pragma("user_version = 99");
     database.close();
 
-    expect(() => openStore(file)).toThrow("the database is at schema version 99; this program knows up to version 4");
+    expect(() => openStore(file)).toThrow("the database is at schema version 99; this program knows up to version 5");
   });
 
   it("cannot be used once it is closed", () => {

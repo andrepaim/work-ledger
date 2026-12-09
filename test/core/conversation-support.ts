@@ -1,13 +1,47 @@
 import fc from "fast-check";
-import type { ConversationImportRequest, Message } from "../../src/core/conversation.ts";
+import type { AttachmentRecord, ConversationImportRequest, Message } from "../../src/core/conversation.ts";
 import { fridayRange, kitchen } from "../connectors/wacli-support.ts";
 
-// Builders for conversation imports. Every conversation, message id, name and text they produce is invented.
+// Builders for conversation imports and the records of attachments. Every conversation, message id, name, text and
+// hash they produce is invented.
 
 /** A direct conversation with an invented supplier, beside the kitchen group. */
 export const supplier = "5500000000002@s.whatsapp.net";
 
 export const nothingLeftOut = { reaction: 0, revoked: 0, deletedForMe: 0, sticker: 0, empty: 0 } as const;
+
+/** When the invented attachments are fetched or tried: the Saturday after the Friday, half an hour after its import. */
+export const fetchedAt = "2026-01-10T12:30:00.000Z";
+
+/** An invented SHA-256 in hex, different for each `n`. */
+export function hashOf(n: number): string {
+  return n.toString(16).padStart(64, "0");
+}
+
+type Fetched = Extract<AttachmentRecord, { readonly state: "fetched" }>;
+type Unavailable = Extract<AttachmentRecord, { readonly state: "unavailable" }>;
+
+/** The record of `message`'s attachment fetched with the content `hash`, at `fetchedAt`, unless `fields` says otherwise. */
+export function fetchedFile(message: Message, hash: string, fields: Partial<Omit<Fetched, "state">> = {}): Fetched {
+  const { source, conversation, message: id } = message;
+  return {
+    source,
+    conversation,
+    message: id,
+    state: "fetched",
+    hash,
+    bytes: 27,
+    mimeType: "image/jpeg",
+    at: fetchedAt,
+    ...fields,
+  };
+}
+
+/** The record of `message`'s attachment the source no longer serves, with `status`, at `fetchedAt` unless `at` is given. */
+export function unavailableFile(message: Message, status = 403, at = fetchedAt): Unavailable {
+  const { source, conversation, message: id } = message;
+  return { source, conversation, message: id, state: "unavailable", status, at };
+}
 
 /**
  * A request to import `messages` as read from wacli for the kitchen group over the invented Friday, asked on the
@@ -65,7 +99,13 @@ const someMessage: fc.Arbitrary<Message> = fc.record(
     attachment: fc.option(
       fc.record(
         {
-          kind: fc.constantFrom("image" as const, "document" as const),
+          kind: fc.constantFrom(
+            "image" as const,
+            "document" as const,
+            "audio" as const,
+            "video" as const,
+            "other" as const,
+          ),
           mimeType: fc.constantFrom("image/jpeg", undefined),
           fileName: fc.constantFrom("nota.pdf", undefined),
           caption: fc.constantFrom("Nota da brita", undefined),
