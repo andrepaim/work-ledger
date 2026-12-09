@@ -39,6 +39,21 @@ module.exports = {
       to: { pathNot: "^src/(core|connectors)/", dependencyTypesNot: ["core"] },
     },
     {
+      name: "intake-on-core-store-and-connectors-only",
+      comment:
+        "The intake runs an import with the core, the store and the connectors, and nothing else: no other part of the application, no package and no Node built-in, so no clock or randomness of its own.",
+      severity: "error",
+      from: { path: "^src/intake/" },
+      to: { pathNot: "^src/(core|store|connectors|intake)/" },
+    },
+    {
+      name: "nothing-below-on-intake",
+      comment: "The core, the store and the connectors are what the intake runs; none of them depends on it.",
+      severity: "error",
+      from: { path: "^src/(core|store|connectors)/" },
+      to: { path: "^src/intake/" },
+    },
+    {
       name: "src-not-to-tests-or-scripts",
       comment: "Shipped code never depends on tests, on development scripts or on the programs that start it.",
       severity: "error",

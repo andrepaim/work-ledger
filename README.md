@@ -24,7 +24,9 @@ The same steps run as `./saytw lint`, `./saytw test`, `./saytw build` and `./say
   `.dependency-cruiser.cjs`.
 - **The store uses the core only.** `src/store/` keeps the records in SQLite and depends on no other part of the
   application. The pages and the server in `src/web/` use the core and the store. The connectors in `src/connectors/`
-  run their source tools with Node's built-ins and use the core, and nothing else.
+  run their source tools with Node's built-ins and use the core, and nothing else. The intake in `src/intake/` runs an
+  import end to end with the core, the store and the connectors, and nothing else; none of them depends on it, and like
+  the core it reads no clock and takes no randomness: the time and the import's id come from the caller.
 - **Every acceptance claim has a test.** Each line of `docs/acceptance.md` ends with a `{#accept-...}` identifier that a test
   cites in its title. A claim with no test, or a test citing an identifier that does not exist, fails.
 

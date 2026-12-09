@@ -17,7 +17,7 @@
       "nursery": { "noFloatingPromises": "error", "noMisusedPromises": "error" }
     }
   },
-  "plugins": [{ "path": "./lint/core-no-random.grit", "includes": ["src/core/**"] }],
+  "plugins": [{ "path": "./lint/no-random.grit", "includes": ["src/core/**", "src/intake/**"] }],
   "overrides": [
     {
       // The core computes; it never reads a clock, the environment, the network or the console. Values come in as arguments.
@@ -40,6 +40,28 @@
                   "fetch": "The core reaches no network: take the data as an argument.",
                   "crypto": "The core takes no randomness of its own: take the value as an argument.",
                   "globalThis": "The core uses no ambient state: take the value as an argument."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      // The intake reads no clock and makes no identifiers: the time of the query and the import's id come with the request.
+      "includes": ["src/intake/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedGlobals": {
+              "level": "error",
+              "options": {
+                "deniedGlobals": {
+                  "Date": "The intake reads no clock: the time of the query comes with the request.",
+                  "performance": "The intake reads no clock: the time of the query comes with the request.",
+                  "process": "The intake reads no clock or environment: take the value with the request.",
+                  "crypto": "The intake makes no identifiers: the import's id comes with the request.",
+                  "globalThis": "The intake reads no clock or randomness through the global object: take the value with the request."
                 }
               }
             }

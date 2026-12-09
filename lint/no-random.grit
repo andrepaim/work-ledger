@@ -1,0 +1,5 @@
+language js
+
+`Math.random()` as $call where {
+  register_diagnostic(span=$call, message="No randomness of its own here: pass the value in, so the same inputs always give the same result.", severity="error")
+}
