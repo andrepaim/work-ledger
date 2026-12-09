@@ -14,11 +14,11 @@ export type Unanswered = "not-installed" | "no-answer";
 export type Run = (args: readonly string[]) => Promise<Outcome<Answer, Unanswered>>;
 
 /**
- * Runs the program at `binary`, by default the one called saldo on the PATH, directly and without a shell, so every
- * argument reaches it exactly as given. A program still running after `timeoutMs` is stopped.
+ * Runs `binary`, a path or the name of a program on the PATH such as `saldo` or `wacli`, directly and without a shell,
+ * so every argument reaches it exactly as given. A program still running after `timeoutMs` is stopped.
  */
-export function saldoRunner(options: { readonly binary?: string; readonly timeoutMs?: number } = {}): Run {
-  const { binary = "saldo", timeoutMs = 120_000 } = options;
+export function runner(binary: string, options: { readonly timeoutMs?: number } = {}): Run {
+  const { timeoutMs = 120_000 } = options;
   return (args) =>
     new Promise((resolve) => {
       execFile(binary, args, { timeout: timeoutMs, maxBuffer: 64 * 1024 * 1024 }, (error, stdout, stderr) => {

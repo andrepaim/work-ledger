@@ -47,6 +47,12 @@ installed on this machine, in its read-only mode, for a period given as two `YYY
 month. It prints only counts and facts about the read, never a description, amount, identifier or account. It is not one
 of the checks: CI has no Saldo.
 
+`npm run check:wacli [-- position]` tries the conversation connector on the
+[wacli](docs/design.md#contracts-with-the-sources) installed on this machine, in its read-only mode: it lists the
+conversations and reads the one at the given position, by default the first, over the 30 days up to its last message. It
+prints only counts and facts about the read, never a text, name, phone number, identifier, file name or path. It is not
+one of the checks either.
+
 ## Setting up a machine
 
 ```sh

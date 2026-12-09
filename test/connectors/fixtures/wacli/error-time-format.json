@@ -1,0 +1,5 @@
+{
+  "success": false,
+  "data": null,
+  "error": "unsupported time format \"2026-13-01\" (use RFC3339 or YYYY-MM-DD)"
+}

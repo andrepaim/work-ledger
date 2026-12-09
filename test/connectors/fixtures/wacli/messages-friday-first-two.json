@@ -1,0 +1,77 @@
+{
+  "success": true,
+  "data": {
+    "messages": [
+      {
+        "ChatJID": "550000000000-1700000000@g.us",
+        "ChatName": "Reforma da cozinha (inventada)",
+        "MsgID": "3EB00000000000000001",
+        "SenderJID": "5500000000001@s.whatsapp.net",
+        "SenderName": "Empreiteiro Inventado",
+        "Timestamp": "2026-01-09T15:05:10Z",
+        "FromMe": false,
+        "Text": "Nota da brita: R$ 480,00",
+        "DisplayText": "Sent image",
+        "IsForwarded": false,
+        "ForwardingScore": 0,
+        "ReactionToID": "",
+        "ReactionEmoji": "",
+        "MediaType": "image",
+        "MediaCaption": "Nota da brita: R$ 480,00",
+        "Filename": "",
+        "MimeType": "image/jpeg",
+        "DirectPath": "/v/t62.7118-24/00000000_0000000000000001_0000000000000000000_n.enc?ccb=11-4&oh=00_INVENTADO&oe=00000000&_nc_sid=000000",
+        "LocalPath": "",
+        "DownloadedAt": "0001-01-01T00:00:00Z",
+        "Starred": false,
+        "StarredAt": "0001-01-01T00:00:00Z",
+        "Edited": false,
+        "Revoked": false,
+        "DeletedForMe": false,
+        "DeliveredTo": 0,
+        "ReadBy": 0,
+        "Snippet": ""
+      },
+      {
+        "ChatJID": "550000000000-1700000000@g.us",
+        "ChatName": "Reforma da cozinha (inventada)",
+        "MsgID": "3EB00000000000000002",
+        "SenderJID": "5500000000001@s.whatsapp.net",
+        "SenderName": "Empreiteiro Inventado",
+        "Timestamp": "2026-01-09T15:05:42Z",
+        "FromMe": false,
+        "Text": "Nota da areia: R$ 320,00",
+        "DisplayText": "Sent image",
+        "IsForwarded": false,
+        "ForwardingScore": 0,
+        "ReactionToID": "",
+        "ReactionEmoji": "",
+        "MediaType": "image",
+        "MediaCaption": "Nota da areia: R$ 320,00",
+        "Filename": "",
+        "MimeType": "image/jpeg",
+        "DirectPath": "/v/t62.7118-24/00000000_0000000000000002_0000000000000000000_n.enc?ccb=11-4&oh=00_INVENTADO&oe=00000000&_nc_sid=000000",
+        "LocalPath": "/home/inventado/.local/state/wacli/media/550000000000-1700000000@g.us/3EB00000000000000002.jpg",
+        "DownloadedAt": "2026-01-09T15:05:47Z",
+        "Starred": false,
+        "StarredAt": "0001-01-01T00:00:00Z",
+        "Edited": false,
+        "Revoked": false,
+        "DeletedForMe": false,
+        "DeliveredTo": 0,
+        "ReadBy": 0,
+        "Snippet": ""
+      }
+    ],
+    "fts": true,
+    "page": {
+      "has_more": true,
+      "next_cursor": "eyJ2IjoxLCJzIjoiMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMGEiLCJyIjoxMjM0NTYsImYiOiIwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwIiwiYiI6dHJ1ZSwidCI6MTc2Nzk3MTE0MiwiaSI6MiwiayI6MH0"
+    },
+    "source": {
+      "last_sync_at": "2026-01-10T11:58:41Z",
+      "scope": "local_archive"
+    }
+  },
+  "error": null
+}

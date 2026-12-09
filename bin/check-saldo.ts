@@ -1,4 +1,4 @@
-import { saldoRunner } from "../src/connectors/run.ts";
+import { runner } from "../src/connectors/run.ts";
 import { type Period, type Problem, preflight, readSettled } from "../src/connectors/saldo.ts";
 import { bankImporter, type IntakeRefusal } from "../src/intake/bank.ts";
 import { openStore } from "../src/store/store.ts";
@@ -48,7 +48,7 @@ if ((from === undefined) !== (to === undefined) || rest.length > 0) {
   process.exit(2);
 }
 const period = from === undefined || to === undefined ? currentMonth() : { from, to, accounts: [] };
-const run = saldoRunner();
+const run = runner("saldo");
 
 const checked = await preflight(run);
 if (!checked.ok) {

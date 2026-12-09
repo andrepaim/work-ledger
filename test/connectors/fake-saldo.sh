@@ -1,5 +1,5 @@
 #!/bin/sh
-# Stands in for saldo in the tests of the runner. The first argument says what to do:
+# Stands in for saldo and wacli in the tests of the runner. The first argument says what to do:
 #   answer <exit code> <argument>...  prints each remaining argument on its own line, "on stderr" on stderr, and exits
 #                                     with <exit code>
 #   flood                             prints 2 MiB of "x", more than Node keeps by default

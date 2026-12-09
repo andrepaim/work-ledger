@@ -1,0 +1,5 @@
+{
+  "success": false,
+  "data": null,
+  "error": "unknown flag: --read-only"
+}

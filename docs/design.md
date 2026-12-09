@@ -298,6 +298,53 @@ range and message ids, with cursor pagination. Downloading an attachment is a se
 application shows "attachment unavailable" when the session holds only the message; the owner can supply the file by hand,
 tied to the same message. Audio messages are imported as evidence to listen to, without transcription.
 
+Read in the help of wacli 0.26.0:
+
+- Every command takes `--read-only`, which rejects commands that write to WhatsApp or to wacli's local archive, and
+  `--json`. The connector passes both on every call and runs only `doctor`, `chats list` and `messages list`, which read
+  the local archive; `doctor` would connect to WhatsApp only with `--connect`, which it never passes.
+- `messages list` takes `--chat`, `--after`, `--before`, `--asc` (oldest first), `--limit` and a `--cursor` that
+  continues a read of an unchanged archive, given the same filters again.
+
+Confirmed by running those commands against a real archive, keeping only keys, types, counts and the patterns of values,
+and pinned by the contract test:
+
+- An answer is printed on stdout as `{ success, data, error }` with exit code 0. A failure exits with 1, prints nothing on
+  stdout and the same envelope on stderr, with the error as text. An unknown flag is such a failure, and
+  `unknown flag: --read-only` is what a wacli without the mode would say. It reports an unknown flag in that envelope
+  only when `--json` comes before the flag, and as plain text otherwise, so the connector passes `--json` first.
+  Arguments a command does not take are ignored.
+- `doctor` says whether the session is signed in and not revoked, counts the archive's messages and conversations, and
+  gives `last_sync_at`, which feeds the "conversations available up to" notice. Two calls give the same answer while
+  nothing syncs.
+- `chats list` gives every conversation of the archive, most recent first, as many as `doctor` counts. Its `--limit`
+  accepts up to 2^63 − 1, and 0 or a negative value silently means the default of 50. Nothing in the answer says a list
+  is whole, so the connector asks for one more than `doctor` counts and refuses a list of any other size. Kinds are
+  `dm`, `group`, `newsletter`, `broadcast` and `unknown`; a conversation with no message has Go's zero time,
+  `0001-01-01T00:00:00Z`, as the time of its last one, and a group can have no name.
+- `--after` and `--before` both exclude their bound, and drop fractions of a second. A day given to them means its
+  midnight in UTC whatever the machine's time zone, so `--before` a day excludes all of it. Messages carry their time in
+  whole UTC seconds. The connector therefore reads a range of instants from its start, included, to its end, excluded,
+  passing `--after` one second before the start; a day in the job's time zone is the range from its start to the next's.
+- `messages list --limit` takes any value up to one less than 2^63 − 1, since wacli reads one row more to know whether
+  another page follows. Every page that says more follows is full, and paging brings the same rows in the same order as
+  one read. The cursor carries a revision of the archive: given after any change it is refused with
+  `archive changed since cursor; restart the read`, and the connector refuses the read as incomplete. The connector also
+  asks `doctor` before and after a read and keeps the read only when both answers are the same, and requires every
+  page's `source.last_sync_at` to be the archive's.
+- A range with no message gives `null` as `messages`, not an empty list, and so does a conversation that does not exist.
+- `Text` holds the words of a message. For media with a caption it repeats `MediaCaption`. For every audio message it is
+  wacli's placeholder `[Audio]`, often in `MediaCaption` too, and the connector does not take it for anyone's words.
+  `DisplayText` is wacli's rendering for a screen: `Sent image` for a photo, without its caption; `(message)` for a row
+  with neither text nor media; `Reacted` and the emoji for a reaction; the quoted text before a reply. It is not read.
+- `quoted_msg_id` and `quoted_sender_jid` are absent from a message that quotes nothing. `SenderJID` and `SenderName`
+  can be empty. Media types seen are `image`, `video`, `audio`, `document`, `sticker`, `gif`, `location` and
+  `live_location`; a document carries its `Filename`, and `LocalPath` is set once the file is on this machine. A
+  reaction is a row of its own, with `ReactionToID`. Rows with neither text nor media are a few percent of all.
+- The listing held no revoked message and none deleted for the owner, and fewer messages than `doctor` counts; wacli's
+  help speaks of tombstoned messages, so it probably leaves those out. The connector leaves out any such row it is given,
+  as it does reactions, stickers and rows with neither text nor media, and counts each by reason.
+
 **What the trial run on real data showed.** It was read-only, and its output stays outside the repository.
 
 - A large share of bank rows in a period can be pending card entries, and a few are in another currency. Filtering is not
@@ -406,10 +453,12 @@ nothing reaches. Rules a database can state are constraints as well as code.
 | 6c. Importing the bank (done) | The operation that joins the connector and the store: it reads a period from Saldo and records the import with what it brought in one transaction, returns an import already recorded without asking Saldo, says at which step a refused import stopped, and runs one import at a time. `npm run check:saldo` also imports the real period twice into a database in memory and prints the counts. No screen calls it yet, and no payment is linked to an observation. | `accept-bank-intake-whole`, `accept-bank-intake-repeatable`, `accept-bank-intake-one-at-a-time` |
 | 7a. A payment's bank evidence (done) | Rule 7 without its suggestions. A payment is linked to a bank observation as its evidence, and missing evidence is replaced by another transaction, each only through a proposal the operator confirms; the earlier link stays as history. The payment's bank confirmation (none, confirmed, to re-link, re-linked) is derived from its evidence and the bank, never stored, and its moves are an explicit chart. A third migration step adds the table of links. Nothing finds candidates or proposes a replacement yet, no payment is created from an observation, no screen shows the confirmation, and a payment's origin and the job's declared total do not yet follow its evidence. | `accept-bank-link-needs-evidence`, `accept-missing-evidence-keeps-payment`, `accept-relink-replaces-evidence`, `accept-bank-confirmation-lifecycle`, `accept-relink-by-decision` |
 | 7b. Suggesting the replacement (done) | The rest of rule 7. Every import, in the same transaction, proposes replacing the missing evidence of every payment to re-link by each transaction the bank still brings from the same source and account, of the payment's amount, in the same direction, with the same bank's own description, dated within five days by UTC day, and supporting no payment: one proposal for each, holding that single change. The identifiers of the proposal and of the link it would add are derived from the link replaced and the transaction, so the same replacement is proposed once, even after the operator rejects it. The core counts days without a clock. No screen shows the proposals yet; proposals left over once another is confirmed, or once the evidence comes back, stay open until the operator rejects them, and confirming one is refused; a payment's origin and the job's declared total still do not follow its evidence. | `accept-relink-candidates`, `accept-relink-proposed-not-applied`, `accept-relink-proposed-once`, `accept-relink-operator-chooses` |
+| 8a. Reading conversations (done) | The wacli connector, read only: the runner now starts either tool, a preflight of the installed wacli, the list of direct and group conversations, and the read of one conversation's range page by page into ordinary messages with what wacli knows of their attachments, developed against recorded answers with invented content. `npm run check:wacli` tries it on the real installation and prints only counts. Nothing is stored and no attachment is downloaded. | `accept-chat-read-only`, `accept-chat-preflight`, `accept-chat-list-complete`, `accept-chat-read-complete`, `accept-chat-messages`, `accept-chat-contract-pinned` |
 
-After the summary screen the order is coarse and is settled at each review. Rule 7 is now complete; what follows is the
-conversation connector; extraction behind its interface; matching suggestions; the rest of the API and one screen at a
-time; and the pilot run on a real closed period, with its data kept outside the repository.
+After the summary screen the order is coarse and is settled at each review. Rule 7 is now complete and conversations can
+be read; what follows is keeping what a read of conversations brings, and downloading attachments; extraction behind its
+interface; matching suggestions; the rest of the API and one screen at a time; and the pilot run on a real closed period,
+with its data kept outside the repository.
 
 ## 9. Planned acceptance claims
 

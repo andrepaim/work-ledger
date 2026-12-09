@@ -1,6 +1,18 @@
 import type { LeftOut, Movement } from "../core/bank.ts";
 import { centavos } from "../core/money.ts";
 import { accepted, type Outcome, refused } from "../core/outcome.ts";
+import {
+  type Check,
+  fieldOf,
+  invalidField,
+  invalidRow,
+  isCount,
+  isText,
+  oneOf,
+  parsed,
+  type Unexpected,
+  unexpected,
+} from "./fields.ts";
 import type { Run, Unanswered } from "./run.ts";
 
 /** The movements of a whole period, and how the read went. */
@@ -38,7 +50,7 @@ export type Problem =
   | { readonly problem: "database-needs-migrating" }
   | { readonly problem: "refused"; readonly code: string; readonly message: string }
   | { readonly problem: "not-json" }
-  | { readonly problem: "unexpected-answer"; readonly field: string }
+  | Unexpected
   | { readonly problem: "incomplete"; readonly reason: Incompleteness };
 
 type Row = {
@@ -57,12 +69,10 @@ type Row = {
 
 type Page = { readonly total: number; readonly rows: readonly Row[] };
 
-type Check = readonly [field: string, valid: (value: unknown) => boolean];
-
 const pageSize = 500;
 
 const pageChecks: readonly Check[] = [
-  ["total", (value) => Number.isSafeInteger(value) && Number(value) >= 0],
+  ["total", isCount],
   ["rows", Array.isArray],
 ];
 
@@ -122,7 +132,7 @@ export async function readSettled(run: Run, period: Period): Promise<Outcome<Rea
 }
 
 function preflightIn(status: unknown): Outcome<Preflight, Problem> {
-  if (!isText(fieldOf(fieldOf(status, "readOnly"), "turnedOnBy"))) {
+  if (!isText(fieldOf(status, "readOnly.turnedOnBy"))) {
     return refused({ problem: "no-read-only-mode" });
   }
   const sync = fieldOf(status, "latestSync");
@@ -230,13 +240,8 @@ async function readPage(run: Run, period: Period, offset: number): Promise<Outco
     return refused({ problem: "incomplete", reason: "offset-not-as-asked" });
   }
   const page = answer.value as { readonly total: number; readonly rows: readonly unknown[] };
-  for (const [index, row] of page.rows.entries()) {
-    const invalidInRow = invalidField(row, rowChecks);
-    if (invalidInRow !== undefined) {
-      return refused(unexpected(`rows[${offset + index}].${invalidInRow}`));
-    }
-  }
-  return accepted(page as Page);
+  const invalidInRow = invalidRow(page.rows, rowChecks, "rows", offset);
+  return invalidInRow === undefined ? accepted(page as Page) : refused(unexpected(invalidInRow));
 }
 
 function incompletenessOf(total: number, pages: readonly Page[], rows: readonly Row[]): Incompleteness | undefined {
@@ -283,36 +288,6 @@ function movementOf(row: Row): Movement {
     bankDescription: row.importedDescription,
     counterparty: row.counterparty ?? undefined,
   };
-}
-
-function parsed(text: string): Outcome<unknown, Problem> {
-  try {
-    return accepted(JSON.parse(text) as unknown);
-  } catch {
-    return refused({ problem: "not-json" });
-  }
-}
-
-function unexpected(field: string): Problem {
-  return { problem: "unexpected-answer", field };
-}
-
-/** The value of `field` when `value` is a record that has it. */
-function fieldOf(value: unknown, field: string): unknown {
-  return typeof value === "object" && value !== null ? (value as Readonly<Record<string, unknown>>)[field] : undefined;
-}
-
-/** The first field of `value` that fails its check. */
-function invalidField(value: unknown, checks: readonly Check[]): string | undefined {
-  return checks.find(([field, valid]) => !valid(fieldOf(value, field)))?.[0];
-}
-
-function isText(value: unknown): value is string {
-  return typeof value === "string";
-}
-
-function oneOf(...allowed: readonly unknown[]): (value: unknown) => boolean {
-  return (value) => allowed.includes(value);
 }
 
 /** An instant as Saldo writes it for a transaction: `2026-01-09T17:40:01.051Z`. */

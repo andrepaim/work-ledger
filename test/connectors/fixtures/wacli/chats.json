@@ -1,0 +1,83 @@
+{
+  "success": true,
+  "data": [
+    {
+      "jid": "550000000000-1700000000@g.us",
+      "kind": "group",
+      "name": "Reforma da cozinha (inventada)",
+      "last_message_ts": "2026-01-09T16:03:10Z",
+      "archived": false,
+      "pinned": true,
+      "muted_until": 0,
+      "unread": false,
+      "unread_count": 0
+    },
+    {
+      "jid": "5500000000001@s.whatsapp.net",
+      "kind": "dm",
+      "name": "Empreiteiro Inventado",
+      "last_message_ts": "2026-01-08T22:41:05Z",
+      "archived": false,
+      "pinned": false,
+      "muted_until": 0,
+      "unread": true,
+      "unread_count": 2
+    },
+    {
+      "jid": "120363000000000001@newsletter",
+      "kind": "newsletter",
+      "name": "Canal Inventado",
+      "last_message_ts": "2026-01-07T10:00:00Z",
+      "archived": false,
+      "pinned": false,
+      "muted_until": -1,
+      "unread": false,
+      "unread_count": 0
+    },
+    {
+      "jid": "1700000000@broadcast",
+      "kind": "broadcast",
+      "name": "Lista Inventada",
+      "last_message_ts": "0001-01-01T00:00:00Z",
+      "archived": false,
+      "pinned": false,
+      "muted_until": 0,
+      "unread": false,
+      "unread_count": 0
+    },
+    {
+      "jid": "5500000000003@s.whatsapp.net",
+      "kind": "dm",
+      "name": "Fornecedor Inventado",
+      "last_message_ts": "0001-01-01T00:00:00Z",
+      "archived": true,
+      "pinned": false,
+      "muted_until": 0,
+      "unread": false,
+      "unread_count": 0
+    },
+    {
+      "jid": "100000000000001@lid",
+      "kind": "unknown",
+      "name": "",
+      "last_message_ts": "0001-01-01T00:00:00Z",
+      "archived": false,
+      "pinned": false,
+      "muted_until": 0,
+      "unread": false,
+      "unread_count": 0
+    },
+    {
+      "jid": "550000000000-1700000001@g.us",
+      "kind": "group",
+      "name": "",
+      "last_message_ts": "0001-01-01T00:00:00Z",
+      "archived": false,
+      "pinned": false,
+      "muted_until": 0,
+      "unread": false,
+      "unread_count": 0
+    }
+  ],
+  "error": null
+}

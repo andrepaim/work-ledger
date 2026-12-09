@@ -1,0 +1,22 @@
+{
+  "success": true,
+  "data": {
+    "store_dir": "/home/inventado/.local/state/wacli",
+    "lock_held": false,
+    "authenticated": true,
+    "session_revoked": false,
+    "linked_jid": "5500000000009@s.whatsapp.net",
+    "connected": false,
+    "connection_state": "disconnected",
+    "fts_enabled": true,
+    "store": {
+      "messages": 12,
+      "chats": 7,
+      "contacts": 4,
+      "groups": 2,
+      "last_sync_at": "2026-01-10T11:58:41Z",
+      "last_activity_at": "2026-01-08T21:14:02Z"
+    }
+  },
+  "error": null
+}

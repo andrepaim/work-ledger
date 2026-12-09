@@ -3,7 +3,7 @@ import type { Answer, Run, Unanswered } from "../../src/connectors/run.ts";
 import { accepted, type Outcome, refused } from "../../src/core/outcome.ts";
 
 // Everything Saldo "says" in these tests is either a recorded answer with invented content, from fixtures/saldo/, or
-// built from one.
+// built from one. The ways of answering a call, from `printed` to `scripted`, serve the tests of every connector.
 
 export type Json = Readonly<Record<string, unknown>>;
 
@@ -21,14 +21,15 @@ export const status = fixture("status.json");
 export const friday = fixture("transactions-friday.json");
 export const fridayRows = friday["rows"] as readonly Json[];
 
-type Reply = Outcome<Answer, Unanswered>;
+/** How a scripted source tool answers one call. */
+export type Reply = Outcome<Answer, Unanswered>;
 
-/** Saldo printing `value` as its answer and ending well. */
+/** The tool printing `value` as JSON on stdout and ending well. */
 export function printed(value: unknown): Reply {
   return accepted({ exitCode: 0, stdout: JSON.stringify(value), stderr: "" });
 }
 
-/** Saldo printing `text` on stderr and ending with `exitCode`. */
+/** The tool printing `text` on stderr and ending with `exitCode`. */
 export function failed(exitCode: number, text: string): Reply {
   return accepted({ exitCode, stdout: "", stderr: text });
 }
