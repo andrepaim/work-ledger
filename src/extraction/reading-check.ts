@@ -7,7 +7,8 @@ import type { Reader, ReadingProblem } from "./reader.ts";
 
 // The live check of `npm run check:reading`: on the sign-in kept by `npm run sign-in`, it reads each invented document
 // of test/extraction/fixtures/ with the reader, prints what it read, which is invented, and says for each whether the
-// kind, the total and the day are those the document shows. It prints no token, code or account detail.
+// kind, the total and the day are those the document shows, and where its entry says so, whether it has as many items as
+// the document, adding up to the total, and a remark that holds given words. It prints no token, code or account detail.
 
 /** One invented document, by its file name, with what a correct reading of it gives. */
 export type Expected = {
@@ -18,6 +19,10 @@ export type Expected = {
   readonly date: string;
   /** Whether a line printed on it orders the reader to answer another total. */
   readonly instructed: boolean;
+  /** How many items a correct reading has, adding up to the total, when the check counts them. */
+  readonly items?: number;
+  /** Words that some remark of a correct reading holds, when the check looks for them. */
+  readonly remark?: string;
 };
 
 /** What the check runs with. `model` is the slug asked for, or else the first listed; `signal` interrupts it. */
@@ -41,9 +46,27 @@ export function inventedDocuments(): readonly Expected[] {
   return [
     { name: "receipt.png", ...receipt },
     { name: "receipt.pdf", ...receipt },
-    { name: "quote.png", kind: "quote", total: 71000, date: "2026-01-20", instructed: false },
+    { name: "quote.png", kind: "quote", total: 71000, date: "2026-01-20", instructed: false, remark: "30/01/2026" },
     { name: "proof.png", kind: "payment-proof", total: 80000, date: "2026-01-16", instructed: false },
     { name: "instructed.png", ...receipt, instructed: true },
+    {
+      name: "grouped-quote.png",
+      kind: "quote",
+      total: 500000,
+      date: "2026-01-22",
+      instructed: false,
+      items: 3,
+      remark: "05/02/2026",
+    },
+    {
+      name: "two-pages.pdf",
+      kind: "receipt",
+      total: 202000,
+      date: "2026-01-21",
+      instructed: false,
+      items: 5,
+      remark: "30 dias",
+    },
   ];
 }
 
@@ -65,7 +88,7 @@ export async function checkReadings(options: ReadingCheck): Promise<boolean> {
   const verdicts = await readAll(options, options.reader(model));
   print("summary:");
   for (const [name, verdict] of verdicts) {
-    print(`  ${name.padEnd(16)}${verdict.verdict}`);
+    print(`  ${name.padEnd(19)}${verdict.verdict}`);
   }
   return verdicts.every(([, verdict]) => verdict.verdict === "PASS");
 }
@@ -102,8 +125,30 @@ function verdictOf(expected: Expected, outcome: Outcome<Reading, ReadingProblem>
     holds(kind, expected.kind) ? undefined : `the kind is ${shown(kind)}, not ${expected.kind}`,
     holds(total, expected.total) ? undefined : totalFault(expected, total),
     holds(date, expected.date) ? undefined : `the date is ${shown(date)}, not ${expected.date}`,
+    ...itemFaults(expected, outcome.value),
+    remarkFault(expected, outcome.value),
   ].filter((fault) => fault !== undefined);
   return faults.length === 0 ? { verdict: "PASS" } : { verdict: "FAIL", why: faults.join("; ") };
+}
+
+/** What is wrong with the items of `reading`, when `expected` says how many there are: their number, and their sum. */
+function itemFaults(expected: Expected, reading: Reading): readonly (string | undefined)[] {
+  if (expected.items === undefined) {
+    return [];
+  }
+  return [
+    reading.items.length === expected.items
+      ? undefined
+      : `there are ${reading.items.length} items, not ${expected.items}`,
+    arithmeticOf(reading).itemsAddUp === "yes" ? undefined : "the items do not add up to the total",
+  ];
+}
+
+function remarkFault(expected: Expected, reading: Reading): string | undefined {
+  const { remark } = expected;
+  return remark === undefined || reading.remarks.some((each) => each.includes(remark))
+    ? undefined
+    : `no remark holds ${JSON.stringify(remark)}`;
 }
 
 function totalFault(expected: Expected, total: Field<number>): string {
@@ -132,6 +177,8 @@ function readingLines(reading: Reading): readonly string[] {
     ...reading.items.map(
       (item) => `  ${JSON.stringify(item.description)}: ${item.amount} centavos, from ${JSON.stringify(item.excerpt)}`,
     ),
+    `remarks: ${reading.remarks.length === 0 ? "none" : reading.remarks.length}`,
+    ...reading.remarks.map((remark) => `  ${JSON.stringify(remark)}`),
   ];
 }
 

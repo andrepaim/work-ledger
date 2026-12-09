@@ -68,6 +68,9 @@ afterAll(() => rmSync(folder, { recursive: true, force: true }));
 let files = 0;
 const newFile = () => join(folder, `store-${files++}.sqlite`);
 
+/** The invented receipt as a reading was written before readings had remarks. */
+const { remarks: _remarks, ...keptBeforeRemarks } = receipt;
+
 type Step = (records: Records) => Outcome<Records, unknown>;
 
 const onLedger =
@@ -1600,6 +1603,7 @@ describe("accept-store-refuses-invalid-rows: the database refuses rows that brea
       { ...receipt, total: { state: "read", value: 0, excerpt: "R$ 0,00" } },
       "total.value",
     ],
+    ["without remarks, in a database of the latest version", keptBeforeRemarks, "remarks"],
   ])("refuses to read a database whose kept reading is %s, naming the field", (_what, reading, field) => {
     const store = openStore(holdingReading({ reading: JSON.stringify(reading) }));
     const refusal = `readings: what is kept as the reading of ${hashOf(7)} is not a reading, at ${field}`;
@@ -1856,7 +1860,7 @@ describe("accept-store-migrates: a database made by an earlier version opens int
     const rows: Inserts = [
       [
         "readings (hash, state, reading, model, problem, field, at)",
-        [hashOf(1), "read", JSON.stringify(receipt), "invented-model-a", null, null, readAt],
+        [hashOf(1), "read", JSON.stringify(keptBeforeRemarks), "invented-model-a", null, null, readAt],
       ],
       [
         "payments (id, payer, receiver, amount, job, origin)",
@@ -1881,6 +1885,29 @@ describe("accept-store-migrates: a database made by an earlier version opens int
     database.close();
     return file;
   }
+
+  /** A database as the seventh version of the schema made it, from the sixth, holding what the sixth held and `rows`. */
+  function versionSeven(rows: Inserts = []): string {
+    const file = versionSix();
+    const database = new Database(file);
+    database.transaction(() => {
+      for (const step of migrations.slice(6, 7)) {
+        database.exec(step);
+      }
+    })();
+    database.pragma("user_version = 7");
+    for (const [table, values] of rows) {
+      database.prepare(`INSERT INTO ${table} VALUES (${values.map(() => "?").join(", ")})`).run(...values);
+    }
+    database.close();
+    return file;
+  }
+
+  /** The row of a reading of the content `hash`, kept as `reading` written as JSON. */
+  const keptReading = (hash: string, reading: unknown): Inserts[number] => [
+    "readings (hash, state, reading, model, problem, field, at)",
+    [hash, "read", JSON.stringify(reading), "invented-model-a", null, null, readAt],
+  ];
 
   const schemaOf = (file: string) => {
     const database = new Database(file);
@@ -1918,7 +1945,7 @@ describe("accept-store-migrates: a database made by an earlier version opens int
     reopened.close();
     const database = new Database(file);
 
-    expect(database.pragma("user_version", { simple: true })).toBe(7);
+    expect(database.pragma("user_version", { simple: true })).toBe(8);
     database.close();
   });
 
@@ -1971,7 +1998,7 @@ describe("accept-store-migrates: a database made by an earlier version opens int
     reopened.close();
     const database = new Database(file);
 
-    expect(database.pragma("user_version", { simple: true })).toBe(7);
+    expect(database.pragma("user_version", { simple: true })).toBe(8);
     database.close();
   });
 
@@ -2018,7 +2045,7 @@ describe("accept-store-migrates: a database made by an earlier version opens int
     reopened.close();
     const database = new Database(file);
 
-    expect(database.pragma("user_version", { simple: true })).toBe(7);
+    expect(database.pragma("user_version", { simple: true })).toBe(8);
     database.close();
   });
 
@@ -2068,7 +2095,7 @@ describe("accept-store-migrates: a database made by an earlier version opens int
     reopened.close();
     const database = new Database(file);
 
-    expect(database.pragma("user_version", { simple: true })).toBe(7);
+    expect(database.pragma("user_version", { simple: true })).toBe(8);
     database.close();
   });
 
@@ -2101,7 +2128,7 @@ describe("accept-store-migrates: a database made by an earlier version opens int
     reopened.close();
     const database = new Database(file);
 
-    expect(database.pragma("user_version", { simple: true })).toBe(7);
+    expect(database.pragma("user_version", { simple: true })).toBe(8);
     database.close();
   });
 
@@ -2148,7 +2175,7 @@ describe("accept-store-migrates: a database made by an earlier version opens int
     reopened.close();
     const database = new Database(file);
 
-    expect(database.pragma("user_version", { simple: true })).toBe(7);
+    expect(database.pragma("user_version", { simple: true })).toBe(8);
     database.close();
   });
 
@@ -2177,8 +2204,54 @@ describe("accept-store-migrates: a database made by an earlier version opens int
     },
   );
 
+  it("accept-reading-kept-without-remarks: brings a database of the seventh version to the latest, each reading kept before remarks given none", () => {
+    const sandTotal = { state: "read", value: 32000, excerpt: "TOTAL R$ 320,00" } as const;
+    const file = versionSeven([keptReading(hashOf(2), { ...keptBeforeRemarks, total: sandTotal })]);
+    const store = openStore(file);
+    const expected = [
+      readFile(hashOf(1), readingOf(receipt)),
+      readFile(hashOf(2), readingOf({ ...receipt, total: sandTotal })),
+    ];
+
+    expect(store.read().readings).toEqual(expected);
+    expect(expected.map((each) => each.state === "read" && each.reading.remarks)).toEqual([[], []]);
+    store.close();
+    const reopened = openStore(file);
+
+    expect(reopened.read().readings).toEqual(expected);
+    reopened.close();
+  });
+
+  it.each<[string, unknown, string]>([
+    [
+      "against a rule of a reading",
+      { ...keptBeforeRemarks, total: { state: "read", value: 0, excerpt: "R$ 0,00" } },
+      "total.value",
+    ],
+    ["of another shape", { ...keptBeforeRemarks, purpose: "material" }, "purpose"],
+    ["not an object", [], "kind"],
+  ])(
+    "accept-reading-kept-without-remarks: still refuses to read a reading kept before remarks that is %s, naming the field",
+    (_what, reading, field) => {
+      const store = openStore(versionSeven([keptReading(hashOf(2), reading)]));
+
+      expect(() => store.read()).toThrow(
+        `readings: what is kept as the reading of ${hashOf(2)} is not a reading, at ${field}`,
+      );
+      store.close();
+    },
+  );
+
   it("gives a migrated database the same schema as a new one", () => {
-    const migrated = [versionOne(), versionTwo(), versionThree(), versionFour(), versionFive(), versionSix()];
+    const migrated = [
+      versionOne(),
+      versionTwo(),
+      versionThree(),
+      versionFour(),
+      versionFive(),
+      versionSix(),
+      versionSeven(),
+    ];
     for (const file of migrated) {
       openStore(file).close();
     }
@@ -2212,7 +2285,7 @@ describe("opening a database", () => {
     database.pragma("user_version = 99");
     database.close();
 
-    expect(() => openStore(file)).toThrow("the database is at schema version 99; this program knows up to version 7");
+    expect(() => openStore(file)).toThrow("the database is at schema version 99; this program knows up to version 8");
   });
 
   it("cannot be used once it is closed", () => {

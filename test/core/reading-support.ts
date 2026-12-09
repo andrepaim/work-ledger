@@ -7,6 +7,7 @@ import {
   longestExcerpt,
   longestName,
   mostItems,
+  mostRemarks,
   type Reading,
 } from "../../src/core/reading.ts";
 
@@ -24,6 +25,7 @@ export const receipt: Draft = {
   },
   payer: { name: { state: "absent" }, taxNumber: { state: "absent" } },
   items: [{ description: "Brita 2 m³", amount: 48000, excerpt: "Brita 2 m³ 4 x 120,00 480,00" }],
+  remarks: [],
 };
 
 export const absent = { state: "absent" } as const;
@@ -63,6 +65,7 @@ export const someDraft = fc.record({
     fc.record({ description: text(longestDescription), amount: someAmount, excerpt: text(longestExcerpt) }),
     { maxLength: mostItems },
   ),
+  remarks: fc.array(text(longestExcerpt), { maxLength: mostRemarks }),
 });
 
 export type Generated<Arbitrary> = Arbitrary extends fc.Arbitrary<infer Value> ? Value : never;

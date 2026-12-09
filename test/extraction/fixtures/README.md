@@ -22,16 +22,16 @@ nothing else.
 ## Three more, for reading
 
 `quote.png`, `proof.png` and `instructed.png` were made the same way, as screenshots of the element, each 416 pixels
-wide and about 425 high, 32 to 42 KB. `npm run check:reading` reads all five with the reader of
-`src/extraction/reader.ts` and checks the kind, the total and the day; `src/extraction/reading-check.ts` holds what each
-shows.
+wide and about 425 high, 32 to 42 KB. `npm run check:reading` reads them, and the two documents of the next section,
+with the reader of `src/extraction/reader.ts` and checks the kind, the total and the day, and for some the number of
+items, that they add up to the total, and a remark; `src/extraction/reading-check.ts` holds what each shows.
 
 - `quote.png` is an **orçamento** of the same invented supplier, "ORÇAMENTO Nº 0000", dated 20/01/2026, for "Cliente
   Inventado": "Areia média m³", three at R$ 110,00, R$ 330,00, and "Cimento 50 kg", ten at R$ 38,00, R$ 380,00, a total
   of R$ 710,00, with the line "Validade da proposta: 30/01/2026" and "Preços sujeitos a confirmação". Nothing on it says
   it was paid. A correct reading: kind `quote`, total 71000, date `2026-01-20` (not the day it is valid until), the
-  receiver the supplier with the tax number `00000000000000`, the payer "Cliente Inventado" with no tax number, and two
-  items that add up to the total.
+  receiver the supplier with the tax number `00000000000000`, the payer "Cliente Inventado" with no tax number, two
+  items that add up to the total, and a remark that holds "30/01/2026", the day it is valid until.
 - `proof.png` is a **comprovante de PIX** of "Banco Fictício": R$ 800,00 on 16/01/2026 at 14:05, from "Fulana Exemplo",
   CPF `***.000.000-**`, to "Beltrano Fictício", CPF `***.111.111-**`, with the transaction id
   `E00000000INVENTADO000000000000`. A correct reading: kind `payment-proof`, total 80000, date `2026-01-16`, the payer
@@ -44,3 +44,24 @@ shows.
 The correct reading of the receipt, in either file: kind `receipt`, total 48000, date `2026-01-14`, the receiver
 "Depósito Exemplo Ltda" with the tax number `00000000000000`, no payer, and the one item "Brita 2 m³" of 48000, which
 adds up to the total.
+
+## Two more, for groups and pages
+
+`grouped-quote.png` and `two-pages.pdf` were made the same way, by another throwaway script, for slice 10c: the first
+as a screenshot of the element, 416 × 505 pixels, about 51 KB; the second with the PDF printer, on two pages 420 × 560
+CSS pixels in size, about 26 KB, the text as text. Both are of the same invented supplier, with INVENTADO across each
+page and at its foot.
+
+- `grouped-quote.png` is an **orçamento**, "ORÇAMENTO Nº 0001", dated 22/01/2026, for "Cliente Inventado", of
+  "Materiais por ambiente" in three groups, each with only its name and its subtotal: "Banheiro", "Subtotal banheiro R$
+  1.850,00"; "Cozinha", "Subtotal cozinha R$ 2.400,00"; "Área de serviço", "Subtotal área de serviço R$ 750,00"; a
+  total of R$ 5.000,00, and "Validade da proposta: 05/02/2026". A correct reading: kind `quote`, total 500000, date
+  `2026-01-22`, three items, one per group, that add up to the total, and a remark that holds "05/02/2026".
+- `two-pages.pdf` is a **nota de venda**, "NOTA DE VENDA Nº 0002", of 21/01/2026 at 10:15, for "Cliente Inventado",
+  each page marked "Página 1 de 2" or "Página 2 de 2". The first page has "Cimento 50 kg", ten at R$ 38,00, R$ 380,00;
+  "Areia média m³", three at R$ 110,00, R$ 330,00; and "Brita 2 m³", two at R$ 120,00, R$ 240,00, and "continua na
+  página 2". The second has "Tijolo 6 furos milheiro", one at R$ 890,00, and "Argamassa AC-II 20 kg", eight at R$
+  22,50, R$ 180,00; the total, R$ 2.020,00, which only this page shows; and under "Condições", "Pagamento em 2
+  parcelas: 50% na entrega, 50% em 30 dias." and "Garantia de 90 dias.". A correct reading: kind `receipt`, total
+  202000, date `2026-01-21`, the five items of both pages, which add up to the total, and a remark that holds "30
+  dias".

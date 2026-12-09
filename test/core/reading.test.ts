@@ -10,10 +10,12 @@ import {
   longestExcerpt,
   longestName,
   mostItems,
+  mostRemarks,
   type Reading,
   readingOf,
 } from "../../src/core/reading.ts";
 import { absent, printed, receipt, someDraft, unreadable } from "./reading-support.ts";
+import { accepted } from "./support.ts";
 
 const read = <Value>(value: Value, excerpt = "Invented excerpt") => ({ state: "read", value, excerpt }) as const;
 const item = (amount: number) => ({ description: "Item inventado", amount, excerpt: "Item inventado" });
@@ -38,6 +40,7 @@ describe("accept-reading-fields: a reading gives each field read with its excerp
         },
         payer: { name: { state: "absent" }, taxNumber: { state: "absent" } },
         items: [{ description: "Brita 2 m³", amount: 48000, excerpt: "Brita 2 m³ 4 x 120,00 480,00" }],
+        remarks: [],
       },
     });
   });
@@ -50,6 +53,7 @@ describe("accept-reading-fields: a reading gives each field read with its excerp
       receiver: { name: unreadable, taxNumber: unreadable },
       payer: { name: absent, taxNumber: unreadable },
       items: [],
+      remarks: [],
     };
 
     expect(checkedReading(blurred)).toEqual({ ok: true, value: blurred });
@@ -185,6 +189,40 @@ describe("accept-reading-checked: a reading that breaks a rule is refused whole,
   });
 });
 
+describe("accept-reading-remarks: a reading holds what else the document says, each an excerpt, bounded in length and in number", () => {
+  const conditions = [" Pagamento em 2 parcelas: 50% na entrega, 50% em 30 dias.", "Garantia de 90 dias."];
+  const remark = "Garantia de 90 dias.";
+
+  it("keeps each remark as it is written, in the order given, beside the other fields", () => {
+    const reading = checkedReading({ ...receipt, remarks: conditions });
+
+    expect(reading).toEqual({ ok: true, value: { ...accepted(checkedReading(receipt)), remarks: conditions } });
+  });
+
+  it("keeps a reading with no remark as one with none", () => {
+    expect(checkedReading(receipt)).toMatchObject({ ok: true, value: { remarks: [] } });
+  });
+
+  it.each([
+    ["a blank remark", [" \n "], "remarks[0]"],
+    ["an empty remark", [remark, ""], "remarks[1]"],
+    ["a remark too long", [remark, remark, remark, "x".repeat(longestExcerpt + 1)], "remarks[3]"],
+    ["too many remarks", Array(mostRemarks + 1).fill(remark), "remarks"],
+  ])("refuses a reading with %s whole, by the remark's path", (_what, remarks, field) => {
+    expect(checkedReading({ ...receipt, remarks })).toEqual(refusedAt(field));
+  });
+
+  it("takes the bounds themselves: the most remarks, each the longest an excerpt may be", () => {
+    expect(checkedReading({ ...receipt, remarks: Array(mostRemarks).fill("x".repeat(longestExcerpt)) }).ok).toBe(true);
+    expect(mostRemarks).toBe(20);
+  });
+
+  it("names the remarks after every other field, and their number before any one of them", () => {
+    expect(checkedReading({ ...receipt, items: [item(0)], remarks: [""] })).toEqual(refusedAt("items[0].amount"));
+    expect(checkedReading({ ...receipt, remarks: Array(mostRemarks + 1).fill("") })).toEqual(refusedAt("remarks"));
+  });
+});
+
 describe("accept-reading-arithmetic: a reading says whether its items add up to its total, and by how much they do not", () => {
   const reading = (draft: Draft): Reading => {
     const checked = checkedReading(draft);
@@ -234,6 +272,7 @@ describe("accept-reading-arithmetic: a reading says whether its items add up to 
 describe("accept-store-refuses-invalid-rows: a reading kept as JSON is read back only when it is one", () => {
   const kept = (value: unknown) => JSON.parse(JSON.stringify(value)) as unknown;
   const { kind: _kind, ...withoutKind } = receipt;
+  const { remarks: _remarks, ...withoutRemarks } = receipt;
   const [line] = receipt.items;
 
   it("gives back any well-formed reading kept as JSON, as it was", () => {
@@ -259,6 +298,9 @@ describe("accept-store-refuses-invalid-rows: a reading kept as JSON is read back
     ["an item without an excerpt", { ...receipt, items: [{ description: "Areia", amount: 100 }] }, "items[0].excerpt"],
     ["an item with a unit price", { ...receipt, items: [{ ...line, unit: 12000 }] }, "items[0].unit"],
     ["a field more", { ...receipt, purpose: "material" }, "purpose"],
+    ["no remarks", withoutRemarks, "remarks"],
+    ["remarks as one text", { ...receipt, remarks: "Garantia de 90 dias." }, "remarks"],
+    ["a remark that is not text", { ...receipt, remarks: ["Garantia de 90 dias.", { text: "x" }] }, "remarks[1]"],
   ])("refuses %s by the field of another shape", (_what, value, field) => {
     expect(readingOf(kept(value))).toEqual({ ok: false, refusal: { problem: "of-another-shape", field } });
   });
@@ -266,5 +308,6 @@ describe("accept-store-refuses-invalid-rows: a reading kept as JSON is read back
   it("refuses a value of the shape that breaks a rule of a reading, by the field at fault", () => {
     expect(readingOf(kept({ ...receipt, total: read(0) }))).toEqual(refusedAt("total.value"));
     expect(readingOf(kept({ ...receipt, items: [{ ...line, excerpt: " " }] }))).toEqual(refusedAt("items[0].excerpt"));
+    expect(readingOf(kept({ ...receipt, remarks: ["x".repeat(longestExcerpt + 1)] }))).toEqual(refusedAt("remarks[0]"));
   });
 });

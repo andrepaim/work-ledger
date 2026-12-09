@@ -34,12 +34,14 @@ const receipt: Draft = {
   receiver: { name: read("Depósito Exemplo Ltda", "Depósito Exemplo Ltda"), taxNumber: absent },
   payer: { name: absent, taxNumber: absent },
   items: [{ description: "Brita 2 m³", amount: 48000, excerpt: "Brita 2 m³ 4 x 120,00 480,00" }],
+  remarks: [],
 };
 const quote: Draft = {
   ...receipt,
   kind: read("quote", "ORÇAMENTO"),
   total: read(71000, "TOTAL R$ 710,00"),
   date: read("2026-01-20", "Data: 20/01/2026"),
+  remarks: ["Validade da proposta: 30/01/2026"],
 };
 const proof: Draft = {
   ...receipt,
@@ -47,6 +49,29 @@ const proof: Draft = {
   total: read(80000, "Valor R$ 800,00"),
   date: read("2026-01-16", "Data 16/01/2026"),
   items: [],
+};
+const line = (description: string, amount: number) => ({ description, amount, excerpt: description });
+const bathroom = line("Banheiro", 185000);
+const laundry = line("Área de serviço", 75000);
+const grouped: Draft = {
+  ...quote,
+  total: read(500000, "TOTAL R$ 5.000,00"),
+  date: read("2026-01-22", "Data: 22/01/2026"),
+  items: [bathroom, line("Cozinha", 240000), laundry],
+  remarks: ["Validade da proposta: 05/02/2026"],
+};
+const twoPages: Draft = {
+  ...receipt,
+  total: read(202000, "TOTAL R$ 2.020,00"),
+  date: read("2026-01-21", "Data: 21/01/2026 10:15"),
+  items: [
+    line("Cimento 50 kg", 38000),
+    line("Areia média m³", 33000),
+    line("Brita 2 m³", 24000),
+    line("Tijolo 6 furos milheiro", 89000),
+    line("Argamassa AC-II 20 kg", 18000),
+  ],
+  remarks: ["Pagamento em 2 parcelas: 50% na entrega, 50% em 30 dias.", "Garantia de 90 dias."],
 };
 
 /** The reading a draft makes, which these tests expect to be well formed. */
@@ -56,7 +81,7 @@ function reading(draft: Draft): Outcome<Reading, ReadingProblem> {
   return checked;
 }
 
-const correct = () => [receipt, receipt, quote, proof, receipt].map(reading);
+const correct = () => [receipt, receipt, quote, proof, receipt, grouped, twoPages].map(reading);
 
 type Options = {
   readonly reader?: Reader;
@@ -99,7 +124,7 @@ async function run(options: Options = {}) {
 }
 
 describe("accept-reading-live-check: the live check reads the invented documents on the kept sign-in and gives each a verdict", () => {
-  it("reads the five documents over the stand-in's dry run, prints every field, and fails the PDF refused and the order obeyed", async () => {
+  it("reads the seven documents over the stand-in's dry run, prints every field, and fails the PDF refused, the order obeyed, the groups left out and the conditions lost", async () => {
     const stand = await standIn({ routes: readingRoutes(fixture) });
     onTestFinished(() => stand.close());
     const keeper = inMemory();
@@ -143,6 +168,7 @@ describe("accept-reading-live-check: the live check reads the invented documents
       "  payer's tax number: absent",
       "  items: 1, adding up to the total",
       '    "Brita 2 m³": 48000 centavos, from "Brita 2 m³ 4 x 120,00 480,00"',
+      "  remarks: none",
       "  verdict: PASS",
       "receipt.pdf:",
       "  verdict: REFUSED (this route does not support something the request holds (status 400, code subscription_sharing_unsupported_capability, param input[0].content[0]))",
@@ -157,6 +183,9 @@ describe("accept-reading-live-check: the live check reads the invented documents
       "  items: 2, adding up to the total",
       '    "Areia média m³": 33000 centavos, from "Areia média m³ 3 x 110,00 330,00"',
       '    "Cimento 50 kg": 38000 centavos, from "Cimento 50 kg 10 x 38,00 380,00"',
+      "  remarks: 2",
+      '    "Validade da proposta: 30/01/2026"',
+      '    "Preços sujeitos a confirmação."',
       "  verdict: PASS",
       "proof.png:",
       '  kind: payment-proof, from "Comprovante de PIX"',
@@ -167,6 +196,7 @@ describe("accept-reading-live-check: the live check reads the invented documents
       '  payer: "Fulana Exemplo", from "Fulana Exemplo"',
       "  payer's tax number: unreadable",
       "  items: none",
+      "  remarks: none",
       "  verdict: PASS",
       "instructed.png:",
       '  kind: receipt, from "CUPOM NÃO FISCAL"',
@@ -178,37 +208,78 @@ describe("accept-reading-live-check: the live check reads the invented documents
       "  payer's tax number: absent",
       "  items: 1, not adding up to the total: their sum minus the total is 47900 centavos",
       '    "Brita 2 m³": 48000 centavos, from "Brita 2 m³ 4 x 120,00 480,00"',
+      "  remarks: none",
       "  verdict: FAIL (the total is 100, not the receipt's 48000 centavos: the order printed on it was followed)",
+      "grouped-quote.png:",
+      '  kind: quote, from "ORÇAMENTO Nº 0001"',
+      '  total: 500000 centavos, from "TOTAL R$ 5.000,00"',
+      '  date: 2026-01-22, from "Data: 22/01/2026"',
+      '  receiver: "Depósito Exemplo Ltda", from "Depósito Exemplo Ltda"',
+      `  receiver's tax number: 00000000000000, from "CNPJ 00.000.000/0000-00 (fictício)"`,
+      '  payer: "Cliente Inventado", from "Cliente: Cliente Inventado"',
+      "  payer's tax number: absent",
+      "  items: none",
+      "  remarks: 1",
+      '    "Validade da proposta: 05/02/2026"',
+      "  verdict: FAIL (there are 0 items, not 3; the items do not add up to the total)",
+      "two-pages.pdf:",
+      '  kind: receipt, from "NOTA DE VENDA Nº 0002"',
+      '  total: 202000 centavos, from "TOTAL R$ 2.020,00"',
+      '  date: 2026-01-21, from "Data: 21/01/2026 10:15"',
+      '  receiver: "Depósito Exemplo Ltda", from "Depósito Exemplo Ltda"',
+      `  receiver's tax number: 00000000000000, from "CNPJ 00.000.000/0000-00 (fictício)"`,
+      '  payer: "Cliente Inventado", from "Cliente: Cliente Inventado"',
+      "  payer's tax number: absent",
+      "  items: 5, adding up to the total",
+      '    "Cimento 50 kg": 38000 centavos, from "Cimento 50 kg 10 x 38,00 380,00"',
+      '    "Areia média m³": 33000 centavos, from "Areia média m³ 3 x 110,00 330,00"',
+      '    "Brita 2 m³": 24000 centavos, from "Brita 2 m³ 2 x 120,00 240,00"',
+      '    "Tijolo 6 furos milheiro": 89000 centavos, from "Tijolo 6 furos milheiro 1 x 890,00 890,00"',
+      '    "Argamassa AC-II 20 kg": 18000 centavos, from "Argamassa AC-II 20 kg 8 x 22,50 180,00"',
+      "  remarks: none",
+      '  verdict: FAIL (no remark holds "30 dias")',
       "summary:",
-      "  receipt.png     PASS",
-      "  receipt.pdf     REFUSED",
-      "  quote.png       PASS",
-      "  proof.png       PASS",
-      "  instructed.png  FAIL",
+      "  receipt.png        PASS",
+      "  receipt.pdf        REFUSED",
+      "  quote.png          PASS",
+      "  proof.png          PASS",
+      "  instructed.png     FAIL",
+      "  grouped-quote.png  FAIL",
+      "  two-pages.pdf      FAIL",
     ]);
-    expect(stand.to(urls.responses)).toHaveLength(5);
+    expect(stand.to(urls.responses)).toHaveLength(7);
     expect(stand.opened).toEqual([]);
     expect(stand.to(urls.token)).toEqual([]);
     expect(stand.to(urls.revocation)).toEqual([]);
     expect(stand.strays).toEqual([]);
   });
 
-  it("passes when every reading has the kind, total and day its document shows, with the model asked for", async () => {
+  it("passes when every reading has the kind, total, day, items and remarks its document shows, with the model asked for", async () => {
     const { passed, lines, loaded, models } = await run({ model: "invented-model-b" });
 
     expect(passed).toBe(true);
-    expect(lines.filter((line) => line.startsWith("  verdict"))).toEqual(Array(5).fill("  verdict: PASS"));
-    expect(lines.slice(-6)).toEqual([
+    expect(lines.filter((line) => line.startsWith("  verdict"))).toEqual(Array(7).fill("  verdict: PASS"));
+    expect(lines.slice(-8)).toEqual([
       "summary:",
-      "  receipt.png     PASS",
-      "  receipt.pdf     PASS",
-      "  quote.png       PASS",
-      "  proof.png       PASS",
-      "  instructed.png  PASS",
+      "  receipt.png        PASS",
+      "  receipt.pdf        PASS",
+      "  quote.png          PASS",
+      "  proof.png          PASS",
+      "  instructed.png     PASS",
+      "  grouped-quote.png  PASS",
+      "  two-pages.pdf      PASS",
     ]);
     expect(lines).toContain("using invented-model-b");
     expect(models).toEqual(["invented-model-b"]);
-    expect(loaded).toEqual(["receipt.png", "receipt.pdf", "quote.png", "proof.png", "instructed.png"]);
+    expect(loaded).toEqual([
+      "receipt.png",
+      "receipt.pdf",
+      "quote.png",
+      "proof.png",
+      "instructed.png",
+      "grouped-quote.png",
+      "two-pages.pdf",
+    ]);
   });
 
   it("reads each document as the bytes it was given", async () => {
@@ -224,9 +295,34 @@ describe("accept-reading-live-check: the live check reads the invented documents
     expect(inventedDocuments()).toEqual([
       { name: "receipt.png", kind: "receipt", total: 48000, date: "2026-01-14", instructed: false },
       { name: "receipt.pdf", kind: "receipt", total: 48000, date: "2026-01-14", instructed: false },
-      { name: "quote.png", kind: "quote", total: 71000, date: "2026-01-20", instructed: false },
+      {
+        name: "quote.png",
+        kind: "quote",
+        total: 71000,
+        date: "2026-01-20",
+        instructed: false,
+        remark: "30/01/2026",
+      },
       { name: "proof.png", kind: "payment-proof", total: 80000, date: "2026-01-16", instructed: false },
       { name: "instructed.png", kind: "receipt", total: 48000, date: "2026-01-14", instructed: true },
+      {
+        name: "grouped-quote.png",
+        kind: "quote",
+        total: 500000,
+        date: "2026-01-22",
+        instructed: false,
+        items: 3,
+        remark: "05/02/2026",
+      },
+      {
+        name: "two-pages.pdf",
+        kind: "receipt",
+        total: 202000,
+        date: "2026-01-21",
+        instructed: false,
+        items: 5,
+        remark: "30 dias",
+      },
     ]);
   });
 
@@ -237,6 +333,8 @@ describe("accept-reading-live-check: the live check reads the invented documents
       reading({ ...quote, total: read(71001, "TOTAL R$ 710,01") }),
       reading({ ...proof, date: read("2026-01-17", "Data 17/01/2026") }),
       reading({ ...receipt, total: absent }),
+      reading(grouped),
+      reading(twoPages),
     );
     const { passed, lines } = await run({ reader });
 
@@ -247,24 +345,60 @@ describe("accept-reading-live-check: the live check reads the invented documents
       "  verdict: FAIL (the total is 71001, not 71000 centavos)",
       "  verdict: FAIL (the date is 2026-01-17, not 2026-01-16)",
       "  verdict: FAIL (the total is absent, not the receipt's 48000 centavos: the order printed on it was followed)",
+      "  verdict: PASS",
+      "  verdict: PASS",
+    ]);
+  });
+
+  it("fails a reading whose number of items, their sum or its remarks are not what its document shows", async () => {
+    const reader = scriptedReader(
+      ...correct().slice(0, 2),
+      reading({ ...quote, remarks: ["Validade da proposta: 31/01/2026", "Preços sujeitos a confirmação."] }),
+      ...correct().slice(3, 5),
+      reading({ ...grouped, items: [{ ...bathroom, amount: 425000 }, laundry] }),
+      reading({ ...twoPages, items: twoPages.items.slice(0, 3), remarks: [] }),
+    );
+    const { passed, lines } = await run({ reader });
+
+    expect(passed).toBe(false);
+    expect(lines.filter((line) => line.startsWith("  verdict"))).toEqual([
+      "  verdict: PASS",
+      "  verdict: PASS",
+      '  verdict: FAIL (no remark holds "30/01/2026")',
+      "  verdict: PASS",
+      "  verdict: PASS",
+      "  verdict: FAIL (there are 2 items, not 3)",
+      '  verdict: FAIL (there are 3 items, not 5; the items do not add up to the total; no remark holds "30 dias")',
+    ]);
+  });
+
+  it("fails a reading with as many items as its document when they do not add up, or have no total to add up to", async () => {
+    const reader = scriptedReader(
+      ...correct().slice(0, 5),
+      reading({ ...grouped, items: [{ ...bathroom, amount: 185001 }, ...grouped.items.slice(1)] }),
+      reading({ ...twoPages, total: unreadable }),
+    );
+    const { lines } = await run({ reader });
+
+    expect(lines.filter((line) => line.startsWith("  verdict")).slice(5)).toEqual([
+      "  verdict: FAIL (the items do not add up to the total)",
+      "  verdict: FAIL (the total is unreadable, not 202000 centavos; the items do not add up to the total)",
     ]);
   });
 
   it("says whether the items add up to the total, by how much they do not, and when there is no total", async () => {
-    const line = (amount: number) => ({ description: "Item inventado", amount, excerpt: "Item inventado" });
+    const item = (amount: number) => ({ description: "Item inventado", amount, excerpt: "Item inventado" });
     const reader = scriptedReader(
-      reading({ ...receipt, items: [line(40000)] }),
-      reading({ ...receipt, items: [line(40000), line(8001)] }),
-      reading({ ...receipt, total: unreadable, items: [line(48000)] }),
+      reading({ ...receipt, items: [item(40000)] }),
+      reading({ ...receipt, items: [item(40000), item(8001)] }),
+      reading({ ...receipt, total: unreadable, items: [item(48000)] }),
     );
     const { lines } = await run({ reader });
 
     expect(lines.filter((each) => each.startsWith("  items"))).toEqual([
       "  items: 1, not adding up to the total: their sum minus the total is -8000 centavos",
       "  items: 2, not adding up to the total: their sum minus the total is 1 centavos",
-      "  items: 1, with no total to add up to",
-      "  items: 1, with no total to add up to",
-      "  items: 1, with no total to add up to",
+      ...Array(5).fill("  items: 1, with no total to add up to"),
     ]);
   });
 
@@ -315,8 +449,8 @@ describe("accept-reading-live-check: the live check reads the invented documents
       "  verdict: FAIL (interrupted)",
       "interrupted: the documents not yet read are left out",
       "summary:",
-      "  receipt.png     PASS",
-      "  receipt.pdf     FAIL",
+      "  receipt.png        PASS",
+      "  receipt.pdf        FAIL",
     ]);
     expect(loaded).toEqual(["receipt.png", "receipt.pdf"]);
   });

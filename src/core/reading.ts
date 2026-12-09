@@ -29,7 +29,8 @@ export type Line<Amount = Centavos> = {
 
 /**
  * What one document says, checked: amounts in centavos, the day as `YYYY-MM-DD`, each tax number as its 11 or 14 digits,
- * and its lines, under `items`, none when the document shows none.
+ * its lines, under `items`, none when the document shows none, and its remarks, what else it says that matters for the
+ * books, such as when it is to be paid, each an excerpt of the document as it is written, in the document's order.
  */
 export type Reading = {
   readonly kind: Field<DocumentKind>;
@@ -38,6 +39,7 @@ export type Reading = {
   readonly receiver: Party;
   readonly payer: Party;
   readonly items: readonly Line[];
+  readonly remarks: readonly string[];
 };
 
 /** What a reader says a document holds, before its content is checked: amounts as numbers, tax numbers as printed. */
@@ -72,6 +74,9 @@ export const longestExcerpt = 300;
 /** The most items a reading may hold. */
 export const mostItems = 100;
 
+/** The most remarks a reading may hold, each at most `longestExcerpt` long. */
+export const mostRemarks = 20;
+
 /** The largest amount, R$ 1 billion in centavos, so that the sum of the most items is still exact. */
 export const largestAmount = 100_000_000_000;
 
@@ -81,9 +86,9 @@ type Rule = readonly [field: string, holds: boolean];
 /**
  * The reading `draft` describes, when every field holds to the rules: an amount is a whole number of centavos above
  * zero and at most `largestAmount`; a day is a real one; a tax number has 11 or 14 digits once its dots, dashes,
- * slashes and spaces are removed, and is kept as those digits; a name, a description and an excerpt are not blank and
- * not longer than their bounds; and there are at most `mostItems` items. Otherwise it is refused whole, by the first
- * field at fault, and nothing in it is repaired.
+ * slashes and spaces are removed, and is kept as those digits; a name, a description, an excerpt and a remark are not
+ * blank and not longer than their bounds; and there are at most `mostItems` items and `mostRemarks` remarks. Otherwise
+ * it is refused whole, by the first field at fault, and nothing in it is repaired.
  */
 export function checkedReading(draft: Draft): Outcome<Reading, NotWellFormed> {
   const fault = rulesOf(draft).find(([, holds]) => !holds);
@@ -102,7 +107,7 @@ export function checkedReading(draft: Draft): Outcome<Reading, NotWellFormed> {
 /**
  * The shape of a draft, and so of a reading, written as JSON: the kind, the total, the date, the receiver and the payer
  * with their names and tax numbers, each `{ state: "read", value, excerpt }` or `{ state: "absent" | "unreadable" }`,
- * and the items. A reader asks the model for its answer in this shape.
+ * the items, and the remarks as texts. A reader asks the model for its answer in this shape.
  */
 export function draftSchema(): Schema {
   const text: Schema = { type: "string" };
@@ -121,6 +126,7 @@ export function draftSchema(): Schema {
     receiver: party,
     payer: party,
     items: { type: "array", items: objectSchema({ description: text, amount: integer, excerpt: text }) },
+    remarks: { type: "array", items: text },
   });
 }
 
@@ -156,6 +162,8 @@ function rulesOf(draft: Draft): readonly Rule[] {
       [`items[${index}].amount`, isAmount(item.amount)],
       [`items[${index}].excerpt`, isBounded(item.excerpt, longestExcerpt)],
     ]),
+    ["remarks", draft.remarks.length <= mostRemarks],
+    ...draft.remarks.map((remark, index): Rule => [`remarks[${index}]`, isBounded(remark, longestExcerpt)]),
   ];
 }
 

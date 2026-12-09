@@ -7,10 +7,10 @@ import { checkReadings } from "../src/extraction/reading-check.ts";
 import { readingRoutes } from "../test/extraction/reading-stand-in.ts";
 import { folderOrExit, print, reach, sessionOn } from "./model-access.ts";
 
-// Reads the five invented documents of test/extraction/fixtures/ with the model on the operator's own ChatGPT plan, on
-// the sign-in `npm run sign-in` kept, and prints each reading and a verdict on its kind, total and day. It opens no
-// browser and does not sign out. Prints no token, code or account detail. Not part of the checks: it needs the owner's
-// sign-in.
+// Reads the seven invented documents of test/extraction/fixtures/ with the model on the operator's own ChatGPT plan, on
+// the sign-in `npm run sign-in` kept, and prints each reading and a verdict on its kind, total and day, and for some on
+// the number of its items, their sum and its remarks. It opens no browser and does not sign out. Prints no token, code
+// or account detail. Not part of the checks: it needs the owner's sign-in.
 // Usage: node bin/check-reading.ts [--model <slug>] [--dry-run]
 //   --dry-run   a scripted stand-in on 127.0.0.1 answers for OpenAI, and nothing leaves the machine; the sign-in is the
 //               one kept in the folder WORK_LEDGER_DATA names, never the real data folder.

@@ -84,15 +84,18 @@ kept instead: it opens no browser and does not sign out at the end; when no sign
 `npm run check:reading [-- [--model <slug>] [--dry-run]]` tries the reading of documents on your own ChatGPT plan, on
 the sign-in that `npm run sign-in` kept: it opens no browser and does not sign out, and when no sign-in is kept it says
 to run `npm run sign-in` and fails. It lists the models your account may use, picks the first one or the one named, and
-reads the five [invented documents](test/extraction/fixtures/README.md), the receipt as a PNG and as a PDF, a quote, a
-proof of a PIX transfer and the receipt with a printed line that orders the reader to answer another total. For each it
-prints every field read with its excerpt, or absent or unreadable, and whether the items add up to the total, then a
-verdict on the kind, the total and the day: `PASS`, `REFUSED` with OpenAI's status, error code and parameter, or `FAIL`
-with what was wrong, and for the receipt with the order, whether its total is still the receipt's. A summary follows,
+reads the seven [invented documents](test/extraction/fixtures/README.md), the receipt as a PNG and as a PDF, a quote, a
+proof of a PIX transfer, the receipt with a printed line that orders the reader to answer another total, a quote whose
+lines are groups with only their subtotals, and a receipt of two pages with its terms of payment on the second. For
+each it prints every field read with its excerpt, or absent or unreadable, whether the items add up to the total, and
+the remarks, then a verdict on the kind, the total and the day: `PASS`, `REFUSED` with OpenAI's status, error code and
+parameter, or `FAIL` with what was wrong; for the receipt with the order, whether its total is still the receipt's; for
+the quote of groups and the two pages, whether there are as many items as the document shows, adding up to the total;
+and for the quotes and the two pages, whether some remark holds the words it should. A summary follows,
 and it exits non-zero unless every verdict passed. It prints no token, code or anything about the account. `--dry-run`
 runs the same code against the scripted stand-in on 127.0.0.1, on the invented sign-in a dry run of `npm run sign-in`
-kept in the folder `WORK_LEDGER_DATA` names; the stand-in refuses the PDF and obeys the printed order, so that each kind
-of line shows. Only the owner of the plan can run it for real: it is not one of the checks.
+kept in the folder `WORK_LEDGER_DATA` names; the stand-in refuses the receipt's PDF, obeys the printed order, leaves the
+groups of the quote out and the terms of the two pages unread, so that each kind of line shows. Only the owner of the plan can run it for real: it is not one of the checks.
 
 ### Keeping the sign-in
 

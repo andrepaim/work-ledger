@@ -294,4 +294,9 @@ export const migrations: readonly string[] = [
   INSERT INTO obligations SELECT * FROM obligations_before_items;
   DROP TABLE obligations_before_items;
   `,
+  // A reading now holds its remarks, and no earlier version kept any, so each reading kept is given none. A kept
+  // reading that is not an object is left as it is, and still fails the read.
+  `
+  UPDATE readings SET reading = json_insert(reading, '$.remarks', json('[]')) WHERE reading IS NOT NULL;
+  `,
 ];
