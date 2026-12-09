@@ -37,8 +37,9 @@ out.
 - **The store uses the core only.** `src/store/` keeps the records in SQLite and depends on no other part of the
   application. The pages and the server in `src/web/` use the core and the store. The connectors in `src/connectors/`
   run their source tools with Node's built-ins and use the core, and nothing else. The intake in `src/intake/` runs an
-  import end to end with the core, the store and the connectors, and nothing else; none of them depends on it, and like
-  the core it reads no clock and takes no randomness: the time and the import's id come from the caller.
+  import end to end with the core, the store and the connectors, and reads documents through the reader of extraction,
+  `src/extraction/reader.ts`, and nothing else; none of them depends on it, and like the core it reads no clock and
+  takes no randomness: the time and the import's id come from the caller.
   Extraction in `src/extraction/` reaches the model with Node's built-ins and `jose`, which verifies the sign-in, and uses
   the core, and nothing else; the core, the store and the connectors do not depend on it. Only one of its modules, the
   keeper in `src/extraction/chatgpt/file-keeper.ts`, imports the file system, so nothing else in it can write the sign-in

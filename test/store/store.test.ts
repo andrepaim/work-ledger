@@ -13,6 +13,7 @@ import {
   recordConversationImport,
 } from "../../src/core/conversation.ts";
 import { bankConfirmation, bankEvidenceOf, linkBankEvidence, relinkBankEvidence } from "../../src/core/evidence.ts";
+import { type FailedProblem, type ReadingRecord, recordReading } from "../../src/core/kept-readings.ts";
 import {
   allocate,
   assignJob,
@@ -25,6 +26,7 @@ import {
 import { centavos } from "../../src/core/money.ts";
 import { accepted, type Outcome, refused } from "../../src/core/outcome.ts";
 import { type Action, type Books, type Change, type Command, decide, suggest } from "../../src/core/proposals.ts";
+import { checkedReading, type Draft, type Reading } from "../../src/core/reading.ts";
 import { close, newSettlement, reopen, type Settlement } from "../../src/core/settlements.ts";
 import { migrations } from "../../src/store/schema.ts";
 import { emptyRecords, openStore, type Records } from "../../src/store/store.ts";
@@ -38,6 +40,7 @@ import {
   supplier,
   unavailableFile,
 } from "../core/conversation-support.ts";
+import { failedFile, printed, readAt, readFile, receipt, someDraft, unsupportedFile } from "../core/reading-support.ts";
 import {
   allocation,
   fridayMovements,
@@ -287,6 +290,33 @@ const attachmentSteps: readonly Step[] = [
   onAttachment(fetchedFile(gravelPhoto, hashOf(1), { at: nextSaturday })),
 ];
 
+// Then the files fetched are read: the sand receipt's photo gives an answer of another shape, the contractor's PDF is
+// too large to send, the gravel receipt's photo gives an empty answer, and on the next Saturday the sand receipt's photo
+// is read.
+
+const onReading =
+  (record: ReadingRecord): Step =>
+  (records) => {
+    const readings = recordReading(records.readings, records.conversations, record);
+    return readings.ok ? accepted({ ...records, readings: readings.value }) : readings;
+  };
+
+/** The reading a draft describes, which must be one. */
+function readingOf(draft: Draft): Reading {
+  const reading = checkedReading(draft);
+  if (!reading.ok) {
+    throw new Error(`not a reading: ${reading.refusal.field}`);
+  }
+  return reading.value;
+}
+
+const readingSteps = (): readonly Step[] => [
+  onReading(failedFile(hashOf(2), "answer-of-another-shape", "items[0].unit")),
+  onReading(unsupportedFile(hashOf(5), "document-too-large")),
+  onReading(failedFile(hashOf(1), "answer-empty")),
+  onReading(readFile(hashOf(2), readingOf(receipt), { at: nextSaturday })),
+];
+
 describe("accept-store-round-trip: what is written to the database is read back the same", () => {
   it("starts with nothing", () => {
     const store = openStore(":memory:");
@@ -298,6 +328,7 @@ describe("accept-store-round-trip: what is written to the database is read back 
       settlements: [],
       bank: { imports: [], observations: [] },
       conversations: { imports: [], observations: [], attachments: [] },
+      readings: [],
     });
     store.close();
   });
@@ -502,6 +533,91 @@ describe("accept-store-round-trip: what is written to the database is read back 
       fetchedFile(budget, hashOf(5), { bytes: 0, mimeType: undefined }),
     ]);
     reopened.close();
+  });
+
+  it("reads back the record of reading each file after every step, and after a reopening", () => {
+    const file = newFile();
+    const store = openStore(file);
+    let expected = run([...conversationSteps, ...attachmentSteps]);
+    store.change(() => accepted(expected));
+
+    for (const step of readingSteps()) {
+      expected = run([step], expected);
+
+      expect(store.change(step).ok).toBe(true);
+      expect(store.read()).toEqual(expected);
+    }
+    store.close();
+    const reopened = openStore(file);
+    const { readings } = reopened.read();
+
+    expect(reopened.read()).toEqual(expected);
+    expect(readings).toStrictEqual(expected.readings);
+    expect(readings).toEqual([
+      readFile(hashOf(2), readingOf(receipt), { at: nextSaturday }),
+      unsupportedFile(hashOf(5), "document-too-large"),
+      failedFile(hashOf(1), "answer-empty"),
+    ]);
+    reopened.close();
+  });
+
+  it("reads back the same as a plain run of any sequence of reading outcomes, with readings of every state of every field", () => {
+    const at = fc.constantFrom(readAt, nextSaturday);
+    const hash = fc.constantFrom(1, 2, 5, 9).map(hashOf);
+    const outcome = fc.oneof(
+      fc
+        .record({ hash, draft: someDraft, model: fc.constantFrom("invented-model-a", "invented-model-b"), at })
+        .map(({ hash: content, draft, model, at: when }) => ({ content, draft, model, at: when })),
+      fc
+        .record({
+          hash,
+          problem: fc.constantFrom(
+            "empty-document" as const,
+            "document-too-large" as const,
+            "unsupported-document" as const,
+          ),
+          at,
+        })
+        .map(({ hash: content, problem, at: when }) => unsupportedFile(content, problem, when)),
+      fc
+        .record({
+          hash,
+          failure: fc.constantFrom<{ readonly problem: FailedProblem; readonly field: string | undefined }>(
+            { problem: "answer-incomplete", field: undefined },
+            { problem: "answer-empty", field: undefined },
+            { problem: "answer-not-json", field: undefined },
+            { problem: "answer-of-another-shape", field: "receiver.address" },
+            { problem: "not-well-formed", field: "items[0].amount" },
+          ),
+          at,
+        })
+        .map(({ hash: content, failure, at: when }) => failedFile(content, failure.problem, failure.field, when)),
+    );
+
+    fc.assert(
+      fc.property(fc.array(outcome, { minLength: 1, maxLength: 8 }), (outcomes) => {
+        const start = run([...conversationSteps, ...attachmentSteps]);
+        const store = openStore(":memory:");
+        store.change(() => accepted(start));
+        let expected = start;
+
+        for (const each of outcomes) {
+          const step = onReading(
+            "draft" in each
+              ? readFile(each.content, readingOf(printed(each.draft)), { model: each.model, at: each.at })
+              : each,
+          );
+          expected = run([step], expected);
+          store.change(step);
+
+          expect(store.read()).toEqual(expected);
+        }
+        store.close();
+      }),
+      // Each run writes and reads the whole database up to eight times, with readings of up to a hundred items, and
+      // mutation testing repeats the test for every mutant it covers.
+      { numRuns: 10 },
+    );
   });
 
   it("reads back the same as a plain run of any sequence of conversation imports and attachment outcomes", () => {
@@ -837,6 +953,19 @@ describe("accept-store-all-or-nothing: a change is written whole, or not at all"
     store.close();
   });
 
+  it("refuses a change that would drop the record of reading a file already stored", () => {
+    const store = openStore(":memory:");
+    for (const step of [...conversationSteps, ...attachmentSteps, ...readingSteps()]) {
+      store.change(step);
+    }
+    const before = store.read();
+    const dropping: Step = (records) => accepted({ ...records, readings: records.readings.slice(1) });
+
+    expect(() => store.change(dropping)).toThrow("readings: a stored row is missing from the new records");
+    expect(store.read()).toEqual(before);
+    store.close();
+  });
+
   it("refuses a change that would drop the record of an attachment already stored", () => {
     const store = openStore(":memory:");
     for (const step of [...conversationSteps, ...attachmentSteps]) {
@@ -972,15 +1101,27 @@ describe("accept-store-refuses-invalid-rows: the database refuses rows that brea
       status: null,
       at: "2026-01-10T12:30:00.000Z",
     },
+    readings: {
+      hash: hashOf(7),
+      state: "read",
+      reading: JSON.stringify(receipt),
+      model: "invented-model-a",
+      problem: null,
+      field: null,
+      at: readAt,
+    },
   };
 
   const unavailableRow: Row = { state: "unavailable", hash: null, bytes: null, mime_type: null, status: 403 };
+  const unsupportedRow: Row = { state: "unsupported", reading: null, model: null, problem: "empty-document" };
+  const failedRow: Row = { state: "failed", reading: null, problem: "answer-empty" };
 
   /** A database holding the invented Friday, opened directly, the way another program or a person could. */
   function direct(): InstanceType<typeof Database> {
     const file = newFile();
     const store = openStore(file);
-    for (const step of [...fridaySteps, ...evidenceSteps, ...conversationSteps, ...attachmentSteps.slice(0, 3)]) {
+    const steps = [...fridaySteps, ...evidenceSteps, ...conversationSteps, ...attachmentSteps.slice(0, 3)];
+    for (const step of [...steps, ...readingSteps()]) {
       store.change(step);
     }
     store.close();
@@ -1038,6 +1179,29 @@ describe("accept-store-refuses-invalid-rows: the database refuses rows that brea
     const database = direct();
 
     expect(() => insert(database, "attachments", changed)).not.toThrow();
+    database.close();
+  });
+
+  it.each<[string, Row]>([
+    ...(["empty-document", "document-too-large", "unsupported-document"] as const).map((problem): [string, Row] => [
+      `a file that cannot be sent, ${problem}`,
+      { ...unsupportedRow, problem },
+    ]),
+    ...(["answer-incomplete", "answer-empty", "answer-not-json"] as const).map((problem): [string, Row] => [
+      `an answer that failed, ${problem}`,
+      { ...failedRow, problem },
+    ]),
+    ...(["answer-of-another-shape", "not-well-formed"] as const).map((problem): [string, Row] => [
+      `an answer that failed, ${problem}, with its field`,
+      { ...failedRow, problem, field: "items[0].amount" },
+    ]),
+    ["a reading by a model of 100 characters", { model: "m".repeat(100) }],
+    ["a reading by a model with dots, digits, capitals and a colon", { model: "GPT-6.2_sol:2026" }],
+    ["a failure with a field of 200 characters", { ...failedRow, problem: "not-well-formed", field: "f".repeat(200) }],
+  ])("admits the record of reading %s", (_what, changed) => {
+    const database = direct();
+
+    expect(() => insert(database, "readings", changed)).not.toThrow();
     database.close();
   });
 
@@ -1203,11 +1367,89 @@ describe("accept-store-refuses-invalid-rows: the database refuses rows that brea
     ["an attachment's time in whole seconds", "attachments", { at: "2026-01-10T12:30:00Z" }],
     ["an attachment's time with an offset", "attachments", { at: "2026-01-10T09:30:00.000-03:00" }],
     ["an attachment without its time", "attachments", { at: null }],
+    ["a second record of reading the same content", "readings", { hash: hashOf(2) }],
+    ["a reading without its hash", "readings", { hash: null }],
+    ["a reading whose hash is a character short", "readings", { hash: hashOf(7).slice(1) }],
+    ["a reading whose hash is a character long", "readings", { hash: `${hashOf(7)}0` }],
+    ["a reading whose hash is in capitals", "readings", { hash: `${"A".repeat(63)}7` }],
+    ["a reading whose hash has a letter beyond f", "readings", { hash: `g${hashOf(7).slice(1)}` }],
+    ["a reading in an unknown state", "readings", { state: "guessed" }],
+    ["a file read without its reading", "readings", { reading: null }],
+    ["a file read whose reading is not valid JSON", "readings", { reading: "{" }],
+    ["a file read without its model", "readings", { model: null }],
+    ["a file read with a problem", "readings", { problem: "answer-empty" }],
+    ["a file read with a field", "readings", { field: "total" }],
+    ["a file that cannot be sent with a reading", "readings", { ...unsupportedRow, reading: "{}" }],
+    ["a file that cannot be sent with a model", "readings", { ...unsupportedRow, model: "invented-model-a" }],
+    ["a file that cannot be sent with a field", "readings", { ...unsupportedRow, field: "total" }],
+    ["a file that cannot be sent without its problem", "readings", { ...unsupportedRow, problem: null }],
+    [
+      "a file that cannot be sent for a problem of the answer",
+      "readings",
+      { ...unsupportedRow, problem: "answer-empty" },
+    ],
+    ["an answer that failed with a reading", "readings", { ...failedRow, reading: "{}" }],
+    ["an answer that failed without its model", "readings", { ...failedRow, reading: null, model: null }],
+    ["an answer that failed without its problem", "readings", { ...failedRow, problem: null }],
+    ["an answer that failed for a problem of the document", "readings", { ...failedRow, problem: "empty-document" }],
+    ["an answer that failed for a problem unknown", "readings", { ...failedRow, problem: "answer-guessed" }],
+    ["an answer that failed with a field it does not name", "readings", { ...failedRow, field: "total" }],
+    ["an answer of another shape without its field", "readings", { ...failedRow, problem: "answer-of-another-shape" }],
+    ["an answer not well formed without its field", "readings", { ...failedRow, problem: "not-well-formed" }],
+    ["an answer that failed with an empty field", "readings", { ...failedRow, problem: "not-well-formed", field: "" }],
+    ["an answer that failed with a blank field", "readings", { ...failedRow, problem: "not-well-formed", field: "  " }],
+    [
+      "an answer that failed with a field longer than 200",
+      "readings",
+      { ...failedRow, problem: "not-well-formed", field: "f".repeat(201) },
+    ],
+    ["a reading by an empty model", "readings", { model: "" }],
+    ["a reading by a model with a space", "readings", { model: "invented model" }],
+    ["a reading by a model with a letter not in ASCII", "readings", { model: "invented-modelo-ç" }],
+    ["a reading by a model longer than 100", "readings", { model: "m".repeat(101) }],
+    ["a reading whose time is a day", "readings", { at: "2026-01-10" }],
+    ["a reading whose time is in whole seconds", "readings", { at: "2026-01-10T13:30:00Z" }],
+    ["a reading whose time has an offset", "readings", { at: "2026-01-10T10:30:00.000-03:00" }],
+    ["a reading without its time", "readings", { at: null }],
   ])("refuses %s", (_what, table, changed) => {
     const database = direct();
 
     expect(refusalOf(() => insert(database, table, changed))).toMatch(/^SQLITE_CONSTRAINT/);
     database.close();
+  });
+
+  /** A new database holding one record of reading a file, written there directly with `changed`. */
+  function holdingReading(changed: Row): string {
+    const file = newFile();
+    openStore(file).close();
+    const database = new Database(file);
+    insert(database, "readings", changed);
+    database.close();
+    return file;
+  }
+
+  it("reads a reading written by another program, when it is one, as the core checks it", () => {
+    const store = openStore(holdingReading({}));
+
+    expect(store.read().readings).toEqual([readFile(hashOf(7), readingOf(receipt))]);
+    store.close();
+  });
+
+  it.each<[string, unknown, string]>([
+    ["of another shape", { ...receipt, purpose: "material" }, "purpose"],
+    ["not an object", [], "kind"],
+    [
+      "of the shape but against a rule",
+      { ...receipt, total: { state: "read", value: 0, excerpt: "R$ 0,00" } },
+      "total.value",
+    ],
+  ])("refuses to read a database whose kept reading is %s, naming the field", (_what, reading, field) => {
+    const store = openStore(holdingReading({ reading: JSON.stringify(reading) }));
+    const refusal = `readings: what is kept as the reading of ${hashOf(7)} is not a reading, at ${field}`;
+
+    expect(() => store.read()).toThrow(refusal);
+    expect(() => store.change((records) => accepted(records))).toThrow(refusal);
+    store.close();
   });
 });
 
@@ -1410,6 +1652,23 @@ describe("accept-store-migrates: a database made by an earlier version opens int
     return made(4, rows);
   }
 
+  /** A database as the fifth version of the schema made it, holding the gravel receipt's photo, fetched. */
+  function versionFive(): string {
+    const file = versionFour();
+    const database = new Database(file);
+    for (const step of migrations.slice(4, 5)) {
+      database.exec(step);
+    }
+    database.pragma("user_version = 5");
+    database
+      .prepare(
+        "INSERT INTO attachments (source, conversation, message_id, state, hash, bytes, mime_type, status, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      )
+      .run("wacli", kitchen, gravelPhoto.message, "fetched", hashOf(1), 27, "image/jpeg", null, fetchedAt);
+    database.close();
+    return file;
+  }
+
   const schemaOf = (file: string) => {
     const database = new Database(file);
     const schema = database.prepare("SELECT type, name, tbl_name, sql FROM sqlite_schema ORDER BY name").all();
@@ -1446,7 +1705,7 @@ describe("accept-store-migrates: a database made by an earlier version opens int
     reopened.close();
     const database = new Database(file);
 
-    expect(database.pragma("user_version", { simple: true })).toBe(5);
+    expect(database.pragma("user_version", { simple: true })).toBe(6);
     database.close();
   });
 
@@ -1499,7 +1758,7 @@ describe("accept-store-migrates: a database made by an earlier version opens int
     reopened.close();
     const database = new Database(file);
 
-    expect(database.pragma("user_version", { simple: true })).toBe(5);
+    expect(database.pragma("user_version", { simple: true })).toBe(6);
     database.close();
   });
 
@@ -1546,7 +1805,7 @@ describe("accept-store-migrates: a database made by an earlier version opens int
     reopened.close();
     const database = new Database(file);
 
-    expect(database.pragma("user_version", { simple: true })).toBe(5);
+    expect(database.pragma("user_version", { simple: true })).toBe(6);
     database.close();
   });
 
@@ -1596,12 +1855,45 @@ describe("accept-store-migrates: a database made by an earlier version opens int
     reopened.close();
     const database = new Database(file);
 
-    expect(database.pragma("user_version", { simple: true })).toBe(5);
+    expect(database.pragma("user_version", { simple: true })).toBe(6);
+    database.close();
+  });
+
+  it("opens a database of the fifth version with its attachments intact, and no file yet read", () => {
+    const store = openStore(versionFive());
+    const records = store.read();
+
+    expect(records.conversations.attachments).toEqual([fetchedFile(gravelPhoto, hashOf(1))]);
+    expect(records.conversations.observations).toHaveLength(2);
+    expect(records.readings).toEqual([]);
+    store.close();
+  });
+
+  it("brings it to the latest version, which keeps the record of reading a file across a reopening", () => {
+    const file = versionFive();
+    const steps = [
+      onReading(failedFile(hashOf(1), "not-well-formed", "date.value")),
+      onReading(readFile(hashOf(1), readingOf(receipt), { at: nextSaturday })),
+    ];
+    const store = openStore(file);
+    const before = store.read();
+    for (const step of steps) {
+      expect(store.change(step).ok).toBe(true);
+    }
+    store.close();
+    const reopened = openStore(file);
+
+    expect(reopened.read()).toEqual(run(steps, before));
+    expect(reopened.read().readings).toEqual([readFile(hashOf(1), readingOf(receipt), { at: nextSaturday })]);
+    reopened.close();
+    const database = new Database(file);
+
+    expect(database.pragma("user_version", { simple: true })).toBe(6);
     database.close();
   });
 
   it("gives a migrated database the same schema as a new one", () => {
-    const migrated = [versionOne(), versionTwo(), versionThree(), versionFour()];
+    const migrated = [versionOne(), versionTwo(), versionThree(), versionFour(), versionFive()];
     for (const file of migrated) {
       openStore(file).close();
     }
@@ -1618,6 +1910,7 @@ describe("accept-store-migrates: a database made by an earlier version opens int
         "conversation_imports",
         "message_observations",
         "attachments",
+        "readings",
       ]),
     );
   });
@@ -1631,7 +1924,7 @@ describe("opening a database", () => {
     database.pragma("user_version = 99");
     database.close();
 
-    expect(() => openStore(file)).toThrow("the database is at schema version 99; this program knows up to version 5");
+    expect(() => openStore(file)).toThrow("the database is at schema version 99; this program knows up to version 6");
   });
 
   it("cannot be used once it is closed", () => {

@@ -1,7 +1,11 @@
 import { createHash } from "node:crypto";
 import { createReadStream, existsSync, statSync } from "node:fs";
-import { chmod, mkdir, rename, rm } from "node:fs/promises";
+import { chmod, mkdir, readFile, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
+import { accepted, type Outcome, refused } from "../core/outcome.ts";
+
+/** Why a kept file was not given: there is none under that hash, or it cannot be read, or its content has another. */
+export type KeptFileProblem = { readonly problem: "file-missing" | "content-differs" };
 
 /** Makes `folder`, and any folder missing on the way to it, and leaves it to its owner only. */
 export async function privateFolder(folder: string): Promise<void> {
@@ -29,6 +33,22 @@ export async function keepByContent(path: string, folder: string): Promise<strin
     await rename(path, kept);
   }
   return hash;
+}
+
+/**
+ * The bytes of the file kept as `<folder>/<hash>`, read whole, when the SHA-256 of what was read is still `hash`, so a
+ * file changed since it was kept is never given as the one recorded.
+ */
+export async function keptFile(folder: string, hash: string): Promise<Outcome<Uint8Array, KeptFileProblem>> {
+  let bytes: Uint8Array;
+  try {
+    bytes = await readFile(join(folder, hash));
+  } catch {
+    return refused({ problem: "file-missing" });
+  }
+  return createHash("sha256").update(bytes).digest("hex") === hash
+    ? accepted(bytes)
+    : refused({ problem: "content-differs" });
 }
 
 /** The SHA-256 of a file's content in hex, read a part at a time: a file can be larger than is sensible to hold whole. */

@@ -4,7 +4,14 @@ import type { Outcome } from "../../src/core/outcome.ts";
 import { openClient } from "../../src/extraction/chatgpt/client.ts";
 import type { Answer, Problem, Request } from "../../src/extraction/chatgpt/protocol.ts";
 import { inMemory, openSession } from "../../src/extraction/chatgpt/session.ts";
-import { documentTypeOf, largestDocument, modelReader } from "../../src/extraction/reader.ts";
+import {
+  documentTypeOf,
+  largestDocument,
+  modelReader,
+  type ReadingProblem,
+  type Standing,
+  standingOf,
+} from "../../src/extraction/reader.ts";
 import { access, answerEvents, at, issuedClient, type Route, refresh, standIn, urls } from "./stand-in.ts";
 
 // The invented documents of fixtures/, and answers a model could give about them. Every name, number and amount is
@@ -411,5 +418,102 @@ describe("accept-reading-answer-checked: an answer cut short, not JSON, of anoth
         param: "text.format",
       }),
     );
+  });
+});
+
+describe("accept-readings-one-by-one: each problem a reader can name has a standing that says what to do about it", () => {
+  /** One problem of each name a reader can give, as it gives it. */
+  const problems: Readonly<Record<ReadingProblem["problem"], ReadingProblem>> = {
+    "empty-document": { problem: "empty-document" },
+    "document-too-large": { problem: "document-too-large" },
+    "unsupported-document": { problem: "unsupported-document" },
+    "answer-incomplete": { problem: "answer-incomplete", reason: "max_output_tokens" },
+    "answer-empty": { problem: "answer-empty" },
+    "answer-not-json": { problem: "answer-not-json" },
+    "answer-of-another-shape": { problem: "answer-of-another-shape", field: "items[0].unit" },
+    "not-well-formed": { problem: "not-well-formed", field: "total.value" },
+    "not-entitled": {
+      problem: "not-entitled",
+      status: 403,
+      code: "chatpass_v2_scope_not_authorized",
+      param: undefined,
+    },
+    "usage-limit": {
+      problem: "usage-limit",
+      status: 429,
+      code: "subscription_sharing_usage_limit_exceeded",
+      param: undefined,
+    },
+    "unsupported-capability": {
+      problem: "unsupported-capability",
+      status: 400,
+      code: "subscription_sharing_unsupported_capability",
+      param: "model",
+    },
+    "signed-out": { problem: "signed-out", status: 401, code: "subscription_sharing_invalid_user", param: undefined },
+    refused: { problem: "refused", status: 500, code: "server_error", param: undefined },
+    "kept-sign-in": { problem: "kept-sign-in", path: "/invented/work-ledger/sign-in.json", why: "open-to-others" },
+    declined: { problem: "declined" },
+    "timed-out": { problem: "timed-out" },
+    cancelled: { problem: "cancelled" },
+    "id-token-not-verified": { problem: "id-token-not-verified" },
+    "no-answer": { problem: "no-answer" },
+    interrupted: { problem: "interrupted" },
+    "not-json": { problem: "not-json" },
+    "unexpected-answer": { problem: "unexpected-answer", field: "delta" },
+  };
+
+  /** The standing of each name: what the intake does about a file the reader gave that problem for. */
+  const standings: Readonly<Record<ReadingProblem["problem"], Standing["standing"]>> = {
+    "empty-document": "document",
+    "document-too-large": "document",
+    "unsupported-document": "document",
+    "answer-incomplete": "answer",
+    "answer-empty": "answer",
+    "answer-not-json": "answer",
+    "answer-of-another-shape": "answer",
+    "not-well-formed": "answer",
+    "not-entitled": "access",
+    "usage-limit": "access",
+    "unsupported-capability": "access",
+    "signed-out": "access",
+    "kept-sign-in": "access",
+    declined: "access",
+    "id-token-not-verified": "access",
+    cancelled: "access",
+    "not-json": "access",
+    "unexpected-answer": "access",
+    "no-answer": "may-pass",
+    interrupted: "may-pass",
+    "timed-out": "may-pass",
+    refused: "may-pass",
+  };
+
+  it.each(Object.keys(standings) as ReadingProblem["problem"][])("gives %s its standing, with its name", (name) => {
+    const standing = standingOf(problems[name]);
+
+    expect(standing).toMatchObject({ standing: standings[name], problem: name });
+  });
+
+  it("names the field at fault of an answer of another shape or not well formed, and none of the other answers", () => {
+    expect(standingOf(problems["answer-of-another-shape"])).toEqual({
+      standing: "answer",
+      problem: "answer-of-another-shape",
+      field: "items[0].unit",
+    });
+    expect(standingOf(problems["not-well-formed"])).toEqual({
+      standing: "answer",
+      problem: "not-well-formed",
+      field: "total.value",
+    });
+    for (const name of ["answer-incomplete", "answer-empty", "answer-not-json"] as const) {
+      expect(standingOf(problems[name])).toEqual({ standing: "answer", problem: name, field: undefined });
+    }
+  });
+
+  it("gives only the name of any other problem, nothing of what came with it", () => {
+    for (const name of ["document-too-large", "usage-limit", "kept-sign-in", "refused", "unexpected-answer"] as const) {
+      expect(Object.keys(standingOf(problems[name])).sort()).toEqual(["problem", "standing"]);
+    }
   });
 });

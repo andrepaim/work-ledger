@@ -146,15 +146,16 @@ export type AttachmentRefusal =
 
 export const emptyConversations: Conversations = { imports: [], observations: [], attachments: [] };
 
-/** The conversation and range of instants of a read, or of the attachments to fetch, from a source. */
-type Scope = Pick<ConversationImport, "source" | "conversation" | "from" | "to">;
+/** The conversation and range of instants of a read, or of the attachments to fetch or files to read, from a source. */
+export type Scope = Pick<ConversationImport, "source" | "conversation" | "from" | "to">;
 
 const instant = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
 
 /** An instant as the clock writes it, with milliseconds. */
-const clockInstant = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
+export const clockInstant = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 
-const sha256 = /^[0-9a-f]{64}$/;
+/** A SHA-256 as the product names a file's content: 64 lowercase hexadecimal characters. */
+export const sha256 = /^[0-9a-f]{64}$/;
 
 /** The kinds of attachment whose files are fetched. Videos and the other kinds are left for later. */
 const fetchedKinds: readonly Attachment["kind"][] = ["image", "document", "audio"];
@@ -230,7 +231,7 @@ export function recordAttachment(
   if (field !== undefined) {
     return refused({ reason: "malformed", field });
   }
-  const current = recordOf(conversations, record);
+  const current = attachmentRecordOf(conversations, record);
   if (current?.state === "fetched") {
     return record.state === "fetched" && record.hash === current.hash
       ? accepted(conversations)
@@ -247,7 +248,7 @@ export function recordAttachment(
 
 /** Where the file of a message's attachment stands, from its record. */
 export function attachmentStateOf(conversations: Conversations, key: Key): AttachmentState {
-  return recordOf(conversations, key)?.state ?? "none";
+  return attachmentRecordOf(conversations, key)?.state ?? "none";
 }
 
 /**
@@ -268,12 +269,12 @@ export function attachmentsToFetch(conversations: Conversations, scope: Scope): 
     .toSorted((left, right) => left.at.localeCompare(right.at));
   const unavailable = due
     .flatMap((message) => {
-      const record = recordOf(conversations, message);
+      const record = attachmentRecordOf(conversations, message);
       return record?.state === "unavailable" ? [{ message, triedAt: record.at }] : [];
     })
     .toSorted((left, right) => left.triedAt.localeCompare(right.triedAt))
     .map(({ message }) => message);
-  return [...due.filter((message) => recordOf(conversations, message) === undefined), ...unavailable];
+  return [...due.filter((message) => attachmentRecordOf(conversations, message) === undefined), ...unavailable];
 }
 
 /** The field of a record that is not as the store keeps it, if any. */
@@ -291,7 +292,8 @@ function malformedField(record: AttachmentRecord): "hash" | "bytes" | "status" |
   return clockInstant.test(record.at) ? undefined : "at";
 }
 
-function recordOf(conversations: Conversations, key: Key): AttachmentRecord | undefined {
+/** The record of the file of a message's attachment, when it was tried. */
+export function attachmentRecordOf(conversations: Conversations, key: Key): AttachmentRecord | undefined {
   return conversations.attachments.find((each) => sameMessage(each, key));
 }
 
@@ -326,7 +328,8 @@ function observed(observation: MessageObservation, request: ConversationImportRe
   return { ...observation, message, missingSince: undefined, previous };
 }
 
-function inScope(scope: Scope, message: Message): boolean {
+/** Whether a message is of the scope's source and conversation, and within its range. */
+export function inScope(scope: Scope, message: Message): boolean {
   return message.source === scope.source && message.conversation === scope.conversation && withinRange(scope, message);
 }
 

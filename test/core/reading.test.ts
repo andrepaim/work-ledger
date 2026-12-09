@@ -11,25 +11,10 @@ import {
   longestName,
   mostItems,
   type Reading,
+  readingOf,
 } from "../../src/core/reading.ts";
+import { absent, printed, receipt, someDraft, unreadable } from "./reading-support.ts";
 
-// The invented receipt of test/extraction/fixtures/ as a model would read it. Every name, number and amount is
-// invented.
-
-const receipt: Draft = {
-  kind: { state: "read", value: "receipt", excerpt: "CUPOM NÃO FISCAL" },
-  total: { state: "read", value: 48000, excerpt: "TOTAL R$ 480,00" },
-  date: { state: "read", value: "2026-01-14", excerpt: "Data: 14/01/2026 09:42" },
-  receiver: {
-    name: { state: "read", value: "Depósito Exemplo Ltda", excerpt: "Depósito Exemplo Ltda" },
-    taxNumber: { state: "read", value: "00.000.000/0000-00", excerpt: "CNPJ 00.000.000/0000-00 (fictício)" },
-  },
-  payer: { name: { state: "absent" }, taxNumber: { state: "absent" } },
-  items: [{ description: "Brita 2 m³", amount: 48000, excerpt: "Brita 2 m³ 4 x 120,00 480,00" }],
-};
-
-const absent = { state: "absent" } as const;
-const unreadable = { state: "unreadable" } as const;
 const read = <Value>(value: Value, excerpt = "Invented excerpt") => ({ state: "read", value, excerpt }) as const;
 const item = (amount: number) => ({ description: "Item inventado", amount, excerpt: "Item inventado" });
 const withItems = (total: Draft["total"], amounts: readonly number[]): Draft => ({
@@ -38,47 +23,6 @@ const withItems = (total: Draft["total"], amounts: readonly number[]): Draft => 
   items: amounts.map(item),
 });
 const refusedAt = (field: string) => ({ ok: false, refusal: { problem: "not-well-formed", field } });
-
-/** Any text a reading may hold: not blank, and up to `longest` long. */
-const text = (longest: number) =>
-  fc.string({ minLength: 1, maxLength: longest }).filter((value) => value.trim() !== "");
-const someField = <Value>(value: fc.Arbitrary<Value>) =>
-  fc.oneof(
-    fc.record({ state: fc.constant("read" as const), value, excerpt: text(longestExcerpt) }),
-    fc.constant(absent),
-    fc.constant(unreadable),
-  );
-const someAmount = fc.integer({ min: 1, max: largestAmount });
-const someDay = fc
-  .date({ min: new Date("0000-01-01T00:00:00Z"), max: new Date("9999-12-31T00:00:00Z"), noInvalidDate: true })
-  .map((day) => day.toISOString().slice(0, 10));
-const someTaxNumber = fc
-  .oneof(fc.stringMatching(/^\d{11}$/), fc.stringMatching(/^\d{14}$/))
-  .map((digits) => ({ digits, printed: digits.replace(/^(\d{3})(\d{3})/, "$1.$2-") }));
-const someParty = fc.record({ name: someField(text(longestName)), taxNumber: someField(someTaxNumber) });
-const someDraft = fc.record({
-  kind: someField(fc.constantFrom("receipt" as const, "quote" as const, "payment-proof" as const, "other" as const)),
-  total: someField(someAmount),
-  date: someField(someDay),
-  receiver: someParty,
-  payer: someParty,
-  items: fc.array(
-    fc.record({ description: text(longestDescription), amount: someAmount, excerpt: text(longestExcerpt) }),
-    { maxLength: mostItems },
-  ),
-});
-
-type Generated<Arbitrary> = Arbitrary extends fc.Arbitrary<infer Value> ? Value : never;
-
-/** The draft that `someDraft` describes, with each tax number as printed. */
-const printed = (draft: Generated<typeof someDraft>): Draft => {
-  const party = (each: Generated<typeof someParty>) => ({
-    name: each.name,
-    taxNumber:
-      each.taxNumber.state === "read" ? { ...each.taxNumber, value: each.taxNumber.value.printed } : each.taxNumber,
-  });
-  return { ...draft, receiver: party(draft.receiver), payer: party(draft.payer) };
-};
 
 describe("accept-reading-fields: a reading gives each field read with its excerpt, or marked absent or unreadable", () => {
   it("reads the invented receipt into its kind, total, date, parties and items, with the tax number as its digits", () => {
@@ -124,17 +68,7 @@ describe("accept-reading-fields: a reading gives each field read with its excerp
   it("keeps every well-formed reading as it was given, tax numbers as their digits", () => {
     fc.assert(
       fc.property(someDraft, (draft) => {
-        const party = (each: Generated<typeof someParty>) => ({
-          name: each.name,
-          taxNumber:
-            each.taxNumber.state === "read"
-              ? { ...each.taxNumber, value: each.taxNumber.value.digits }
-              : each.taxNumber,
-        });
-        expect(checkedReading(printed(draft))).toEqual({
-          ok: true,
-          value: { ...draft, receiver: party(draft.receiver), payer: party(draft.payer) },
-        });
+        expect(checkedReading(printed(draft))).toEqual({ ok: true, value: printed(draft, "digits") });
       }),
     );
   });
@@ -294,5 +228,43 @@ describe("accept-reading-arithmetic: a reading says whether its items add up to 
         }
       }),
     );
+  });
+});
+
+describe("accept-store-refuses-invalid-rows: a reading kept as JSON is read back only when it is one", () => {
+  const kept = (value: unknown) => JSON.parse(JSON.stringify(value)) as unknown;
+  const { kind: _kind, ...withoutKind } = receipt;
+  const [line] = receipt.items;
+
+  it("gives back any well-formed reading kept as JSON, as it was", () => {
+    fc.assert(
+      fc.property(someDraft, (draft) => {
+        const reading = printed(draft, "digits");
+
+        expect(readingOf(kept(reading))).toEqual({ ok: true, value: reading });
+      }),
+    );
+  });
+
+  it("gives back the invented receipt kept as JSON, its tax number as its digits", () => {
+    expect(readingOf(kept(receipt))).toEqual(checkedReading(receipt));
+  });
+
+  it.each([
+    ["nothing", null, "kind"],
+    ["a list", [], "kind"],
+    ["no kind", withoutKind, "kind"],
+    ["a total as text", { ...receipt, total: { state: "read", value: "48000", excerpt: "x" } }, "total"],
+    ["a payer that is null", { ...receipt, payer: null }, "payer.name"],
+    ["an item without an excerpt", { ...receipt, items: [{ description: "Areia", amount: 100 }] }, "items[0].excerpt"],
+    ["an item with a unit price", { ...receipt, items: [{ ...line, unit: 12000 }] }, "items[0].unit"],
+    ["a field more", { ...receipt, purpose: "material" }, "purpose"],
+  ])("refuses %s by the field of another shape", (_what, value, field) => {
+    expect(readingOf(kept(value))).toEqual({ ok: false, refusal: { problem: "of-another-shape", field } });
+  });
+
+  it("refuses a value of the shape that breaks a rule of a reading, by the field at fault", () => {
+    expect(readingOf(kept({ ...receipt, total: read(0) }))).toEqual(refusedAt("total.value"));
+    expect(readingOf(kept({ ...receipt, items: [{ ...line, excerpt: " " }] }))).toEqual(refusedAt("items[0].excerpt"));
   });
 });

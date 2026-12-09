@@ -213,4 +213,30 @@ export const migrations: readonly string[] = [
     CHECK ((state = 'unavailable') = (status IS NOT NULL AND hash IS NULL AND bytes IS NULL AND mime_type IS NULL))
   ) STRICT;
   `,
+  // The same content can be the file of several messages, so nothing ties a reading to one row of `attachments`: the
+  // core records a reading only for a content some attachment was fetched with. The reading is kept whole as JSON,
+  // never queried by its fields, and the store checks it is a reading when it reads it.
+  `
+  CREATE TABLE readings (
+    position INTEGER PRIMARY KEY,
+    hash     TEXT NOT NULL UNIQUE CHECK (length(hash) = 64 AND hash NOT GLOB '*[^0-9a-f]*'),
+    state    TEXT NOT NULL CHECK (state IN ('read', 'unsupported', 'failed')),
+    reading  TEXT CHECK (json_valid(reading)),
+    model    TEXT CHECK (length(model) BETWEEN 1 AND 100 AND model NOT GLOB '*[^!-~]*'),
+    problem  TEXT CHECK (problem IN ('empty-document', 'document-too-large', 'unsupported-document', 'answer-incomplete',
+                                     'answer-empty', 'answer-not-json', 'answer-of-another-shape', 'not-well-formed')),
+    field    TEXT CHECK (length(field) BETWEEN 1 AND 200 AND trim(field) <> ''),
+    at       TEXT NOT NULL
+             CHECK (at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9]Z'),
+    CHECK ((state = 'read') = (reading IS NOT NULL AND model IS NOT NULL AND problem IS NULL)),
+    CHECK ((state = 'unsupported') = (problem IS NOT NULL
+                                      AND problem IN ('empty-document', 'document-too-large', 'unsupported-document')
+                                      AND reading IS NULL AND model IS NULL)),
+    CHECK ((state = 'failed') = (problem IS NOT NULL
+                                 AND problem IN ('answer-incomplete', 'answer-empty', 'answer-not-json',
+                                                 'answer-of-another-shape', 'not-well-formed')
+                                 AND reading IS NULL AND model IS NOT NULL)),
+    CHECK ((field IS NOT NULL) = (problem IS NOT NULL AND problem IN ('answer-of-another-shape', 'not-well-formed')))
+  ) STRICT;
+  `,
 ];

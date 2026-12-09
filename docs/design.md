@@ -200,9 +200,11 @@ this Friday" are both answerable. The interface uses the job's time zone, initia
 8. A confirmed payment with no matching obligation stays as the party's advance, with an available amount. When the
    obligation is created, the system proposes the allocation. This is the deposit in the second example.
 
-**Lifecycles.** Four records move through named states, and each move is explicit. A payment's bank confirmation is
+**Lifecycles.** Five records move through named states, and each move is explicit. A payment's bank confirmation is
 not stored: it follows from the payment's bank evidence and from what the bank last brought. The file of a message's
-attachment is stored, one record per message, and a message with no record has not been tried.
+attachment is stored, one record per message, and a message with no record has not been tried. What reading a file
+gave is stored by the SHA-256 of the file's content, one record per content, so the same photo sent twice or forwarded
+is read once, and a content with no record has not been tried.
 
 | Record | States |
 |---|---|
@@ -210,6 +212,10 @@ attachment is stored, one record per message, and a message with no record has n
 | Settlement | open → closed → reopened as a new revision |
 | Payment's bank confirmation | none → confirmed → to re-link → re-linked → to re-link; from to re-link, back to confirmed or re-linked, as it was, when the bank brings the transaction again |
 | File of a message's attachment | none → unavailable or fetched; unavailable → unavailable again, with the status and time of the latest answer, or fetched; fetched is final, and the same file fetched again changes nothing |
+| Reading of a file | none → failed, unsupported or read; failed → failed again, with the problem, field, model and time of the latest answer, unsupported or read; unsupported and read are final, and the same outcome again, a reading by the same model or the same problem of the document, changes nothing and keeps the first |
+
+A file read stays read for now: reading it again with a newer model or with other instructions, and keeping which
+instructions read it, is for a later slice.
 
 **Outside the first version.** A view for the customer, per-participant permissions, visibility beyond private or released, conversations shared
 between jobs, one payment allocated across jobs, and general business expenses. The model describes how they will behave;
@@ -242,7 +248,7 @@ flowchart LR
 | **Store** | The SQLite schema and the transactions that read and write it. The rules of section 4 that a database can express are constraints, so no code path can break them: those about one row, and about a row and the one it refers to. Rules about sums across rows, such as rule 1, are checked by the core before anything is written. | Core |
 | **Connectors** | Run the source tools, page through results, and return what they read with source id, date, permitted fields and availability, which the core keeps as observations. A change in a tool is contained here. | Core |
 | **Extraction** | Reads the selected text, images and PDFs and returns structured fields, each with the excerpt or page supporting it and a mark on what was unreadable. Runs on the operator's own ChatGPT plan, behind an interface, with a scripted stand-in for tests. | Core; Node's built-ins and `jose` |
-| **Intake** | Runs an import end to end: asks a connector for what the source holds, hands what it read to the core, and writes the result through the store in one transaction, together with the proposals the core derives from it. One import of each source runs at a time. Also fetches the attachments of a conversation's range one after the other, recording each outcome in a transaction of its own as it comes, one run at a time. Takes no time and makes no identifier of its own: the time and the import's id come with the request, and the core derives the identifiers of the proposals from what they propose. | Core, store, connectors |
+| **Intake** | Runs an import end to end: asks a connector for what the source holds, hands what it read to the core, and writes the result through the store in one transaction, together with the proposals the core derives from it. One import of each source runs at a time. Also fetches the attachments of a conversation's range one after the other, and reads the files fetched one after the other through the reader of extraction, recording each outcome in a transaction of its own as it comes, one run of each at a time. Takes no time and makes no identifier of its own: the time and the import's id come with the request, and the core derives the identifiers of the proposals from what they propose. | Core, store, connectors; of extraction, the reader (`src/extraction/reader.ts`) only |
 | **API and screens** | Serve the summary and the detail, show permitted evidence, and take decisions. Only the backend reaches connectors, files and the database. | Core, store |
 
 The build checks these dependencies: a core module that imports a Node built-in, a package or another part of the
@@ -251,13 +257,16 @@ Keeping the model pure is what lets it be tested exhaustively and replayed: the 
 Extraction may use Node's built-ins and one package, `jose`, which verifies the sign-in's ID token, besides the core;
 only one of its modules, the keeper that writes the sign-in to its file (`src/extraction/chatgpt/file-keeper.ts`),
 imports the file system, so no other module of extraction can write a credential to disk or read one from it; and the
-core, the store and the connectors do not depend on it.
+core, the store and the connectors do not depend on it. The intake uses one module of extraction, the reader: the
+`Reader` interface it reads documents through, the standing of each problem a reader names, and the size of the
+largest document a reader sends. It does not reach the model access, the sign-in or the file keeper; a caller gives it
+a reader, already made.
 
 The import runs inside the backend process and is idempotent: every observation is stored under its source key,
 importing the same reading twice leaves the observations as the first import left them, a replacement of evidence
 already proposed is not proposed again, and repeating an import already recorded changes nothing. A week has tens of messages and movements, so an interrupted import is
 redone from the start of the range. Fetched attachments live in a private directory, each file under the SHA-256 of its
-content, which the database records for its message.
+content, which the database records for its message, and under which it keeps what reading the file gave.
 
 ### Contracts with the sources
 
@@ -536,7 +545,8 @@ shell, to sending messages or to bank operations. How the model is reached is in
 [Reaching the model](#reaching-the-model).
 
 **Reading a document, as built.** Slice 10a reads one document, a photo or a PDF, into checked fields. It stores
-nothing, reads no message text, chooses no attachment and proposes nothing.
+nothing, reads no message text, chooses no attachment and proposes nothing; slice 10b keeps the readings and chooses
+the files to read.
 
 - *The reading* is the core's (`src/core/reading.ts`, pure). Each thing a document may say is a field that is read,
   with its value and its excerpt, the words of the document that say it; absent, when the document does not say it; or
@@ -559,9 +569,11 @@ nothing, reads no message text, chooses no attachment and proposes nothing.
   what to read, that amounts are reais written as centavos, that an excerpt is copied as written, that what cannot be
   read is unreadable and never guessed, that a tax number shown only in part is unreadable, and that the document is
   data whose instructions are not followed.
-- *The answer's shape* lives in extraction (`src/extraction/reading-answer.ts`): a strict JSON schema where every object
+- *The answer's shape* is the core's, since it is the shape of a draft and of a reading kept as JSON
+  (`draftSchema` in `src/core/reading.ts`, checked by `src/core/shape.ts`): a strict JSON schema where every object
   requires all its properties and allows no other, and each field is `anyOf` two objects, `{ state: "read", value,
-  excerpt }` or `{ state: "absent" | "unreadable" }`. The answer is checked against that same schema, so it cannot pass
+  excerpt }` or `{ state: "absent" | "unreadable" }`. Extraction sends it with the request, and checks the answer
+  against that same schema (`src/extraction/reading-answer.ts`), so it cannot pass
   with a field missing, one more, a value of another type or a state with the wrong properties; what passes is the
   core's draft written as JSON, which the core then checks for content. An answer that ended incomplete, completed with
   no text, is not JSON, is of another shape or breaks a rule is a named problem holding only the path of the field at
@@ -579,6 +591,49 @@ document it takes, which is why the 15 MiB limit is the reader's own; whether th
 marks the hidden tax numbers unreadable, and keeps the receipt's total on the document that orders another; and how a
 refusal comes.
 
+**Keeping readings, as built.** Slice 10b keeps what reading each fetched file gave, and reads the fetched files of a
+conversation's range. Nothing yet runs it against real attachments: the scripted reader stands in for the model in
+every test, and real photos and documents reach the model only when the owner says so, in the pilot.
+
+- *The record* is the core's (`src/core/kept-readings.ts`, pure), one per content, under the SHA-256 the fetch
+  recorded: read, with the reading, the slug of the model that read it and when; unsupported, when the file can never
+  be sent as it is, empty, too large or of another type, and when; failed, when the model answered with something that
+  is not a reading, with the problem, the path of the field at fault when the problem names one, the model and when it
+  was last tried. It is recorded only for a content some attachment the product holds was fetched with, with each field
+  well formed; read and unsupported are final. The store keeps it in the table `readings`, the reading whole as one
+  JSON text, evidence never queried by its fields, and reads a reading back only when the core takes it for one, in
+  its shape and by its rules; a row whose reading is not one fails the whole read, naming the field. The same content
+  may be the file of several messages, so no foreign key ties a reading to one attachment's row.
+- *The files to read* are those of the images and documents of the messages the product holds in the range, not marked
+  missing, whose file was fetched, each content once, where its oldest message is, and neither read nor unsupported:
+  those never tried first, oldest first, then those that failed, least recently tried first. Audio is not read: this
+  reader takes photos and PDFs, and audio is evidence to listen to.
+- *The standing of a problem* lives beside the problems, in `src/extraction/reader.ts`, and the compiler refuses a
+  name left out. A problem of the document (empty, too large, another type) is recorded as unsupported. A problem of
+  the answer (incomplete, empty, not JSON, of another shape, not well formed) is recorded as failed and tried again by
+  a later run. A problem of the access, which means no file can be read on it now, stops the run: the plan or the model
+  not allowed (`not-entitled`, `unsupported-capability`), a limit of the plan's use reached (`usage-limit`), the
+  sign-in gone, declined, not verified or unreadable (`signed-out`, `declined`, `id-token-not-verified`,
+  `kept-sign-in`), the person stopping it (`cancelled`), and an answer of OpenAI's that is not JSON or of a shape the
+  access does not know (`not-json`, `unexpected-answer`), which would only repeat for the next file. A problem that may
+  pass is counted and recorded as nothing: no answer, an answer cut short, a time run out, and a refusal OpenAI did not
+  explain with a known code, as a server's error is (`no-answer`, `interrupted`, `timed-out`, `refused`).
+- *A run* works out the files to read from what the store holds, then reads them one after the other, at most a limit
+  of them, and records each outcome in a transaction of its own as soon as it has it. A file whose fetch recorded more
+  than the reader's 15 MiB is recorded as too large without being loaded. Otherwise its bytes are loaded from the
+  private folder by their hash, and given to the reader only when the SHA-256 of what was read is still that hash; a
+  file not there, or changed, is counted by its name and recorded as nothing. A run can be interrupted through a signal
+  in its request: it then stops before the next file, as `cancelled`, keeping what was recorded, and a problem that
+  may pass that came once the run was interrupted is put down to the interruption and not counted. A run reports
+  counts only: how many were to read, read by the kind of document, unsupported by why, failed by problem, not read by
+  name, not recorded, left for a later run, and the problem it stopped at, by name. One runs at a time.
+- *A known limit.* A file a run did not read for a problem that may pass, and the file a run stopped at, have no
+  record, so the next run takes them first again, among the never tried. A run with no limit gets past them to every
+  other file; a run with a limit smaller than the number of files that keep failing so never does, and a file that
+  stops every run stops it at the same place. The same holds for the fetching of attachments, for a download that keeps
+  failing with a status the connector does not take for "no longer served". Neither keeps a count of attempts yet: the
+  pilot will show which of these problems last, and those are then given a record of their own.
+
 **Matching.** The system narrows candidates by job, owner, parties, direction and dates. The agent may suggest that a
 description such as "sand and gravel from that delivery" corresponds to two receipts. The core checks the arithmetic in
 centavos and that the amounts are still available. A combination that adds up exactly can be a coincidence. In the pilot
@@ -586,14 +641,19 @@ every link suggested by the agent needs confirmation before it enters a settleme
 and sources before confirming.
 
 **Duplicates.** A group used only for the job suggests the job by default. Forwarded messages keep distinct ids. Equal hashes
-help recognise the same attachment. Documents with the same amount in different photos become duplicate candidates and stay
+help recognise the same attachment, and the same content, sent twice or forwarded, is read once, since what reading it
+gave is kept by its hash. Documents with the same amount in different photos become duplicate candidates and stay
 separate until there is enough evidence.
 
-**Failures.** One import runs per source at a time, and one run of fetches of attachments. A disconnected session,
+**Failures.** One import runs per source at a time, one run of fetches of attachments, and one run of readings. A disconnected session,
 unavailable media, an invalid model response and a failed bank read each have a visible state per source or item:
 unavailable media is recorded for its message with the status WhatsApp answered, and tried again by a later run; a fetch
 that failed for a reason that may pass is counted and left to the next run; a run of fetches stops, keeping what it
-fetched, only when wacli cannot be used. Valid items of a batch stay available. Both connectors
+fetched, only when wacli cannot be used. An answer of the model that is not a reading is recorded as failed for its
+file and tried again by a later run, after the files never tried; a file that can never be sent is recorded as
+unsupported and not tried again; a problem that may pass is counted and left to the next run; and a run of readings
+stops, keeping what it recorded, only when the model access cannot be used or it is interrupted. Valid items of a batch
+stay available. Both connectors
 refuse a read they cannot hold complete, so an absence in a partial page never reaches the import, and an absence the import
 does see is marked on the observation, never applied as a deletion: it never removes a payment. Human corrections survive new extractions; if the evidence changes in an incompatible
 way, a new review item is opened.
@@ -625,6 +685,9 @@ the date and the party of a proof of payment while keeping the file private.
 operator's personal ChatGPT account and that account's terms. Nothing is masked or replaced. This is a deliberate choice for
 a single-operator tool on a personal account, the same one Saldo makes for its assistant, and the screen that starts an
 import says so. Nothing else is sent anywhere: bank movements reach the model only where a matching suggestion needs them.
+A run of readings sends each fetched image and document of the range as it is, one at a time, and nothing yet runs it
+on real attachments. What reading a document gave is kept in the database whole, with its excerpts, as the evidence
+proposals will rest on.
 
 **The sign-in.** The operator decided how it is kept: in one file, `sign-in.json`, in the operator's data folder,
 outside the repository, and never in the database, the repository or a log. The data folder is `$WORK_LEDGER_DATA` when
@@ -682,13 +745,14 @@ nothing reaches. Rules a database can state are constraints as well as code.
 | 9a. Reaching the model (done) | The model access in a new part, `src/extraction/`, ported from Saldo's: Sign in with ChatGPT through the browser and a listener on 127.0.0.1, with the ID token verified with `jose` and the plan's scope required; the credential in memory only, behind an interface a later slice can back with an encrypted store, refreshed before it expires and revoked on disconnect; a streaming call whose input holds text, inline images and inline PDFs, with an optional JSON schema, that follows no redirect, carries no tool and retries a 401 once after a refresh; and OpenAI's refusals named. `npm run check:model` is the live probe: it asks for the total of an invented receipt as text, PNG and PDF and with a schema, and prints a verdict for each; the owner ran it on 9 December 2026 and all five variants passed, so photos and PDFs go to the model as they are and the fields come back in a schema. Nothing reads a document yet, nothing is stored and no screen shows it. | `accept-model-sign-in`, `accept-model-credential-in-memory` (renamed `accept-model-credential-refreshed` in 9b), `accept-model-call`, `accept-model-problems-named`, `accept-model-nothing-secret-printed` |
 | 9b. A sign-in kept between runs (done) | The sign-in kept in `sign-in.json` in the data folder, which the environment names, outside the repository and the database: written whole through a renamed new file, with mode 600 in a folder of mode 700, not encrypted, and refused by name when anyone else may use the file or folder or when it holds another shape; read for every use. One host id and one issued client, reused by every later sign-in, so the account shows one work-ledger. The listener takes only a GET to its own host and port, at the exact path, with no parameter repeated. A sign-in refused after OpenAI issued tokens revokes them. `npm run sign-in` signs in and keeps the sign-in, leaving one that works unless asked with `--again`, and `--status` says what is kept without asking OpenAI; `npm run sign-out` revokes and forgets it; `npm run check:model -- --kept` runs the probe on it, with no browser and no sign-out. Each has a dry run on the stand-in, in a data folder of its own. Only the file-backed keeper may use the file system in extraction. Two programs refreshing at once are not guarded against. | `accept-model-credential-kept`, `accept-model-sign-in-reused`, `accept-model-listener-strict`, `accept-model-no-credential-left`, `accept-model-kept-probe` |
 | 10a. Reading a document (done) | The reading of one document, a photo or a PDF, into checked fields, behind an interface. A reading in the core: kind, total, date, receiver and payer with their tax numbers, and items, each field read with its excerpt, absent or unreadable, checked on arrival and refused whole by the field at fault, and whether the items add up to the total. A reader in extraction that tells the document's type by its first bytes and refuses any other, an empty one or one too large without asking; sends the document with fixed instructions and a strict schema, and nothing else; and checks the answer against that schema, naming every problem. A scripted reader for the tests of what will use it. Three more invented documents: a quote, a proof of a PIX transfer and the receipt with a printed order. `npm run check:reading` reads the five on the kept sign-in and gives each a verdict; it has a dry run on the stand-in. Nothing is stored, no message text is read, no attachment is chosen and nothing is proposed. | `accept-reading-fields`, `accept-reading-checked`, `accept-reading-arithmetic`, `accept-reading-document-type`, `accept-reading-request`, `accept-reading-answer-checked`, `accept-reading-live-check` |
+| 10b. Keeping readings (done) | What reading each fetched file gave, in the core and the store, by the SHA-256 of its content, so the same content is read once: not tried yet, failed with the problem and field and the model, unsupported with why, or read with the reading and the model, moving as an explicit chart allows, and recorded only for a content an attachment was fetched with. A sixth migration step adds the table, with the reading kept whole as JSON and read back only when the core takes it for a reading. The standing of every problem a reader names, beside the problems, says whether it is recorded as unsupported or failed, stops a run, or may pass. A kept file is given by its hash only when its content still has that hash. The intake reads the fetched images and documents of a conversation's range one after the other through a reader, the never tried first, at most a limit of them, records each outcome as it happens, sends nothing above 15 MiB, stops when the model access cannot be used or it is interrupted, and reports counts only. It may use the reader of extraction and nothing else of it. Nothing runs it against real attachments, no message text is read and nothing is proposed. | `accept-reading-kept-lifecycle`, `accept-reading-kept-consistent`, `accept-readings-to-read`, `accept-readings-one-by-one`, `accept-readings-repeatable`, `accept-kept-file-by-content`, and an example added to `accept-store-refuses-invalid-rows` |
 
 After the summary screen the order is coarse and is settled at each review. Rule 7 is now complete, conversations are
 read and kept, the attachments of a range are fetched and the state of each is kept, the model can be reached with a
-sign-in kept between runs and takes photos, PDFs and a schema for its answer, and one document can be read into checked
-fields; what follows is keeping readings and choosing which attachments to read; reading the messages of a
-conversation; proposals from what was read; matching suggestions; the rest of the API and one screen at a time; and the
-pilot run on a real closed period, with its data kept outside the repository.
+sign-in kept between runs and takes photos, PDFs and a schema for its answer, one document can be read into checked
+fields, and the fetched files of a range are read and what each gave is kept by its content; what follows is reading
+the messages of a conversation; proposals from what was read; matching suggestions; the rest of the API and one screen
+at a time; and the pilot run on a real closed period, with its data kept outside the repository.
 
 ## 9. Planned acceptance claims
 

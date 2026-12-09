@@ -1,8 +1,9 @@
+import type { FailedProblem, UnsupportedProblem } from "../core/kept-readings.ts";
 import { accepted, type Outcome, refused } from "../core/outcome.ts";
-import { checkedReading, type NotWellFormed, type Reading } from "../core/reading.ts";
+import { checkedReading, draftSchema, type NotWellFormed, type Reading } from "../core/reading.ts";
 import type { Client } from "./chatgpt/client.ts";
 import type { Part, Problem, Request } from "./chatgpt/protocol.ts";
-import { type AnswerProblem, answerSchema, draftFrom } from "./reading-answer.ts";
+import { type AnswerProblem, draftFrom } from "./reading-answer.ts";
 
 /**
  * Why a document was not read: it is empty, too large or of a type the reader does not send; the answer ended
@@ -20,6 +21,39 @@ export type Unread =
 export type ReadingProblem = Problem | Unread;
 
 /**
+ * What to do about a file a reader gave a problem for, by the problem's name. One of the document is recorded as
+ * unsupported: the file can never be sent as it is. One of the answer is recorded as failed, with the field at fault
+ * when it names one, and tried again later. One of the access means no file can be read on it now: the plan or the
+ * model may not be used, a limit of the plan's use is reached, the sign-in is gone, refused or cannot be read, the person
+ * stopped it, or OpenAI answers in a way the access does not know; nothing is recorded and a run stops. One that may pass
+ * is a moment's trouble: no answer, an answer cut short, a time run out or a refusal OpenAI did not explain, as a
+ * server's error is; nothing is recorded, and a run goes on to the next file.
+ */
+export type Standing =
+  | { readonly standing: "document"; readonly problem: UnsupportedProblem }
+  | { readonly standing: "answer"; readonly problem: FailedProblem; readonly field: string | undefined }
+  | {
+      readonly standing: "access";
+      readonly problem: Extract<
+        ReadingProblem["problem"],
+        | "not-entitled"
+        | "usage-limit"
+        | "unsupported-capability"
+        | "signed-out"
+        | "kept-sign-in"
+        | "declined"
+        | "id-token-not-verified"
+        | "cancelled"
+        | "not-json"
+        | "unexpected-answer"
+      >;
+    }
+  | {
+      readonly standing: "may-pass";
+      readonly problem: Extract<ReadingProblem["problem"], "no-answer" | "interrupted" | "timed-out" | "refused">;
+    };
+
+/**
  * Reads one document into checked fields. What uses extraction depends on this only, so a scripted reader can stand in
  * for the model in its tests.
  */
@@ -27,6 +61,39 @@ export type Reader = {
   /** Reads `document`, the bytes of a photo or a PDF, or names what stopped it. `signal` interrupts it. */
   readonly read: (document: Uint8Array, signal: AbortSignal) => Promise<Outcome<Reading, ReadingProblem>>;
 };
+
+/** The standing of `problem`: what to do about the file it is about, with nothing of the problem but its name and field. */
+export function standingOf(problem: ReadingProblem): Standing {
+  switch (problem.problem) {
+    case "empty-document":
+    case "document-too-large":
+    case "unsupported-document":
+      return { standing: "document", problem: problem.problem };
+    case "answer-incomplete":
+    case "answer-empty":
+    case "answer-not-json":
+      return { standing: "answer", problem: problem.problem, field: undefined };
+    case "answer-of-another-shape":
+    case "not-well-formed":
+      return { standing: "answer", problem: problem.problem, field: problem.field };
+    case "not-entitled":
+    case "usage-limit":
+    case "unsupported-capability":
+    case "signed-out":
+    case "kept-sign-in":
+    case "declined":
+    case "id-token-not-verified":
+    case "cancelled":
+    case "not-json":
+    case "unexpected-answer":
+      return { standing: "access", problem: problem.problem };
+    case "no-answer":
+    case "interrupted":
+    case "timed-out":
+    case "refused":
+      return { standing: "may-pass", problem: problem.problem };
+  }
+}
 
 /** The types of document the reader sends, told by their first bytes. */
 export type DocumentType = "image/png" | "image/jpeg" | "application/pdf";
@@ -113,6 +180,6 @@ function requestFor(model: string, part: Part): Request {
     model,
     instructions: readingInstructions(),
     parts: [part],
-    format: { name: "document_reading", schema: answerSchema() },
+    format: { name: "document_reading", schema: draftSchema() },
   };
 }

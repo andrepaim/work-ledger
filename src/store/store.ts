@@ -115,6 +115,7 @@ const tables: Readonly<Record<keyof Rows, { readonly key: readonly string[]; rea
     key: ["source", "conversation", "message_id"],
     rest: ["state", "hash", "bytes", "mime_type", "status", "at"],
   },
+  readings: { key: ["hash"], rest: ["state", "reading", "model", "problem", "field", "at"] },
 };
 
 const names = Object.keys(tables) as readonly (keyof Rows)[];
@@ -180,6 +181,7 @@ function read(connection: Connection): Records {
     conversation_imports: select("conversation_imports"),
     message_observations: select("message_observations"),
     attachments: select("attachments"),
+    readings: select("readings"),
   });
 }
 

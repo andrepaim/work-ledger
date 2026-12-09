@@ -1,6 +1,7 @@
 import { isDay } from "./days.ts";
 import { type Centavos, centavos, sum } from "./money.ts";
 import { accepted, type Outcome, refused } from "./outcome.ts";
+import { mismatchOf, objectSchema, type Schema } from "./shape.ts";
 
 /**
  * One thing a document may say, in one of three states: read, with its value and the excerpt, the words of the document
@@ -48,6 +49,9 @@ export type Draft = Omit<Reading, "total" | "items"> & {
 /** Why a reading was refused: the field, by its path in the reading, that breaks a rule. */
 export type NotWellFormed = { readonly problem: "not-well-formed"; readonly field: string };
 
+/** Why a value is not a draft written as JSON: the field, by its path, that is not of the draft's shape. */
+export type OfAnotherShape = { readonly problem: "of-another-shape"; readonly field: string };
+
 /**
  * Whether the items add up to the total: yes; no, with the items' sum minus the total, positive when the items come to
  * more; or not known, when there is no item or no total was read.
@@ -93,6 +97,40 @@ export function checkedReading(draft: Draft): Outcome<Reading, NotWellFormed> {
     payer: partyOf(draft.payer),
     items: draft.items.map((item) => ({ ...item, amount: centavos(item.amount) })),
   });
+}
+
+/**
+ * The shape of a draft, and so of a reading, written as JSON: the kind, the total, the date, the receiver and the payer
+ * with their names and tax numbers, each `{ state: "read", value, excerpt }` or `{ state: "absent" | "unreadable" }`,
+ * and the items. A reader asks the model for its answer in this shape.
+ */
+export function draftSchema(): Schema {
+  const text: Schema = { type: "string" };
+  const integer: Schema = { type: "integer" };
+  const field = (value: Schema): Schema => ({
+    anyOf: [
+      objectSchema({ state: { type: "string", enum: ["read"] }, value, excerpt: text }),
+      objectSchema({ state: { type: "string", enum: ["absent", "unreadable"] } }),
+    ],
+  });
+  const party = objectSchema({ name: field(text), taxNumber: field(text) });
+  return objectSchema({
+    kind: field({ type: "string", enum: ["receipt", "quote", "payment-proof", "other"] }),
+    total: field(integer),
+    date: field(text),
+    receiver: party,
+    payer: party,
+    items: { type: "array", items: objectSchema({ description: text, amount: integer, excerpt: text }) },
+  });
+}
+
+/**
+ * The reading `value` holds, as `JSON.parse` gives back a reading kept as JSON: refused by the first field that is not
+ * of the draft's shape, or else checked as `checkedReading` checks a draft.
+ */
+export function readingOf(value: unknown): Outcome<Reading, OfAnotherShape | NotWellFormed> {
+  const field = mismatchOf(draftSchema(), value, "");
+  return field === undefined ? checkedReading(value as Draft) : refused({ problem: "of-another-shape", field });
 }
 
 /** Whether the items of `reading` add up to its total, and by how much they do not. */

@@ -3,7 +3,7 @@ import { chmodSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writ
 import { join } from "node:path";
 import fc from "fast-check";
 import { afterAll, describe, expect, it } from "vitest";
-import { keepByContent, privateFolder, sizeOf } from "../../src/connectors/kept-files.ts";
+import { keepByContent, keptFile, privateFolder, sizeOf } from "../../src/connectors/kept-files.ts";
 import { temporaryFolder } from "../temp.ts";
 import { gravel, gravelHash } from "./wacli-support.ts";
 
@@ -108,5 +108,73 @@ describe("accept-chat-attachment-verified: a file is measured before it is kept"
     expect(sizeOf(path)).toBe(Buffer.byteLength("invented receipt for gravel, R$ 480,00"));
     expect(sizeOf(join(folder, "empty"))).toBe(0);
     expect(sizeOf(join(folder, "none"))).toBeUndefined();
+  });
+});
+
+describe("accept-kept-file-by-content: a kept file is given by its hash only when its content still has that hash", () => {
+  /** A folder made for a test, holding `content` under the name `name`. */
+  const keeping = (name: string, content: string | Uint8Array) => {
+    const folder = newFolder();
+    mkdirSync(folder);
+    writeFileSync(join(folder, name), content, { mode: 0o600 });
+    return folder;
+  };
+  const bytesOf = (outcome: Awaited<ReturnType<typeof keptFile>>) =>
+    outcome.ok ? new Uint8Array(outcome.value) : outcome;
+
+  it("gives the bytes of a file kept under the SHA-256 of its content", async () => {
+    const folder = keeping(gravelHash, gravel);
+
+    expect(bytesOf(await keptFile(folder, gravelHash))).toEqual(new TextEncoder().encode(gravel));
+  });
+
+  it("gives any content kept under its own hash, and an empty file under the hash of nothing", async () => {
+    await fc.assert(
+      fc.asyncProperty(fc.uint8Array({ maxLength: 2000 }), async (content) => {
+        const hash = sha256(content);
+
+        expect(bytesOf(await keptFile(keeping(hash, content), hash))).toEqual(content);
+      }),
+      { numRuns: 20 },
+    );
+    expect(bytesOf(await keptFile(keeping(sha256(""), ""), sha256("")))).toEqual(new Uint8Array());
+  });
+
+  it("names a file that is not there, also in a folder that is not there", async () => {
+    const folder = keeping(gravelHash, gravel);
+
+    expect(await keptFile(folder, sha256("invented receipt for sand"))).toEqual({
+      ok: false,
+      refusal: { problem: "file-missing" },
+    });
+    expect(await keptFile(join(folder, "none"), gravelHash)).toEqual({
+      ok: false,
+      refusal: { problem: "file-missing" },
+    });
+  });
+
+  it.each([
+    ["another content", "invented receipt for sand"],
+    ["one character changed", gravel.replace("gravel", "graveL")],
+    ["one byte more", `${gravel}\n`],
+    ["one byte less", gravel.slice(1)],
+    ["nothing", ""],
+  ])("names a file whose content no longer has its hash: %s", async (_what, content) => {
+    const folder = keeping(gravelHash, content);
+
+    expect(await keptFile(folder, gravelHash)).toEqual({ ok: false, refusal: { problem: "content-differs" } });
+  });
+
+  it("hashes every byte of a file larger than one read", async () => {
+    const large = Buffer.from(`${gravel}\n`.repeat(12_000));
+    const changed = Buffer.from(large);
+    changed[changed.length - 1] = 0x20;
+    const hash = sha256(large);
+
+    expect(bytesOf(await keptFile(keeping(hash, large), hash))).toEqual(new Uint8Array(large));
+    expect(await keptFile(keeping(hash, changed), hash)).toEqual({
+      ok: false,
+      refusal: { problem: "content-differs" },
+    });
   });
 });

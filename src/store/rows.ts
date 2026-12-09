@@ -8,6 +8,7 @@ import {
   type Message,
   type MessageObservation,
 } from "../core/conversation.ts";
+import type { FailedProblem, ReadingRecord, UnsupportedProblem } from "../core/kept-readings.ts";
 import {
   type Allocation,
   type BankEvidence,
@@ -18,11 +19,12 @@ import {
 } from "../core/ledger.ts";
 import { centavos } from "../core/money.ts";
 import type { Action, Change, Command, Proposal, ProposalState } from "../core/proposals.ts";
+import { readingOf } from "../core/reading.ts";
 import type { Line, Settlement, SettlementState } from "../core/settlements.ts";
 
 /**
- * Everything the application keeps: the ledger, the proposals about it, the settlements, and what reads of the bank and
- * of conversations brought.
+ * Everything the application keeps: the ledger, the proposals about it, the settlements, what reads of the bank and of
+ * conversations brought, and what reading the files fetched gave, by their content.
  */
 export type Records = {
   readonly ledger: Ledger;
@@ -30,6 +32,7 @@ export type Records = {
   readonly settlements: readonly Settlement[];
   readonly bank: Bank;
   readonly conversations: Conversations;
+  readonly readings: readonly ReadingRecord[];
 };
 
 export const emptyRecords: Records = {
@@ -38,6 +41,7 @@ export const emptyRecords: Records = {
   settlements: [],
   bank: emptyBank,
   conversations: emptyConversations,
+  readings: [],
 };
 
 type PaymentRow = {
@@ -195,6 +199,30 @@ type AttachmentRow = {
     }
 );
 
+type ReadingRow = { readonly hash: string; readonly at: string } & (
+  | {
+      readonly state: "read";
+      readonly reading: string;
+      readonly model: string;
+      readonly problem: null;
+      readonly field: null;
+    }
+  | {
+      readonly state: "unsupported";
+      readonly reading: null;
+      readonly model: null;
+      readonly problem: UnsupportedProblem;
+      readonly field: null;
+    }
+  | {
+      readonly state: "failed";
+      readonly reading: null;
+      readonly model: string;
+      readonly problem: FailedProblem;
+      readonly field: string | null;
+    }
+);
+
 /** The records as rows, one list per table. The names are the tables' and the fields are their columns. */
 export type Rows = {
   readonly payments: readonly PaymentRow[];
@@ -212,9 +240,10 @@ export type Rows = {
   readonly conversation_imports: readonly ConversationImportRow[];
   readonly message_observations: readonly MessageObservationRow[];
   readonly attachments: readonly AttachmentRow[];
+  readonly readings: readonly ReadingRow[];
 };
 
-export function toRows({ ledger, proposals, settlements, bank, conversations }: Records): Rows {
+export function toRows({ ledger, proposals, settlements, bank, conversations, readings }: Records): Rows {
   return {
     payments: ledger.payments.map(({ job, ...payment }) => ({ ...payment, job: job ?? null })),
     obligations: ledger.obligations.map(({ purpose, ...obligation }) =>
@@ -258,12 +287,15 @@ export function toRows({ ledger, proposals, settlements, bank, conversations }: 
     conversation_imports: conversations.imports.map(conversationImportRow),
     message_observations: conversations.observations.map(messageObservationRow),
     attachments: conversations.attachments.map(attachmentRow),
+    readings: readings.map(readingRow),
   };
 }
 
 /**
  * The records the rows hold. The text of a JSON column was written by `toRows`, so it is read back as the type it was
- * written from. A field that was `undefined` when written comes back absent.
+ * written from, except a reading, which is evidence kept whole: it is read back only when the core takes it for a
+ * reading, and a row whose reading is not one fails the whole read. A field that was `undefined` when written comes back
+ * absent.
  */
 export function fromRows(rows: Rows): Records {
   return {
@@ -316,6 +348,7 @@ export function fromRows(rows: Rows): Records {
       observations: rows.message_observations.map(messageObservation),
       attachments: rows.attachments.map(attachmentRecord),
     },
+    readings: rows.readings.map(readingRecord),
   };
 }
 
@@ -519,6 +552,53 @@ function attachmentRecord(row: AttachmentRow): AttachmentRecord {
   return row.state === "fetched"
     ? { ...key, state: row.state, hash: row.hash, bytes: row.bytes, mimeType: row.mime_type ?? undefined }
     : { ...key, state: row.state, status: row.status };
+}
+
+function readingRow(record: ReadingRecord): ReadingRow {
+  const { hash, at } = record;
+  switch (record.state) {
+    case "read":
+      return {
+        hash,
+        at,
+        state: record.state,
+        reading: JSON.stringify(record.reading),
+        model: record.model,
+        problem: null,
+        field: null,
+      };
+    case "unsupported":
+      return { hash, at, state: record.state, reading: null, model: null, problem: record.problem, field: null };
+    case "failed":
+      return {
+        hash,
+        at,
+        state: record.state,
+        reading: null,
+        model: record.model,
+        problem: record.problem,
+        field: record.field ?? null,
+      };
+  }
+}
+
+function readingRecord(row: ReadingRow): ReadingRecord {
+  const { hash, at } = row;
+  switch (row.state) {
+    case "read": {
+      const reading = readingOf(JSON.parse(row.reading));
+      if (!reading.ok) {
+        throw new Error(
+          `readings: what is kept as the reading of ${hash} is not a reading, at ${reading.refusal.field}`,
+        );
+      }
+      return { hash, at, state: row.state, reading: reading.value, model: row.model };
+    }
+    case "unsupported":
+      return { hash, at, state: row.state, problem: row.problem };
+    case "failed":
+      return { hash, at, state: row.state, problem: row.problem, field: row.field ?? undefined, model: row.model };
+  }
 }
 
 function flag(value: boolean): Flag {

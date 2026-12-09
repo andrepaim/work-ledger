@@ -39,12 +39,12 @@ module.exports = {
       to: { pathNot: "^src/(core|connectors)/", dependencyTypesNot: ["core"] },
     },
     {
-      name: "intake-on-core-store-and-connectors-only",
+      name: "intake-on-core-store-connectors-and-the-reader-only",
       comment:
-        "The intake runs an import with the core, the store and the connectors, and nothing else: no other part of the application, no package and no Node built-in, so no clock or randomness of its own.",
+        "The intake runs an import with the core, the store and the connectors, and reads documents through the reader of extraction, src/extraction/reader.ts, and nothing else: no other module of extraction, no other part of the application, no package and no Node built-in, so no clock or randomness of its own.",
       severity: "error",
       from: { path: "^src/intake/" },
-      to: { pathNot: "^src/(core|store|connectors|intake)/" },
+      to: { pathNot: "^src/(core|store|connectors|intake)/|^src/extraction/reader\\.ts$" },
     },
     {
       name: "nothing-below-on-intake",
