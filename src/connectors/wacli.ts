@@ -1,3 +1,6 @@
+import { createHash } from "node:crypto";
+import { rm } from "node:fs/promises";
+import { join, resolve } from "node:path";
 import type { Attachment, Message, MessagesLeftOut } from "../core/conversation.ts";
 import {
   type Check,
@@ -12,6 +15,7 @@ import {
   unexpected,
 } from "../core/fields.ts";
 import { accepted, type Outcome, refused } from "../core/outcome.ts";
+import { keepByContent, privateFolder, sizeOf } from "./kept-files.ts";
 import type { Run, Unanswered } from "./run.ts";
 
 /** What the preflight found: wacli can be read, and when its archive was last synchronised, if it ever was. */
@@ -74,6 +78,31 @@ export type Problem =
   | { readonly problem: "invalid-range"; readonly field: "from" | "to" }
   | { readonly problem: "incomplete"; readonly reason: Incompleteness };
 
+/** The message whose attachment a fetch asks for: its conversation's id and its own. */
+export type MessageKey = Pick<Message, "conversation" | "message">;
+
+/**
+ * What a fetch kept: the SHA-256 of the file's content in hex, which is its name in the folder, its size in bytes, and
+ * the mime type wacli gave, if any.
+ */
+export type Fetched = { readonly hash: string; readonly bytes: number; readonly mimeType: string | undefined };
+
+/**
+ * What stopped a fetch, named so a person can act on it: a problem of any call to wacli, or of the attachment. An
+ * attachment WhatsApp no longer serves is `unavailable`; a download that failed with another status may be tried again.
+ */
+export type FetchProblem =
+  | Problem
+  | { readonly problem: "unavailable" | "download-failed"; readonly status: number }
+  | { readonly problem: "no-attachment" | "not-in-archive" | "timed-out" | "file-missing" }
+  | { readonly problem: "size-differs"; readonly reported: number; readonly found: number };
+
+/**
+ * How long a fetch lets wacli take to download one file, given to it as its own `--timeout`, after which wacli stops
+ * and says so. A file can be large and a message does not say its size. A runner that fetches must allow longer.
+ */
+export const fetchTimeoutSeconds = 600;
+
 /** What `doctor` says of the archive, and its whole answer, to tell whether it changed. */
 type Archive = {
   readonly answer: unknown;
@@ -115,6 +144,8 @@ type Row = {
   readonly Revoked: boolean;
   readonly DeletedForMe: boolean;
 };
+
+type Download = { readonly bytes: number; readonly mime_type: string };
 
 type PageAnswer = {
   readonly messages: readonly Row[] | null;
@@ -272,6 +303,28 @@ export async function readConversation(run: Run, range: Range): Promise<Outcome<
 }
 
 /**
+ * Fetches the file of one message's attachment into `folder`, which it makes, for its owner only, when missing, and
+ * keeps it there under the hash of its content, once. wacli downloads it, in its read-only mode, into a file of the
+ * folder named by hashing the message's ids; the fetch is refused unless wacli's answer says its archive was not
+ * changed and names that file, and the file is there with the size wacli says. A refused fetch leaves no file behind.
+ */
+export async function fetchAttachment(
+  run: Run,
+  key: MessageKey,
+  folder: string,
+): Promise<Outcome<Fetched, FetchProblem>> {
+  const place = resolve(folder);
+  await privateFolder(place);
+  const temporary = join(place, temporaryName(key));
+  await rm(temporary, { force: true });
+  try {
+    return await fetchInto(run, key, temporary, place);
+  } finally {
+    await rm(temporary, { force: true });
+  }
+}
+
+/**
  * Asks wacli, always in its read-only mode and for JSON, and returns what its answer holds or what it refused. `--json`
  * comes first: wacli reports a flag it does not know as JSON only when it has already read `--json`, and a wacli without
  * the read-only mode must say so in a way the connector can read.
@@ -307,6 +360,86 @@ function refusalIn(stderr: string): Outcome<never, Problem> {
     return refused(unexpected("error"));
   }
   return refused(refusals.get(error) ?? { problem: "refused", message: error });
+}
+
+/** The name of the file a message's attachment is downloaded into: a hash of its ids, never of what the message says. */
+function temporaryName(key: MessageKey): string {
+  const ids = JSON.stringify([key.conversation, key.message]);
+  return `fetching-${createHash("sha256").update(ids).digest("hex")}`;
+}
+
+async function fetchInto(
+  run: Run,
+  key: MessageKey,
+  temporary: string,
+  folder: string,
+): Promise<Outcome<Fetched, FetchProblem>> {
+  const answer = await ask(run, [
+    "media",
+    "download",
+    "--chat",
+    key.conversation,
+    "--id",
+    key.message,
+    "--output",
+    temporary,
+    "--timeout",
+    `${fetchTimeoutSeconds}s`,
+  ]);
+  if (!answer.ok) {
+    return refused(fetchRefusal(answer.refusal));
+  }
+  const invalid = invalidField(answer.value, downloadChecks(key, temporary));
+  if (invalid !== undefined) {
+    return refused(unexpected(invalid));
+  }
+  const { bytes, mime_type } = answer.value as Download;
+  const found = sizeOf(temporary);
+  if (found === undefined) {
+    return refused({ problem: "file-missing" });
+  }
+  if (found !== bytes) {
+    return refused({ problem: "size-differs", reported: bytes, found });
+  }
+  return accepted({ hash: await keepByContent(temporary, folder), bytes, mimeType: present(mime_type) });
+}
+
+/**
+ * What a download's answer must hold: that wacli ran read only and recorded nothing, about the message asked for, and
+ * wrote the file at `path`, with its size and mime type.
+ */
+function downloadChecks(key: MessageKey, path: string): readonly Check[] {
+  return [
+    ["read_only", oneOf(true)],
+    ["recorded", oneOf(false)],
+    ["chat", oneOf(key.conversation)],
+    ["id", oneOf(key.message)],
+    ["path", oneOf(path)],
+    ["bytes", isCount],
+    ["mime_type", isText],
+  ];
+}
+
+/** What wacli refused a download with, named when it is about the attachment. */
+function fetchRefusal(problem: Problem): FetchProblem {
+  if (problem.problem !== "refused") {
+    return problem;
+  }
+  const status = /^download failed with status code (\d+)$/.exec(problem.message)?.[1];
+  if (status !== undefined) {
+    const code = Number(status);
+    return { problem: [403, 404, 410].includes(code) ? "unavailable" : "download-failed", status: code };
+  }
+  switch (problem.message) {
+    case "message has no downloadable media metadata (run `wacli sync` first)":
+      return { problem: "no-attachment" };
+    case "sql: no rows in result set":
+      return { problem: "not-in-archive" };
+    case "context deadline exceeded":
+      return { problem: "timed-out" };
+    default:
+      return problem;
+  }
 }
 
 async function archiveOf(run: Run): Promise<Outcome<Archive, Problem>> {

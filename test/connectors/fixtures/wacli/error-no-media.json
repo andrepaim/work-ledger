@@ -1,0 +1,5 @@
+{
+  "success": false,
+  "data": null,
+  "error": "message has no downloadable media metadata (run `wacli sync` first)"
+}

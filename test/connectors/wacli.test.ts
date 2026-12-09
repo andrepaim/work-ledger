@@ -1,6 +1,8 @@
+import { rmSync } from "node:fs";
 import fc from "fast-check";
-import { describe, expect, it } from "vitest";
-import { listConversations, preflight, readConversation } from "../../src/connectors/wacli.ts";
+import { afterAll, describe, expect, it } from "vitest";
+import { fetchAttachment, listConversations, preflight, readConversation } from "../../src/connectors/wacli.ts";
+import { temporaryFolder } from "../temp.ts";
 import { failed, type Json, printed, type Reply, scripted, unanswered } from "./support.ts";
 import {
   answered,
@@ -25,8 +27,14 @@ import {
   recorded,
   refusing,
   secondsInto,
+  serving,
   store,
 } from "./wacli-support.ts";
+
+// The only files written here are the invented attachments a scripted wacli serves, in a temporary folder.
+
+const attachments = temporaryFolder("wacli");
+afterAll(() => rmSync(attachments, { recursive: true, force: true }));
 
 const theFriday = () => holding(fridayRows);
 const read = (rows: readonly unknown[], size?: number) =>
@@ -48,7 +56,7 @@ const asking = (doctors: readonly Reply[], answer: (args: readonly string[]) => 
   });
 };
 
-describe("accept-chat-read-only: every call to wacli is made in its read-only mode, for three commands only", () => {
+describe("accept-chat-read-only: every call to wacli is made in its read-only mode, for four commands only", () => {
   it("checks wacli's state with doctor, in read-only mode, with JSON output", async () => {
     const wacli = scripted(theFriday());
     await preflight(wacli.run);
@@ -70,8 +78,8 @@ describe("accept-chat-read-only: every call to wacli is made in its read-only mo
     expect(wacli.calls).toEqual([asksDoctor, reading(), asksDoctor]);
   });
 
-  it("starts every call with --json --read-only and asks only for doctor, chats list or messages list", async () => {
-    /** How the last page ends: as it should, garbled, refused, not as JSON, or with no answer. */
+  it("starts every call with --json --read-only and asks only for doctor, chats list, messages list or media download", async () => {
+    /** How the last page and the download end: as they should, garbled, refused, not as JSON, or with no answer. */
     const endings = fc.constantFrom<(() => Reply) | undefined>(
       undefined,
       () => answered({ messages: "none" }),
@@ -84,17 +92,25 @@ describe("accept-chat-read-only: every call to wacli is made in its read-only mo
         const rows = manyRows(count);
         const isLast = (args: readonly string[]) =>
           commandOf(args) === "messages" && Number(flagValue(args, "--cursor")?.slice(6) ?? 0) + 500 >= count;
-        const wacli = scripted((args) => (ending !== undefined && isLast(args) ? ending() : holding(rows)(args)));
+        const isDownload = (args: readonly string[]) => commandOf(args) === "media";
+        const wacli = scripted((args) =>
+          ending !== undefined && (isLast(args) || isDownload(args))
+            ? ending()
+            : (isDownload(args) ? serving("invented receipt for gravel") : holding(rows))(args),
+        );
         await preflight(wacli.run);
         await listConversations(wacli.run);
         await readConversation(wacli.run, fridayRange);
+        await fetchAttachment(wacli.run, { conversation: kitchen, message: invented(count) }, attachments);
 
+        expect(wacli.calls.at(-1)?.slice(2, 4)).toEqual(["media", "download"]);
         for (const call of wacli.calls) {
           expect(call.slice(0, 2)).toEqual(["--json", "--read-only"]);
-          expect([["doctor"], ["chats", "list"], ["messages", "list"]]).toContainEqual(
+          expect([["doctor"], ["chats", "list"], ["messages", "list"], ["media", "download"]]).toContainEqual(
             call.slice(2, call[2] === "doctor" ? 3 : 4),
           );
           expect(call).not.toContain("--connect");
+          expect(call).not.toContain("--retry-on-phone");
         }
       }),
       { numRuns: 30 },

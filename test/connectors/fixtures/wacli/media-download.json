@@ -1,0 +1,16 @@
+{
+  "success": true,
+  "data": {
+    "chat": "550000000000-1700000000@g.us",
+    "id": "3EB00000000000000001",
+    "path": "/home/inventado/anexos/fetching-0fed00d377b1c6f02406fba1425a6db6821da11574b47a9c6f4971fa7035dc95",
+    "bytes": 27,
+    "media_type": "image",
+    "mime_type": "image/jpeg",
+    "downloaded": true,
+    "source": "server",
+    "read_only": true,
+    "recorded": false
+  },
+  "error": null
+}

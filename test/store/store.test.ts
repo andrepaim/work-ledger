@@ -40,11 +40,11 @@ import {
   someReading,
 } from "../core/support.ts";
 import { perTest } from "../per-test.ts";
-import { databaseFolder } from "../temp.ts";
+import { temporaryFolder } from "../temp.ts";
 
 // Every database here is created for the test, in memory or in a temporary folder, and holds invented data only.
 
-const folder = databaseFolder("store");
+const folder = temporaryFolder("store");
 afterAll(() => rmSync(folder, { recursive: true, force: true }));
 
 let files = 0;

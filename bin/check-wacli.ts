@@ -1,20 +1,34 @@
+import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { runner } from "../src/connectors/run.ts";
-import { listConversations, type Problem, preflight, readConversation } from "../src/connectors/wacli.ts";
+import {
+  type FetchProblem,
+  fetchAttachment,
+  fetchTimeoutSeconds,
+  listConversations,
+  preflight,
+  readConversation,
+} from "../src/connectors/wacli.ts";
 import type { Message } from "../src/core/conversation.ts";
 import { type ConversationIntakeRefusal, conversationImporter } from "../src/intake/conversations.ts";
 import { openStore } from "../src/store/store.ts";
 
 // Tries the conversation connector on this machine's wacli, in its read-only mode: the preflight, the list of
 // conversations, and the read of one of them over the 30 days up to its last message, which it then imports twice into
-// a database in memory. Prints only counts and facts about the read and the imports: never a text, a name, a phone
-// number, an id, a time of a conversation, a file name or a path. Not part of the checks: CI has no wacli.
-// Usage: node bin/check-wacli.ts [position]   the conversation's position in the list of direct and group
-// conversations, most recent first, counted from 1; by default the first.
+// a database in memory, and the fetch of the attachments of its first images, documents and audio messages into a new
+// folder under the system's temporary directory, which it deletes with everything in it before it ends. Prints only
+// counts and facts about the read, the imports and the fetches: never a text, a name, a phone number, an id, a time of
+// a conversation, a file name, a path, a hash or a mime type. Not part of the checks: CI has no wacli.
+// Usage: node bin/check-wacli.ts [position [fetches]]   the conversation's position in the list of direct and group
+// conversations, most recent first, counted from 1, by default the first; and how many attachments to fetch at most,
+// by default 5.
 
 const days = 30;
+const fetchedKinds: readonly string[] = ["image", "document", "audio"];
 
 /** The problem in words that carry nothing from the data. wacli's message is left out: it can name a chat or a path. */
-function described(problem: Problem): string {
+function described(problem: FetchProblem): string {
   switch (problem.problem) {
     case "refused":
       return "refused by wacli";
@@ -24,6 +38,9 @@ function described(problem: Problem): string {
       return `the range's ${problem.field} is not a whole-second UTC instant after its start`;
     case "incomplete":
       return `incomplete: ${problem.reason}`;
+    case "unavailable":
+    case "download-failed":
+      return `${problem.problem} with status ${problem.status}`;
     default:
       return problem.problem;
   }
@@ -45,6 +62,11 @@ function instant(time: number): string {
   return new Date(Math.floor(time / 1000) * 1000).toISOString().replace(".000Z", "Z");
 }
 
+/** Counts by what they count, as `image 3, audio 1`, or with another separator. */
+function tally(counts: ReadonlyMap<string, number>, separator = " "): string {
+  return [...counts].map(([what, count]) => `${what}${separator}${count}`).join(", ") || "none";
+}
+
 function byKind(messages: readonly Message[]): string {
   const counts = new Map<string, number>();
   for (const { attachment } of messages) {
@@ -52,13 +74,22 @@ function byKind(messages: readonly Message[]): string {
       counts.set(attachment.kind, (counts.get(attachment.kind) ?? 0) + 1);
     }
   }
-  return [...counts].map(([kind, count]) => `${kind} ${count}`).join(", ") || "none";
+  return tally(counts);
 }
 
-const [argument, ...rest] = process.argv.slice(2);
+const [argument, fetchesArgument, ...rest] = process.argv.slice(2);
 const position = argument === undefined ? 1 : Number(argument);
-if (!Number.isSafeInteger(position) || position < 1 || rest.length > 0) {
-  console.error("usage: node bin/check-wacli.ts [position]   with position counted from 1");
+const fetches = fetchesArgument === undefined ? 5 : Number(fetchesArgument);
+if (
+  !Number.isSafeInteger(position) ||
+  position < 1 ||
+  !Number.isSafeInteger(fetches) ||
+  fetches < 0 ||
+  rest.length > 0
+) {
+  console.error(
+    "usage: node bin/check-wacli.ts [position [fetches]]   with position counted from 1 and fetches 0 or more",
+  );
   process.exit(2);
 }
 const run = runner("wacli");
@@ -127,3 +158,33 @@ for (const id of ["first", "second"]) {
 }
 console.log(`observations kept: ${store.read().conversations.observations.length}`);
 store.close();
+
+const toFetch = messages
+  .filter(({ attachment }) => attachment !== undefined && fetchedKinds.includes(attachment.kind))
+  .slice(0, fetches);
+console.log(`fetching the attachments of ${toFetch.length} messages (image, document or audio), at most ${fetches}`);
+const folder = mkdtempSync(join(tmpdir(), "work-ledger-attachments-"));
+try {
+  const fetchRun = runner("wacli", { timeoutMs: (fetchTimeoutSeconds + 60) * 1000 });
+  const failures = new Map<string, number>();
+  const hashes = new Set<string>();
+  let fetched = 0;
+  let bytes = 0;
+  for (const message of toFetch) {
+    const outcome = await fetchAttachment(fetchRun, message, folder);
+    if (outcome.ok) {
+      fetched += 1;
+      bytes += outcome.value.bytes;
+      hashes.add(outcome.value.hash);
+    } else {
+      const what = described(outcome.refusal);
+      failures.set(what, (failures.get(what) ?? 0) + 1);
+    }
+  }
+  console.log(`fetched: ${fetched}, ${bytes} bytes in all, ${hashes.size} distinct contents`);
+  console.log(`not fetched: ${toFetch.length - fetched} (${tally(failures, ": ")})`);
+  console.log(`files in the folder: ${readdirSync(folder).length}`);
+} finally {
+  rmSync(folder, { recursive: true, force: true });
+  console.log(`attachments folder deleted: ${!existsSync(folder)}`);
+}

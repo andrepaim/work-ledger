@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import type { Message } from "../../src/core/conversation.ts";
 import { failed, type Json, printed, type Reply } from "./support.ts";
 
@@ -104,6 +104,33 @@ export function flagValue(args: readonly string[], flag: string): string | undef
 }
 
 export const asksDoctor = ["--json", "--read-only", "doctor"];
+
+/** What `media download` answers for the contractor's photo of the receipt for gravel. */
+export const download = recordedData("media-download.json") as Json;
+
+/** The invented content of the contractor's photo of the receipt for gravel, and its SHA-256 in hex. */
+export const gravel = "invented receipt for gravel";
+export const gravelHash = "c35196c9ebf5b2103bc9c2baad3fd70a82dc65d04853917e933b2877bb3f8794";
+
+/**
+ * A wacli that holds `content` as the file of every message. Asked for a download, it writes the file to the
+ * `--output` path it was given, as wacli does, with `mode`, and answers with the recorded answer for that message, path
+ * and size, with `changes`.
+ */
+export function serving(content: string, changes: Json = {}, mode = 0o600): (args: readonly string[]) => Reply {
+  return (args) => {
+    const path = flagValue(args, "--output") ?? "";
+    writeFileSync(path, content, { mode });
+    return answered({
+      ...download,
+      chat: flagValue(args, "--chat"),
+      id: flagValue(args, "--id"),
+      path,
+      bytes: Buffer.byteLength(content),
+      ...changes,
+    });
+  };
+}
 
 /** The arguments of the call that reads a page of the kitchen group on the Friday, after `cursor` when given. */
 export function reading(cursor?: string): string[] {

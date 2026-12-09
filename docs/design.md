@@ -304,7 +304,12 @@ Read in the help of wacli 0.26.0:
 
 - Every command takes `--read-only`, which rejects commands that write to WhatsApp or to wacli's local archive, and
   `--json`. The connector passes both on every call and runs only `doctor`, `chats list` and `messages list`, which read
-  the local archive; `doctor` would connect to WhatsApp only with `--connect`, which it never passes.
+  the local archive, and `media download`; `doctor` would connect to WhatsApp only with `--connect`, which it never
+  passes.
+- `media download` takes `--chat`, `--id` and `--output`, a file or a folder, by default wacli's own media folder. Its
+  `--retry-on-phone` asks the phone to send again a file WhatsApp no longer serves, after status 403, 404 or 410; it
+  works only outside the read-only mode, and the connector never passes it. Every command but `sync` takes
+  `--timeout`, by default five minutes.
 - `messages list` takes `--chat`, `--after`, `--before`, `--asc` (oldest first), `--limit` and a `--cursor` that
   continues a read of an unchanged archive, given the same filters again.
 
@@ -346,6 +351,26 @@ and pinned by the contract test:
 - The listing held no revoked message and none deleted for the owner, and fewer messages than `doctor` counts; wacli's
   help speaks of tombstoned messages, so it probably leaves those out. The connector leaves out any such row it is given,
   as it does reactions, stickers and rows with neither text nor media, and counts each by reason.
+- `media download` works in the read-only mode. Given a file as `--output` it writes the file exactly there, with mode
+  600, creating any folder missing on the way, and replaces a file already there; given a folder it chooses the name,
+  which the connector never lets it do. Its answer gives `chat` and `id`, the message asked for, `path`, the file
+  written, `bytes`, its size, `media_type`, `mime_type`, `downloaded`, and `source`: `server` when it fetched the file
+  from WhatsApp, `cache` when it already held it. In the read-only mode it adds `read_only: true` and `recorded: false`,
+  and `doctor` and the message's `LocalPath` are the same afterwards; outside it, it gives `recorded: true` and a
+  `downloaded_at` instead. A message says nothing of its file's size before the download: a document can be 95 MB, and
+  6.5 MB came in under two seconds.
+- A download that fails prints nothing on stdout and leaves nothing at the path, and a file already there stays as it
+  was. So does one stopped by its `--timeout`, which says `context deadline exceeded`, or by a signal. A file WhatsApp
+  no longer serves fails with `download failed with status code 403`, seen on photos over a year old, or with 404 or
+  410, seen on photos, videos and documents of the last weeks. A message with no media fails with
+  ``message has no downloadable media metadata (run `wacli sync` first)``, and a message or conversation the archive does
+  not hold with `sql: no rows in result set`. Each answers within a fraction of a second.
+- The connector therefore fetches a message's attachment into a file of its own folder named by a hash of the
+  conversation's and the message's ids, never by the message's file name, and gives wacli ten minutes for it. It keeps
+  the download only when the answer says `read_only` and not `recorded`, names that message and that file, and the file
+  is there with the size the answer gives. It then moves the file to the folder under the SHA-256 of its content,
+  readable by its owner only, or removes it when that content is already kept. After a refused fetch no file of it is
+  left.
 
 ### Reaching the model
 
@@ -534,13 +559,15 @@ nothing reaches. Rules a database can state are constraints as well as code.
 | 7b. Suggesting the replacement (done) | The rest of rule 7. Every import, in the same transaction, proposes replacing the missing evidence of every payment to re-link by each transaction the bank still brings from the same source and account, of the payment's amount, in the same direction, with the same bank's own description, dated within five days by UTC day, and supporting no payment: one proposal for each, holding that single change. The identifiers of the proposal and of the link it would add are derived from the link replaced and the transaction, so the same replacement is proposed once, even after the operator rejects it. The core counts days without a clock. No screen shows the proposals yet; proposals left over once another is confirmed, or once the evidence comes back, stay open until the operator rejects them, and confirming one is refused; a payment's origin and the job's declared total still do not follow its evidence. | `accept-relink-candidates`, `accept-relink-proposed-not-applied`, `accept-relink-proposed-once`, `accept-relink-operator-chooses` |
 | 8a. Reading conversations (done) | The wacli connector, read only: the runner now starts either tool, a preflight of the installed wacli, the list of direct and group conversations, and the read of one conversation's range page by page into ordinary messages with what wacli knows of their attachments, developed against recorded answers with invented content. `npm run check:wacli` tries it on the real installation and prints only counts. Nothing is stored and no attachment is downloaded. | `accept-chat-read-only`, `accept-chat-preflight`, `accept-chat-list-complete`, `accept-chat-read-complete`, `accept-chat-messages`, `accept-chat-contract-pinned` |
 | 8b. Keeping conversations (done) | Conversations in the core and the store, as 6b and 6c did for the bank: each import of a conversation's range is recorded with its result, each message is kept once as an observation under its source, conversation and id, an absence in the range is marked and never deleted, a change of content keeps the earlier one while a renamed sender or a downloaded file is not a change, and an import that does not hold together is refused. The intake reads the range from wacli and records the import with what it brought in one transaction, returns an import already recorded without asking wacli, says at which step a refused import stopped, and runs one import of a conversation at a time. A fourth migration step adds the two tables. `npm run check:wacli` also imports the real range twice into a database in memory and prints the counts. No screen calls it, no attachment is downloaded, and no conversation is tied to a job yet. | `accept-chat-import-idempotent`, `accept-chat-import-consistent`, `accept-chat-absence-is-marked`, `accept-chat-change-keeps-history`, `accept-chat-intake-whole`, `accept-chat-intake-repeatable`, `accept-chat-intake-one-at-a-time` |
+| 8c. Fetching attachments (done) | The wacli connector fetches the file of one message's attachment, in wacli's read-only mode and into a file of a private folder named by hashing the message's ids, refuses the fetch unless wacli's answer says its archive was not changed and the file is there with the size it says, and keeps the file under the SHA-256 of its content, once, for its owner only. An attachment WhatsApp no longer serves, a message without one, a message the archive does not hold and a download that runs out of time are named, and a refused fetch leaves no file. `npm run check:wacli` also fetches a few attachments of the real range into a temporary folder, prints only counts and deletes the folder. Nothing records what was fetched, and no screen calls it. | `accept-chat-attachment-read-only`, `accept-chat-attachment-by-content`, `accept-chat-attachment-unavailable`, `accept-chat-attachment-verified` |
 | 9a. Reaching the model (done) | The model access in a new part, `src/extraction/`, ported from Saldo's: Sign in with ChatGPT through the browser and a listener on 127.0.0.1, with the ID token verified with `jose` and the plan's scope required; the credential in memory only, behind an interface a later slice can back with an encrypted store, refreshed before it expires and revoked on disconnect; a streaming call whose input holds text, inline images and inline PDFs, with an optional JSON schema, that follows no redirect, carries no tool and retries a 401 once after a refresh; and OpenAI's refusals named. `npm run check:model` is the live probe: it asks for the total of an invented receipt as text, PNG and PDF and with a schema, and prints a verdict for each; the owner ran it on 9 December 2026 and all five variants passed, so photos and PDFs go to the model as they are and the fields come back in a schema. Nothing reads a document yet, nothing is stored and no screen shows it. | `accept-model-sign-in`, `accept-model-credential-in-memory`, `accept-model-call`, `accept-model-problems-named`, `accept-model-nothing-secret-printed` |
 
 After the summary screen the order is coarse and is settled at each review. Rule 7 is now complete, conversations are
-read and kept, and the model can be reached and takes photos, PDFs and a schema for its answer; what follows is
-downloading attachments; a sign-in kept between runs; extraction behind its interface; matching suggestions;
-the rest of the API and one screen at a time; and the pilot run on a real closed period, with its data kept outside the
-repository.
+read and kept, the file of an attachment can be fetched, and the model can be reached and takes photos, PDFs and a
+schema for its answer; what follows is keeping the state of each attachment, fetched or unavailable, in the core and
+the store, and fetching the attachments of an import; a sign-in kept between runs; extraction behind its interface;
+matching suggestions; the rest of the API and one screen at a time; and the pilot run on a real closed period, with its
+data kept outside the repository.
 
 ## 9. Planned acceptance claims
 

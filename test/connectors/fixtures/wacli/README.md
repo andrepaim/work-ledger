@@ -8,11 +8,14 @@ The shape is wacli's own, version 0.26.0. It was obtained by running read-only c
 (`wacli --read-only --json doctor`, `... chats list --limit <n>` and `... messages list --chat <jid> --after <time>
 --before <time> --asc --limit <n> [--cursor <cursor>]`) and extracting, with a script, only the keys, their order, the
 type of each value, counts, the distinct values of enumerations (kinds, media types, mime types), and the patterns of
-identifiers and times (such as `2026-01-09T15:05:10Z`). No real value was copied. Placeholders that wacli writes itself
+identifiers and times (such as `2026-01-09T15:05:10Z`). The answer of `... media download --chat <jid> --id <id>
+--output <file>` was recorded the same way, with the file written to a temporary folder, measured, never opened, and
+deleted. No real value was copied. Placeholders that wacli writes itself
 were confirmed by comparing them with candidate strings, never by printing them: `[Audio]` as the text of every audio
 message, `Sent <media type>` and `(message)` as display texts, `Reacted ` at the start of a reaction's display text, and
 `> ` at the start of a quoting message's. The error texts are wacli's own, taken from answers to an unknown flag, a
-malformed time, and a cursor of an archive that had changed.
+malformed time, a cursor of an archive that had changed, and downloads of a photo over a year old, of a message
+without media, of a message id the archive does not hold, and of a file given less time than it needed.
 
 The answers are printed on stdout, with exit code 0, as `{ "success": true, "data": ..., "error": null }`; a failure
 is printed on stderr, with exit code 1 and nothing on stdout, as `{ "success": false, "data": null, "error": "..." }`.
@@ -27,9 +30,17 @@ is printed on stderr, with exit code 1 and nothing on stdout, as `{ "success": f
 | `error-unknown-flag.json` | Any command on a wacli that lacks `--read-only` |
 | `error-archive-changed.json` | `messages list --cursor` once the archive has changed since the cursor was given |
 | `error-time-format.json` | `messages list` given a time that is not one |
+| `media-download.json` | `media download` of the contractor's photo of the receipt for gravel, in the read-only mode, into the file the connector names after the message: 27 bytes, fetched from WhatsApp (`source` `server`), and recorded nowhere |
+| `error-media-expired.json` | `media download` of a file WhatsApp no longer serves, with status 403; 404 and 410 read the same but for the number |
+| `error-no-media.json` | `media download` of a message with no media |
+| `error-not-in-archive.json` | `media download` of a message id, or in a conversation, the archive does not hold |
+| `error-deadline.json` | `media download` stopped by its `--timeout` |
 
 Two things in them were not seen in the real archive, whose listing held no revoked or deleted message: the revoked row
 of the Friday follows the shape of the other rows, with `Revoked` true, no text, and `(message)` as its display text.
 wacli has no older release installed here, so `error-unknown-flag.json` follows the way the current release reports any
 unknown flag; it was not recorded from a wacli without the read-only mode. That release prints the envelope only when
 `--json` comes before the unknown flag, which is why the connector passes `--json` before `--read-only`.
+
+The file the tests fetch is never a real one: the scripted wacli writes a few invented bytes, such as
+`invented receipt for gravel`, to the path it is given, as wacli writes the file it downloads.

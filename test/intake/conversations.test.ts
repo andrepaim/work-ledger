@@ -20,13 +20,13 @@ import {
   reading,
   recorded,
 } from "../connectors/wacli-support.ts";
-import { databaseFolder } from "../temp.ts";
+import { temporaryFolder } from "../temp.ts";
 import { type Answering, heldBack, refusingRows } from "./support.ts";
 
 // Every database here is created for the test, in memory or in a temporary folder, and holds invented data only. Every
 // answer of wacli is a recorded answer with invented content, or built from one.
 
-const folder = databaseFolder("conversation-intake");
+const folder = temporaryFolder("conversation-intake");
 afterAll(() => rmSync(folder, { recursive: true, force: true }));
 
 let files = 0;

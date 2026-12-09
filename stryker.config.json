@@ -8,6 +8,7 @@
   "mutate": ["src/**/*.ts", "scripts/acceptance.ts"],
   "reporters": ["clear-text", "progress"],
   "thresholds": { "high": 100, "low": 100, "break": 100 },
+  "ignorePatterns": [".claude"],
   "tempDirName": ".stryker-tmp",
   "cleanTempDir": "always"
 }

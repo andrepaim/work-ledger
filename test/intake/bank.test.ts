@@ -26,13 +26,13 @@ import {
 } from "../connectors/support.ts";
 import { accepted, allocation, fridayMovements, fridayTransactions, owed, paid, reading } from "../core/support.ts";
 import { perTest } from "../per-test.ts";
-import { databaseFolder } from "../temp.ts";
+import { temporaryFolder } from "../temp.ts";
 import { type Answering, heldBack, refusingRows } from "./support.ts";
 
 // Every database here is created for the test, in memory or in a temporary folder, and holds invented data only. Every
 // answer of Saldo is a recorded answer with invented content, or built from one.
 
-const folder = databaseFolder("intake");
+const folder = temporaryFolder("intake");
 afterAll(() => rmSync(folder, { recursive: true, force: true }));
 
 let files = 0;
