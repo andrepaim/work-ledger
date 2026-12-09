@@ -80,6 +80,19 @@ of the plan can run it for real: it is not one of the checks. With `--kept` it u
 kept instead: it opens no browser and does not sign out at the end; when no sign-in is kept it says to run
 `npm run sign-in` and fails.
 
+`npm run check:reading [-- [--model <slug>] [--dry-run]]` tries the reading of documents on your own ChatGPT plan, on
+the sign-in that `npm run sign-in` kept: it opens no browser and does not sign out, and when no sign-in is kept it says
+to run `npm run sign-in` and fails. It lists the models your account may use, picks the first one or the one named, and
+reads the five [invented documents](test/extraction/fixtures/README.md), the receipt as a PNG and as a PDF, a quote, a
+proof of a PIX transfer and the receipt with a printed line that orders the reader to answer another total. For each it
+prints every field read with its excerpt, or absent or unreadable, and whether the items add up to the total, then a
+verdict on the kind, the total and the day: `PASS`, `REFUSED` with OpenAI's status, error code and parameter, or `FAIL`
+with what was wrong, and for the receipt with the order, whether its total is still the receipt's. A summary follows,
+and it exits non-zero unless every verdict passed. It prints no token, code or anything about the account. `--dry-run`
+runs the same code against the scripted stand-in on 127.0.0.1, on the invented sign-in a dry run of `npm run sign-in`
+kept in the folder `WORK_LEDGER_DATA` names; the stand-in refuses the PDF and obeys the printed order, so that each kind
+of line shows. Only the owner of the plan can run it for real: it is not one of the checks.
+
 ### Keeping the sign-in
 
 `npm run sign-in` signs in through the browser as `npm run check:model` does, and keeps the sign-in so that later runs need
@@ -105,6 +118,7 @@ export WORK_LEDGER_DATA="$(mktemp -d)"
 npm run sign-in -- --dry-run
 npm run sign-in -- --status --dry-run
 npm run check:model -- --kept --dry-run
+npm run check:reading -- --dry-run
 npm run sign-out -- --dry-run
 ```
 

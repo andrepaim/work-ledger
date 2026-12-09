@@ -1,6 +1,6 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { daysBetween } from "../../src/core/days.ts";
+import { daysBetween, isDay } from "../../src/core/days.ts";
 
 // The core may not use `Date`; these tests may, and hold the core's day arithmetic to it.
 
@@ -75,5 +75,68 @@ describe("counting the days between two days", () => {
     ["2026-01-09T17:40:01.051Z", "2026-01-09", 0],
   ])("counts an instant as its UTC day: from %s to %s is %i", (from, to, days) => {
     expect(daysBetween(from, to)).toBe(days);
+  });
+});
+
+describe("telling a day of the calendar", () => {
+  it("agrees with Date on every day from year 0 to 9999, and on the days that follow the last of a month", () => {
+    fc.assert(
+      fc.property(
+        fc.record({ year: fc.integer({ min: 0, max: 9999 }), month: fc.integer({ min: 1, max: 12 }), day: fc.nat(32) }),
+        ({ year, month, day }) => {
+          const text = `${String(year).padStart(4, "0")}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+          expect(isDay(text)).toBe(day >= 1 && day <= lastDayOf(year, month));
+        },
+      ),
+      { numRuns: 2000 },
+    );
+  });
+
+  it.each([
+    "2026-01-01",
+    "2026-01-31",
+    "2026-02-28",
+    "2024-02-29",
+    "2000-02-29",
+    "2026-03-31",
+    "2026-04-30",
+    "2026-05-31",
+    "2026-06-30",
+    "2026-07-31",
+    "2026-08-31",
+    "2026-09-30",
+    "2026-10-31",
+    "2026-11-30",
+    "2026-12-31",
+    "0000-01-01",
+    "9999-12-31",
+  ])("%s is a day", (text) => {
+    expect(isDay(text)).toBe(true);
+  });
+
+  it.each([
+    "2026-02-29",
+    "1900-02-29",
+    "2100-02-29",
+    "2026-02-30",
+    "2026-04-31",
+    "2026-06-31",
+    "2026-09-31",
+    "2026-11-31",
+    "2026-01-32",
+    "2026-01-00",
+    "2026-00-10",
+    "2026-13-01",
+    "2026-1-14",
+    "26-01-14",
+    "2026-01-14T00:00:00.000Z",
+    "x2026-01-14",
+    "2026-01-14 or 2026-01-15",
+    "2026/01/14",
+    "14/01/2026",
+    "２０２６-01-14",
+    "",
+  ])("%s is not a day", (text) => {
+    expect(isDay(text)).toBe(false);
   });
 });

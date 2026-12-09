@@ -102,38 +102,61 @@ async function signedIn(options: Probe): Promise<boolean> {
   return asked(options);
 }
 
-/** Runs on the kept sign-in, refreshed first when it is about to expire, or says why it cannot. */
-async function onKept(options: Probe): Promise<boolean> {
-  const token = await options.session.token();
+/**
+ * Whether the kept sign-in can be used, refreshed first when it is about to expire; when it cannot, says why, and to
+ * sign in when that would help.
+ */
+export async function keptSignIn(session: Pick<Session, "token">, print: (line: string) => void): Promise<boolean> {
+  const token = await session.token();
   if (!token.ok) {
-    options.print(`kept sign-in: ${explained(token.refusal)}`);
+    print(`kept sign-in: ${explained(token.refusal)}`);
     if (token.refusal.problem === "signed-out") {
-      options.print("run npm run sign-in first, then try again");
+      print("run npm run sign-in first, then try again");
     }
-    return false;
   }
-  return asked(options);
+  return token.ok;
 }
 
-/** Lists the models, picks one, and tries every variant with it. */
-async function asked(options: Probe): Promise<boolean> {
-  const { print } = options;
-  const models = await options.client.models();
+/**
+ * The model to use: `model` when it is named, else the first the account lists. It prints the models listed and the
+ * one used, or why there is none.
+ */
+export async function modelToUse(
+  client: Pick<Client, "models">,
+  model: string | undefined,
+  print: (line: string) => void,
+): Promise<string | undefined> {
+  const models = await client.models();
   if (!models.ok) {
     print(`models: ${explained(models.refusal)}`);
-    return false;
+    return undefined;
   }
   print(`models listed: ${models.value.join(", ") || "none"}`);
-  const model = options.model ?? models.value[0];
-  if (model === undefined) {
+  const chosen = model ?? models.value[0];
+  if (chosen === undefined) {
     print("no model to use: none is listed for this account");
+    return undefined;
+  }
+  if (!models.value.includes(chosen)) {
+    print(`no model to use: ${chosen} is not listed for this account`);
+    return undefined;
+  }
+  print(`using ${chosen}`);
+  return chosen;
+}
+
+/** Runs on the kept sign-in, or says why it cannot. */
+async function onKept(options: Probe): Promise<boolean> {
+  return (await keptSignIn(options.session, options.print)) && asked(options);
+}
+
+/** Picks a model, and tries every variant with it. */
+async function asked(options: Probe): Promise<boolean> {
+  const { print } = options;
+  const model = await modelToUse(options.client, options.model, print);
+  if (model === undefined) {
     return false;
   }
-  if (!models.value.includes(model)) {
-    print(`no model to use: ${model} is not listed for this account`);
-    return false;
-  }
-  print(`using ${model}`);
   print(`each variant asks for the total of an invented receipt: R$ 480,00, which is ${total} centavos`);
   const verdicts = await tried(options, model);
   print("summary:");

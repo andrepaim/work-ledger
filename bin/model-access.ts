@@ -5,7 +5,7 @@ import type { Fetch } from "../src/extraction/chatgpt/http.ts";
 import { type Keeper, openSession, type Session } from "../src/extraction/chatgpt/session.ts";
 import { dataFolder, dryRunFolder } from "../src/extraction/data-folder.ts";
 import { opener } from "../src/extraction/probe.ts";
-import { standIn } from "../test/extraction/stand-in.ts";
+import { type Route, standIn } from "../test/extraction/stand-in.ts";
 
 // What the programs that reach the model share: the OpenAI they talk to, the browser, the data folder and the session.
 
@@ -33,12 +33,12 @@ function launch(url: string, commands: readonly string[] = ["wslview", "explorer
   child.unref();
 }
 
-/** OpenAI, or on a dry run the stand-in, which says so first. */
-export async function reach(dryRun: boolean): Promise<Reach> {
+/** OpenAI, or on a dry run the stand-in, which says so first and answers as `routes` say where they say. */
+export async function reach(dryRun: boolean, routes: Readonly<Record<string, Route>> = {}): Promise<Reach> {
   if (!dryRun) {
     return { fetch, browser: (url) => launch(url), close: async () => undefined };
   }
-  const stand = await standIn({ now: Date.now });
+  const stand = await standIn({ now: Date.now, routes });
   print("Dry run: a scripted stand-in on 127.0.0.1 answers for OpenAI. Nothing leaves this machine.");
   return { fetch: stand.fetch, browser: stand.browser(), close: stand.close };
 }

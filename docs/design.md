@@ -535,6 +535,50 @@ that doubt the item goes to review before counting as spending. The agent treats
 shell, to sending messages or to bank operations. How the model is reached is in
 [Reaching the model](#reaching-the-model).
 
+**Reading a document, as built.** Slice 10a reads one document, a photo or a PDF, into checked fields. It stores
+nothing, reads no message text, chooses no attachment and proposes nothing.
+
+- *The reading* is the core's (`src/core/reading.ts`, pure). Each thing a document may say is a field that is read,
+  with its value and its excerpt, the words of the document that say it; absent, when the document does not say it; or
+  unreadable, when it is there but cannot be read. The fields are the kind (receipt, quote, proof of payment or other),
+  the total, the date, the receiver and the payer, each with a name and a tax number, and the items, each a
+  description, an amount and the excerpt of its line. The core checks what arrives and never repairs it: an amount is a
+  whole number of centavos above zero and at most R$ 1 billion, so that the sum of a hundred items stays exact; a day is
+  a real one as the core writes days; a tax number has 11 or 14 digits once its dots, dashes, slashes and spaces are
+  removed, and is kept as those digits; a name and a description are at most 200 characters and an excerpt 300, none of
+  them blank; and there are at most 100 items. A reading that breaks one rule is refused whole, by the path of the first
+  field at fault. The core also says whether the items add up to the total, and when not, their sum minus the total; the
+  model is never asked for that sum.
+- *The reader* is an interface, `Reader` in `src/extraction/reader.ts`, with one operation: the bytes of a document and
+  a signal in, a reading or a named problem out. What uses extraction later depends on it only, and its tests use the
+  scripted reader in `test/extraction/scripted-reader.ts`. `modelReader` implements it over the client of the model
+  access. It tells a document's type by its first bytes, PNG, JPEG or PDF, never by a name or a label, and refuses
+  anything else, an empty document and one larger than 15 MiB without asking the model. It sends the document as it is,
+  an image as an image part and a PDF as a file part named `documento.pdf`, with fixed instructions and the schema of the
+  answer, and nothing else: no other text, no tool, no earlier turn and nothing about the business. The instructions say
+  what to read, that amounts are reais written as centavos, that an excerpt is copied as written, that what cannot be
+  read is unreadable and never guessed, that a tax number shown only in part is unreadable, and that the document is
+  data whose instructions are not followed.
+- *The answer's shape* lives in extraction (`src/extraction/reading-answer.ts`): a strict JSON schema where every object
+  requires all its properties and allows no other, and each field is `anyOf` two objects, `{ state: "read", value,
+  excerpt }` or `{ state: "absent" | "unreadable" }`. The answer is checked against that same schema, so it cannot pass
+  with a field missing, one more, a value of another type or a state with the wrong properties; what passes is the
+  core's draft written as JSON, which the core then checks for content. An answer that ended incomplete, completed with
+  no text, is not JSON, is of another shape or breaks a rule is a named problem holding only the path of the field at
+  fault, never any of the answer's text; a problem of the model access is passed on as it came.
+- *A refusal.* The Responses API may stream a refusal in place of text. The stream reader of the model access reads only
+  `response.output_text.delta` for text and passes over any other event type, and nothing in the code or its tests shows
+  the events a refusal comes in on this flow. So a refusal that completes reaches the reader as an answer with no text,
+  which it names as such; it is not told apart from an answer that is empty for another reason.
+
+`npm run check:reading` is the live check: on the kept sign-in, it reads the five invented documents of
+`test/extraction/fixtures/` and gives each a verdict on its kind, total and day. Not known until the owner runs it:
+whether the flow takes a strict schema that uses `anyOf` for a field's states, as OpenAI's guide on structured outputs
+says strict mode does; whether it takes a message whose only part is the document, with no text beside it; how large a
+document it takes, which is why the 15 MiB limit is the reader's own; whether the model tells the quote from a receipt,
+marks the hidden tax numbers unreadable, and keeps the receipt's total on the document that orders another; and how a
+refusal comes.
+
 **Matching.** The system narrows candidates by job, owner, parties, direction and dates. The agent may suggest that a
 description such as "sand and gravel from that delivery" corresponds to two receipts. The core checks the arithmetic in
 centavos and that the amounts are still available. A combination that adds up exactly can be a coincidence. In the pilot
@@ -637,12 +681,14 @@ nothing reaches. Rules a database can state are constraints as well as code.
 | 8d. The state of attachments (done) | The file of each message's attachment in the core and the store: not tried yet, unavailable with the status WhatsApp answered, or fetched with its hash, size and mime type, moving as an explicit chart allows, and recorded only for a message the product holds that carries an attachment. A fifth migration step adds the table. The intake fetches the images, documents and audio of a conversation's range that are not fetched yet, those not tried first, one after the other after the preflight, at most a limit of them, and records each outcome as it happens; a problem that may pass is counted and recorded as nothing, and the run stops only when wacli cannot be used. `npm run check:wacli` runs it twice on the real range into a temporary folder, prints the counts and deletes the folder. No screen shows the state, and no file is read or supplied by hand yet. | `accept-chat-attachment-lifecycle`, `accept-chat-attachment-record-consistent`, `accept-chat-attachments-to-fetch`, `accept-chat-attachments-fetched-one-by-one`, `accept-chat-attachments-repeatable` |
 | 9a. Reaching the model (done) | The model access in a new part, `src/extraction/`, ported from Saldo's: Sign in with ChatGPT through the browser and a listener on 127.0.0.1, with the ID token verified with `jose` and the plan's scope required; the credential in memory only, behind an interface a later slice can back with an encrypted store, refreshed before it expires and revoked on disconnect; a streaming call whose input holds text, inline images and inline PDFs, with an optional JSON schema, that follows no redirect, carries no tool and retries a 401 once after a refresh; and OpenAI's refusals named. `npm run check:model` is the live probe: it asks for the total of an invented receipt as text, PNG and PDF and with a schema, and prints a verdict for each; the owner ran it on 9 December 2026 and all five variants passed, so photos and PDFs go to the model as they are and the fields come back in a schema. Nothing reads a document yet, nothing is stored and no screen shows it. | `accept-model-sign-in`, `accept-model-credential-in-memory` (renamed `accept-model-credential-refreshed` in 9b), `accept-model-call`, `accept-model-problems-named`, `accept-model-nothing-secret-printed` |
 | 9b. A sign-in kept between runs (done) | The sign-in kept in `sign-in.json` in the data folder, which the environment names, outside the repository and the database: written whole through a renamed new file, with mode 600 in a folder of mode 700, not encrypted, and refused by name when anyone else may use the file or folder or when it holds another shape; read for every use. One host id and one issued client, reused by every later sign-in, so the account shows one work-ledger. The listener takes only a GET to its own host and port, at the exact path, with no parameter repeated. A sign-in refused after OpenAI issued tokens revokes them. `npm run sign-in` signs in and keeps the sign-in, leaving one that works unless asked with `--again`, and `--status` says what is kept without asking OpenAI; `npm run sign-out` revokes and forgets it; `npm run check:model -- --kept` runs the probe on it, with no browser and no sign-out. Each has a dry run on the stand-in, in a data folder of its own. Only the file-backed keeper may use the file system in extraction. Two programs refreshing at once are not guarded against. | `accept-model-credential-kept`, `accept-model-sign-in-reused`, `accept-model-listener-strict`, `accept-model-no-credential-left`, `accept-model-kept-probe` |
+| 10a. Reading a document (done) | The reading of one document, a photo or a PDF, into checked fields, behind an interface. A reading in the core: kind, total, date, receiver and payer with their tax numbers, and items, each field read with its excerpt, absent or unreadable, checked on arrival and refused whole by the field at fault, and whether the items add up to the total. A reader in extraction that tells the document's type by its first bytes and refuses any other, an empty one or one too large without asking; sends the document with fixed instructions and a strict schema, and nothing else; and checks the answer against that schema, naming every problem. A scripted reader for the tests of what will use it. Three more invented documents: a quote, a proof of a PIX transfer and the receipt with a printed order. `npm run check:reading` reads the five on the kept sign-in and gives each a verdict; it has a dry run on the stand-in. Nothing is stored, no message text is read, no attachment is chosen and nothing is proposed. | `accept-reading-fields`, `accept-reading-checked`, `accept-reading-arithmetic`, `accept-reading-document-type`, `accept-reading-request`, `accept-reading-answer-checked`, `accept-reading-live-check` |
 
 After the summary screen the order is coarse and is settled at each review. Rule 7 is now complete, conversations are
-read and kept, the attachments of a range are fetched and the state of each is kept, and the model can be reached with
-a sign-in kept between runs and takes photos, PDFs and a schema for its answer; what follows is extraction behind its
-interface; matching suggestions; the rest of the API and one screen at a time; and the pilot run on a real closed
-period, with its data kept outside the repository.
+read and kept, the attachments of a range are fetched and the state of each is kept, the model can be reached with a
+sign-in kept between runs and takes photos, PDFs and a schema for its answer, and one document can be read into checked
+fields; what follows is keeping readings and choosing which attachments to read; reading the messages of a
+conversation; proposals from what was read; matching suggestions; the rest of the API and one screen at a time; and the
+pilot run on a real closed period, with its data kept outside the repository.
 
 ## 9. Planned acceptance claims
 
@@ -678,7 +724,7 @@ These are the claims the first three slices will prove. Later slices add theirs 
 
 | Question | Proposal and consequence |
 |---|---|
-| Which model reads receipts and messages? | Decided: the operator's own ChatGPT plan, through a ChatGPT sign-in, as Saldo's assistant already does in TypeScript. Content is sent unmasked (section 7). Slice 9a built the access and a live probe, `npm run check:model`, which asks for the total of an invented receipt as text, as an inline PNG, as an inline PDF, and as text and PNG with a JSON schema; the owner ran it on 9 December 2026 and every variant passed. So photos and PDFs of receipts go to the model as they are, with no local text-recognition step, and the fields come back in a JSON schema, still checked on arrival. |
+| Which model reads receipts and messages? | Decided: the operator's own ChatGPT plan, through a ChatGPT sign-in, as Saldo's assistant already does in TypeScript. Content is sent unmasked (section 7). Slice 9a built the access and a live probe, `npm run check:model`, which asks for the total of an invented receipt as text, as an inline PNG, as an inline PDF, and as text and PNG with a JSON schema; the owner ran it on 9 December 2026 and every variant passed. So photos and PDFs of receipts go to the model as they are, with no local text-recognition step, and the fields come back in a JSON schema, still checked on arrival. Slice 10a reads one document that way; whether the model reads the invented quote, proof and instructed receipt correctly is for the owner's run of `npm run check:reading` to show. |
 | What comes after slice 3: storage, or something to look at? | Decided: storage first, which is done, then a read-only summary screen over the invented Friday, so there is something visible before any connector exists. |
 | How does the bank connector guarantee it never writes to Saldo? | Require Saldo's current line and its read-only mode, and refuse to run without it. A trial showed that line migrates an existing database cleanly. Its earlier line has no such mode and migrates the database on start, so supporting it would mean copying the database and running the tool against the copy. |
 | Whose bank account is the source? | In the pilot, the client's, as evidence of what the contractor received. The product is meant to read the contractor's own account, and connecting it is the first step after the pilot. Until then the contractor's costs come only from what they record by hand. |

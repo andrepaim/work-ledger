@@ -1,0 +1,161 @@
+import { isDay } from "./days.ts";
+import { type Centavos, centavos, sum } from "./money.ts";
+import { accepted, type Outcome, refused } from "./outcome.ts";
+
+/**
+ * One thing a document may say, in one of three states: read, with its value and the excerpt, the words of the document
+ * that say it; absent, because the document does not say it; or unreadable, because it is there but cannot be read.
+ */
+export type Field<Value> =
+  | { readonly state: "read"; readonly value: Value; readonly excerpt: string }
+  | { readonly state: "absent" | "unreadable" };
+
+/**
+ * What a document is: a receipt, when something was bought and paid or billed; a quote, when a price is offered and
+ * nothing is bought yet, which must not count as spending; a proof of a transfer made; or something else.
+ */
+export type DocumentKind = "receipt" | "quote" | "payment-proof" | "other";
+
+/** Who sold or received the money, or who bought or paid: a name, and a tax number (CPF or CNPJ). */
+export type Party = { readonly name: Field<string>; readonly taxNumber: Field<string> };
+
+/** One line of a purchase: what it is, its amount and the words of the document that say both. */
+export type Item<Amount = Centavos> = {
+  readonly description: string;
+  readonly amount: Amount;
+  readonly excerpt: string;
+};
+
+/**
+ * What one document says, checked: amounts in centavos, the day as `YYYY-MM-DD`, each tax number as its 11 or 14 digits,
+ * and the items, none when the document shows none.
+ */
+export type Reading = {
+  readonly kind: Field<DocumentKind>;
+  readonly total: Field<Centavos>;
+  readonly date: Field<string>;
+  readonly receiver: Party;
+  readonly payer: Party;
+  readonly items: readonly Item[];
+};
+
+/** What a reader says a document holds, before its content is checked: amounts as numbers, tax numbers as printed. */
+export type Draft = Omit<Reading, "total" | "items"> & {
+  readonly total: Field<number>;
+  readonly items: readonly Item<number>[];
+};
+
+/** Why a reading was refused: the field, by its path in the reading, that breaks a rule. */
+export type NotWellFormed = { readonly problem: "not-well-formed"; readonly field: string };
+
+/**
+ * Whether the items add up to the total: yes; no, with the items' sum minus the total, positive when the items come to
+ * more; or not known, when there is no item or no total was read.
+ */
+export type Arithmetic =
+  | { readonly itemsAddUp: "yes" | "unknown" }
+  | { readonly itemsAddUp: "no"; readonly difference: Centavos };
+
+/** The longest a name may be, in UTF-16 code units, which for Portuguese text are its characters. */
+export const longestName = 200;
+
+/** The longest an item's description may be. */
+export const longestDescription = 200;
+
+/** The longest an excerpt may be. */
+export const longestExcerpt = 300;
+
+/** The most items a reading may hold. */
+export const mostItems = 100;
+
+/** The largest amount, R$ 1 billion in centavos, so that the sum of the most items is still exact. */
+export const largestAmount = 100_000_000_000;
+
+/** A rule of a reading: the field it is about, and whether the field holds to it. */
+type Rule = readonly [field: string, holds: boolean];
+
+/**
+ * The reading `draft` describes, when every field holds to the rules: an amount is a whole number of centavos above
+ * zero and at most `largestAmount`; a day is a real one; a tax number has 11 or 14 digits once its dots, dashes,
+ * slashes and spaces are removed, and is kept as those digits; a name, a description and an excerpt are not blank and
+ * not longer than their bounds; and there are at most `mostItems` items. Otherwise it is refused whole, by the first
+ * field at fault, and nothing in it is repaired.
+ */
+export function checkedReading(draft: Draft): Outcome<Reading, NotWellFormed> {
+  const fault = rulesOf(draft).find(([, holds]) => !holds);
+  if (fault !== undefined) {
+    return refused({ problem: "not-well-formed", field: fault[0] });
+  }
+  return accepted({
+    ...draft,
+    total: mapped(draft.total, centavos),
+    receiver: partyOf(draft.receiver),
+    payer: partyOf(draft.payer),
+    items: draft.items.map((item) => ({ ...item, amount: centavos(item.amount) })),
+  });
+}
+
+/** Whether the items of `reading` add up to its total, and by how much they do not. */
+export function arithmeticOf(reading: Reading): Arithmetic {
+  if (reading.items.length === 0 || reading.total.state !== "read") {
+    return { itemsAddUp: "unknown" };
+  }
+  const difference = centavos(sum(reading.items.map((item) => item.amount)) - reading.total.value);
+  return difference === 0 ? { itemsAddUp: "yes" } : { itemsAddUp: "no", difference };
+}
+
+/** Every rule of `draft`, in the order of its fields. */
+function rulesOf(draft: Draft): readonly Rule[] {
+  return [
+    ...fieldRules("kind", draft.kind, () => true),
+    ...fieldRules("total", draft.total, isAmount),
+    ...fieldRules("date", draft.date, isDay),
+    ...partyRules("receiver", draft.receiver),
+    ...partyRules("payer", draft.payer),
+    ["items", draft.items.length <= mostItems],
+    ...draft.items.flatMap((item, index): readonly Rule[] => [
+      [`items[${index}].description`, isBounded(item.description, longestDescription)],
+      [`items[${index}].amount`, isAmount(item.amount)],
+      [`items[${index}].excerpt`, isBounded(item.excerpt, longestExcerpt)],
+    ]),
+  ];
+}
+
+/** The rules of a field: none unless it was read, and then its value's and its excerpt's. */
+function fieldRules<Value>(path: string, field: Field<Value>, valid: (value: Value) => boolean): readonly Rule[] {
+  return field.state === "read"
+    ? [
+        [`${path}.value`, valid(field.value)],
+        [`${path}.excerpt`, isBounded(field.excerpt, longestExcerpt)],
+      ]
+    : [];
+}
+
+function partyRules(path: string, party: Party): readonly Rule[] {
+  return [
+    ...fieldRules(`${path}.name`, party.name, (name) => isBounded(name, longestName)),
+    ...fieldRules(`${path}.taxNumber`, party.taxNumber, (taxNumber) => /^(\d{11}|\d{14})$/.test(digitsOf(taxNumber))),
+  ];
+}
+
+function partyOf(party: Party): Party {
+  return { name: party.name, taxNumber: mapped(party.taxNumber, digitsOf) };
+}
+
+/** The field with its value changed, when it was read. */
+function mapped<From, To>(field: Field<From>, change: (value: From) => To): Field<To> {
+  return field.state === "read" ? { ...field, value: change(field.value) } : field;
+}
+
+function isAmount(value: number): boolean {
+  return Number.isSafeInteger(value) && value > 0 && value <= largestAmount;
+}
+
+function isBounded(text: string, longest: number): boolean {
+  return text.trim() !== "" && text.length <= longest;
+}
+
+/** A tax number without its punctuation: the dots, dashes and slashes CPFs and CNPJs are printed with, and spaces. */
+function digitsOf(taxNumber: string): string {
+  return taxNumber.replace(/[\s./-]/g, "");
+}
