@@ -54,6 +54,29 @@ module.exports = {
       to: { path: "^src/intake/" },
     },
     {
+      name: "extraction-on-core-only",
+      comment:
+        "Extraction reaches the model with Node's built-ins and jose, which verifies the sign-in's ID token, and uses the core, and nothing else: no other part of the application and no other package.",
+      severity: "error",
+      from: { path: "^src/extraction/" },
+      to: { pathNot: "^src/(core|extraction)/|^node_modules/jose/", dependencyTypesNot: ["core"] },
+    },
+    {
+      name: "extraction-writes-no-file",
+      comment:
+        "The sign-in is kept in memory only: extraction uses no file system, so it can write no credential to disk.",
+      severity: "error",
+      from: { path: "^src/extraction/" },
+      to: { dependencyTypes: ["core"], path: "^(node:)?fs(/promises)?$" },
+    },
+    {
+      name: "nothing-below-on-extraction",
+      comment: "The core, the store and the connectors do not depend on extraction.",
+      severity: "error",
+      from: { path: "^src/(core|store|connectors)/" },
+      to: { path: "^src/extraction/" },
+    },
+    {
       name: "src-not-to-tests-or-scripts",
       comment: "Shipped code never depends on tests, on development scripts or on the programs that start it.",
       severity: "error",

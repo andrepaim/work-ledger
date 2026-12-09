@@ -1,12 +1,12 @@
-import { accepted, type Outcome, refused } from "../core/outcome.ts";
+import { accepted, type Outcome, refused } from "./outcome.ts";
 
-/** A field of a tool's answer, by its path, with what its value must be for a connector to read it. */
+/** A field of an answer, by its path, with what its value must be for the answer to be read. */
 export type Check = readonly [field: string, valid: (value: unknown) => boolean];
 
-/** The problem of an answer whose `field` is not what the connector reads. */
+/** The problem of an answer whose `field` is not what is read. */
 export type Unexpected = { readonly problem: "unexpected-answer"; readonly field: string };
 
-/** The text of a tool's answer read as JSON, or the problem of an answer that is not JSON. */
+/** The text of an answer read as JSON, or the problem of an answer that is not JSON. */
 export function parsed(text: string): Outcome<unknown, { readonly problem: "not-json" }> {
   try {
     return accepted(JSON.parse(text) as unknown);
@@ -15,7 +15,7 @@ export function parsed(text: string): Outcome<unknown, { readonly problem: "not-
   }
 }
 
-/** The problem of an answer whose `field` is missing or holds something else than the connector reads. */
+/** The problem of an answer whose `field` is missing or holds something else than what is read. */
 export function unexpected(field: string): Unexpected {
   return { problem: "unexpected-answer", field };
 }

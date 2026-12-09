@@ -39,6 +39,9 @@ out.
   run their source tools with Node's built-ins and use the core, and nothing else. The intake in `src/intake/` runs an
   import end to end with the core, the store and the connectors, and nothing else; none of them depends on it, and like
   the core it reads no clock and takes no randomness: the time and the import's id come from the caller.
+  Extraction in `src/extraction/` reaches the model with Node's built-ins and `jose`, which verifies the sign-in, and uses
+  the core, and nothing else; the core, the store and the connectors do not depend on it, and it imports no file system, so
+  nothing in it writes the sign-in to disk.
 - **Every acceptance claim has a test.** Each line of `docs/acceptance.md` ends with a `{#accept-...}` identifier that a test
   cites in its title. A claim with no test, or a test citing an identifier that does not exist, fails.
 
@@ -58,6 +61,19 @@ conversations and reads the one at the given position, by default the first, ove
 then imports that range twice into a database in memory. It prints only counts and facts about the read and the imports,
 never a text, name, phone number, identifier, file name or path. It is not
 one of the checks either.
+
+`npm run check:model [-- [--model <slug>] [--dry-run]]` tries the model on your own ChatGPT plan, through
+[Sign in with ChatGPT](docs/design.md#reaching-the-model): it prints an address on OpenAI's sign-in and tries to open it in
+your browser (with `wslview`, `explorer.exe` or `xdg-open`, whichever this machine has), waits up to five minutes for you to sign in and allow work-ledger to use
+your plan, lists the models your account may use, and asks the first one, or the one named, for the total of the
+[invented receipt](test/extraction/fixtures/README.md) five ways: as text, as an inline PNG, as an inline PDF, and as text
+and as the PNG with a JSON schema for the answer. Each gets a verdict: `PASS` when the answer gives the total, `REFUSED`
+with OpenAI's status, error code and parameter, or `FAIL` with what happened; a summary follows. The sign-in is kept in
+memory only and is revoked at OpenAI at the end, also after a failure or Ctrl-C, and the last line says whether OpenAI
+confirmed the revocation. It prints the sign-in address, the models' names and the model's answers about the invented
+receipt, never a token, a code or anything about the account. `--dry-run` runs the same code against a scripted stand-in
+for OpenAI on 127.0.0.1, without a browser; the stand-in refuses the PDF so that each kind of line shows. Only the owner
+of the plan can run it for real: it is not one of the checks.
 
 ## Setting up a machine
 

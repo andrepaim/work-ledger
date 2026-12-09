@@ -1,5 +1,4 @@
 import type { Attachment, Message, MessagesLeftOut } from "../core/conversation.ts";
-import { accepted, type Outcome, refused } from "../core/outcome.ts";
 import {
   type Check,
   fieldOf,
@@ -11,7 +10,8 @@ import {
   parsed,
   type Unexpected,
   unexpected,
-} from "./fields.ts";
+} from "../core/fields.ts";
+import { accepted, type Outcome, refused } from "../core/outcome.ts";
 import type { Run, Unanswered } from "./run.ts";
 
 /** What the preflight found: wacli can be read, and when its archive was last synchronised, if it ever was. */

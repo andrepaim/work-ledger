@@ -239,13 +239,15 @@ flowchart LR
 | **Core** | The financial model: validation, allocation arithmetic, the job's totals, lifecycles, matching candidates. Pure functions over values; time, identifiers and randomness come in as arguments. | Nothing |
 | **Store** | The SQLite schema and the transactions that read and write it. The rules of section 4 that a database can express are constraints, so no code path can break them: those about one row, and about a row and the one it refers to. Rules about sums across rows, such as rule 1, are checked by the core before anything is written. | Core |
 | **Connectors** | Run the source tools, page through results, and return what they read with source id, date, permitted fields and availability, which the core keeps as observations. A change in a tool is contained here. | Core |
-| **Extraction** | Reads the selected text, images and PDFs and returns structured fields, each with the excerpt or page supporting it and a mark on what was unreadable. Runs on the operator's own ChatGPT plan, behind an interface, with a scripted stand-in for tests. | Core |
+| **Extraction** | Reads the selected text, images and PDFs and returns structured fields, each with the excerpt or page supporting it and a mark on what was unreadable. Runs on the operator's own ChatGPT plan, behind an interface, with a scripted stand-in for tests. | Core; Node's built-ins and `jose` |
 | **Intake** | Runs an import end to end: asks a connector for what the source holds, hands what it read to the core, and writes the result through the store in one transaction, together with the proposals the core derives from it. One import of each source runs at a time. Takes no time and makes no identifier of its own: the time and the import's id come with the request, and the core derives the identifiers of the proposals from what they propose. | Core, store, connectors |
 | **API and screens** | Serve the summary and the detail, show permitted evidence, and take decisions. Only the backend reaches connectors, files and the database. | Core, store |
 
 The build checks these dependencies: a core module that imports a Node built-in, a package or another part of the
 application fails `lint`, as does any use of the clock, the environment, the network, the console or randomness there.
 Keeping the model pure is what lets it be tested exhaustively and replayed: the same inputs always give the same result.
+Extraction may use Node's built-ins and one package, `jose`, which verifies the sign-in's ID token, besides the core; it
+imports no file system, and the core, the store and the connectors do not depend on it.
 
 The import runs inside the backend process and is idempotent: every observation is stored under its source key,
 importing the same reading twice leaves the observations as the first import left them, a replacement of evidence
@@ -345,6 +347,68 @@ and pinned by the contract test:
   help speaks of tombstoned messages, so it probably leaves those out. The connector leaves out any such row it is given,
   as it does reactions, stickers and rows with neither text nor media, and counts each by reason.
 
+### Reaching the model
+
+Extraction reaches an OpenAI model through **Sign in with ChatGPT**, the flow that lets an application use the operator's
+own ChatGPT plan with no API key. The model access in `src/extraction/chatgpt/` is ported from Saldo's assistant
+(`packages/assistant/src/chatgpt/`), which uses it for text only. It is developed against a scripted stand-in for OpenAI on
+the loopback address, and no test reaches OpenAI.
+
+Read in Saldo's code and in OpenAI's pages on the flow (developers.openai.com/siwc, its pages "Registration and sign-in",
+"Accounts and sessions", "Models and inference", "Errors and recovery" and "Preview limitations"), and pinned by the
+tests:
+
+- The browser opens `https://auth.openai.com/api/accounts/authorize` with `client_id=dynamic_agent_client`, which registers
+  a new client for the host and is never the id used afterwards, an `agent_name_hint` (`work-ledger`), the host's
+  `ext_agent_host_id`, the scopes `openid profile email offline_access resource.invoke chatgpt.tokens.use.direct`,
+  `resource=https://api.openai.com/v1`, a fresh `state` and `nonce`, and PKCE with S256. The redirect is an HTTP
+  loopback address on `127.0.0.1`, "not `localhost`", where only the port may change between sign-ins; it is
+  `http://127.0.0.1:<port>/auth/callback`, and the same address is sent again in the exchange.
+- The callback carries `code`, `state` and the issued `client_id`, or `error=access_denied` when the person declines.
+  The code is exchanged at `https://auth.openai.com/api/accounts/oauth/token` by a form with the issued client, the
+  verifier, the redirect and the resource; no secret is needed. The ID token is verified against OpenAI's published keys
+  (`/.well-known/jwks.json`) for issuer, audience (the issued client), expiry and nonce. "A valid ID token alone does not
+  authorize ChatGPT plan usage": the token answer's scopes must include `chatgpt.tokens.use.direct`.
+- A refresh is the same form with `grant_type=refresh_token` and no scope, near the access token's expiry, serialised
+  because the refresh token rotates. `invalid_grant`, `invalid_refresh_token`, `token_expired`, `refresh_token_expired`,
+  `refresh_token_invalidated` and `refresh_token_reused` mean the tokens can never work again. Disconnecting revokes the
+  refresh token at the `revocation_endpoint` that `/.well-known/openid-configuration` names, with `token`,
+  `token_type_hint=refresh_token` and the client; "an empty HTTP 200" is success, and revoking does not delete the
+  registered client. When revocation is not confirmed the person is told to remove the access in ChatGPT's settings.
+- `GET https://api.openai.com/v1/models` lists `models`, each with a `slug` and a `visibility`; those with `list` may be
+  used. A call is `POST https://api.openai.com/v1/responses` with the access token as a bearer token; "Set `store: false`
+  and `stream: true`." The answer is an event stream: `response.output_text.delta` carries the text,
+  `response.completed` is the only success, and `response.incomplete`, `response.failed`, an `error` event and a stream
+  that breaks off are each a different ending.
+- "Text, images, and files are supported when the selected model accepts them." "Audio/video input, the Files upload API,
+  and the transcription API are not supported by this flow." Hosted tools such as file search and Code Interpreter are
+  not, so a call never offers a tool. Errors come as `{ error: { code, param } }`, or before the stream with a bare
+  `{ detail }`: `subscription_sharing_user_not_eligible` (403), `chatpass_v2_scope_not_authorized` and
+  `chatpass_v2_invalid_authorization_context` (403) mean plan use is not granted;
+  `subscription_sharing_usage_limit_exceeded` (429) a usage limit; `subscription_sharing_unsupported_capability` (400)
+  "an unsupported input, tool, execution feature, model, or service-tier override", named by `error.param`;
+  `subscription_sharing_invalid_user` (401) a sign-in no longer valid; `subscription_sharing_route_not_supported` (403) a
+  wrong method or address.
+
+The shapes of what is sent, read in OpenAI's API reference for creating a response
+(developers.openai.com/api/reference/resources/responses/methods/create) and its guides on images, PDF files and
+structured outputs, and never sent on this flow by any of the owner's projects before:
+
+- An image is a part `{ "type": "input_image", "image_url": "data:image/png;base64,..." }` of a user message's `content`,
+  beside `{ "type": "input_text", "text": ... }`; the reference describes `image_url` as "a fully qualified URL or base64
+  encoded image in a data URL", and the vision guide sends one as `data:image/jpeg;base64,...`. PNG, JPEG, WEBP and GIF
+  are accepted.
+- A file is a part `{ "type": "input_file", "filename": ..., "file_data": "data:application/pdf;base64,..." }`, as the PDF
+  guide sends one; the reference calls `file_data` "the content of the file to be sent to the model". Files are limited
+  to 50 MB per request, and reading a PDF's pages as images needs a model that accepts images.
+- Structured output is `text: { format: { type: "json_schema", name, schema, strict: true } }`, as the structured-outputs
+  guide's example sends it, with every property required and `additionalProperties: false`.
+
+What only a live run can confirm, and what `npm run check:model` exists to find out: whether this flow accepts an inline
+image, an inline PDF and `text.format` for the models offered to the account, as its preview limitations suggest for the
+first two and do not mention for the third; what it answers when it does not; and whether the exchange's answer always
+carries `expires_in` and `scope`, which the code requires, and the discovery a `revocation_endpoint`.
+
 **What the trial run on real data showed.** It was read-only, and its output stays outside the repository.
 
 - A large share of bank rows in a period can be pending card entries, and a few are in another currency. Filtering is not
@@ -375,7 +439,8 @@ API key and no separate bill. It receives the messages and documents of the job 
 names, amounts and document contents are sent to the model unmasked. It returns document type, amount, date, parties, items,
 suggested purpose, and the excerpt or page supporting each field. A quote received in the group can look like a receipt; in
 that doubt the item goes to review before counting as spending. The agent treats content as data and has no access to a
-shell, to sending messages or to bank operations.
+shell, to sending messages or to bank operations. How the model is reached is in
+[Reaching the model](#reaching-the-model).
 
 **Matching.** The system narrows candidates by job, owner, parties, direction and dates. The agent may suggest that a
 description such as "sand and gravel from that delivery" corresponds to two receipts. The core checks the arithmetic in
@@ -419,7 +484,8 @@ the date and the party of a proof of payment while keeping the file private.
 **What leaves the machine.** Extraction sends the messages and documents of the imported period to OpenAI, under the
 operator's personal ChatGPT account and that account's terms. Nothing is masked or replaced. This is a deliberate choice for
 a single-operator tool on a personal account, the same one Saldo makes for its assistant, and the screen that starts an
-import says so. The sign-in is kept encrypted on the machine and outside the database and its backups. Nothing else is sent
+import says so. The sign-in is kept encrypted on the machine and outside the database and its backups; until that store
+exists, it lives in memory only, for one run of `npm run check:model`, and is revoked when the run ends. Nothing else is sent
 anywhere: bank movements reach the model only where a matching suggestion needs them.
 
 Operational logs hold counts, internal ids and classes of error, never content. A backup is the database plus the referenced
@@ -459,10 +525,12 @@ nothing reaches. Rules a database can state are constraints as well as code.
 | 7b. Suggesting the replacement (done) | The rest of rule 7. Every import, in the same transaction, proposes replacing the missing evidence of every payment to re-link by each transaction the bank still brings from the same source and account, of the payment's amount, in the same direction, with the same bank's own description, dated within five days by UTC day, and supporting no payment: one proposal for each, holding that single change. The identifiers of the proposal and of the link it would add are derived from the link replaced and the transaction, so the same replacement is proposed once, even after the operator rejects it. The core counts days without a clock. No screen shows the proposals yet; proposals left over once another is confirmed, or once the evidence comes back, stay open until the operator rejects them, and confirming one is refused; a payment's origin and the job's declared total still do not follow its evidence. | `accept-relink-candidates`, `accept-relink-proposed-not-applied`, `accept-relink-proposed-once`, `accept-relink-operator-chooses` |
 | 8a. Reading conversations (done) | The wacli connector, read only: the runner now starts either tool, a preflight of the installed wacli, the list of direct and group conversations, and the read of one conversation's range page by page into ordinary messages with what wacli knows of their attachments, developed against recorded answers with invented content. `npm run check:wacli` tries it on the real installation and prints only counts. Nothing is stored and no attachment is downloaded. | `accept-chat-read-only`, `accept-chat-preflight`, `accept-chat-list-complete`, `accept-chat-read-complete`, `accept-chat-messages`, `accept-chat-contract-pinned` |
 | 8b. Keeping conversations (done) | Conversations in the core and the store, as 6b and 6c did for the bank: each import of a conversation's range is recorded with its result, each message is kept once as an observation under its source, conversation and id, an absence in the range is marked and never deleted, a change of content keeps the earlier one while a renamed sender or a downloaded file is not a change, and an import that does not hold together is refused. The intake reads the range from wacli and records the import with what it brought in one transaction, returns an import already recorded without asking wacli, says at which step a refused import stopped, and runs one import of a conversation at a time. A fourth migration step adds the two tables. `npm run check:wacli` also imports the real range twice into a database in memory and prints the counts. No screen calls it, no attachment is downloaded, and no conversation is tied to a job yet. | `accept-chat-import-idempotent`, `accept-chat-import-consistent`, `accept-chat-absence-is-marked`, `accept-chat-change-keeps-history`, `accept-chat-intake-whole`, `accept-chat-intake-repeatable`, `accept-chat-intake-one-at-a-time` |
+| 9a. Reaching the model (done) | The model access in a new part, `src/extraction/`, ported from Saldo's: Sign in with ChatGPT through the browser and a listener on 127.0.0.1, with the ID token verified with `jose` and the plan's scope required; the credential in memory only, behind an interface a later slice can back with an encrypted store, refreshed before it expires and revoked on disconnect; a streaming call whose input holds text, inline images and inline PDFs, with an optional JSON schema, that follows no redirect, carries no tool and retries a 401 once after a refresh; and OpenAI's refusals named. `npm run check:model` is the live probe: it asks for the total of an invented receipt as text, PNG and PDF and with a schema, and prints a verdict for each; it awaits the owner's sign-in, and until it runs nothing is known of images, PDFs or schemas on this flow. Nothing reads a document yet, nothing is stored and no screen shows it. | `accept-model-sign-in`, `accept-model-credential-in-memory`, `accept-model-call`, `accept-model-problems-named`, `accept-model-nothing-secret-printed` |
 
-After the summary screen the order is coarse and is settled at each review. Rule 7 is now complete and conversations are
-read and kept; what follows is downloading attachments; extraction behind its interface; matching suggestions; the rest
-of the API and one screen at a time; and the pilot run on a real closed period, with its data kept outside the
+After the summary screen the order is coarse and is settled at each review. Rule 7 is now complete, conversations are
+read and kept, and the model can be reached; what follows is the owner's run of the live probe, whose verdicts settle how
+documents reach the model (section 10); downloading attachments; extraction behind its interface; matching suggestions;
+the rest of the API and one screen at a time; and the pilot run on a real closed period, with its data kept outside the
 repository.
 
 ## 9. Planned acceptance claims
@@ -499,7 +567,7 @@ These are the claims the first three slices will prove. Later slices add theirs 
 
 | Question | Proposal and consequence |
 |---|---|
-| Which model reads receipts and messages? | Decided: the operator's own ChatGPT plan, through a ChatGPT sign-in, as Saldo's assistant already does in TypeScript. Content is sent unmasked (section 7). Still to check at the start of the extraction slice: that this sign-in accepts photos and PDFs of receipts, since Saldo sends only text. If it does not, the documents need a local text-recognition step first. |
+| Which model reads receipts and messages? | Decided: the operator's own ChatGPT plan, through a ChatGPT sign-in, as Saldo's assistant already does in TypeScript. Content is sent unmasked (section 7). Slice 9a built the access and a live probe, `npm run check:model`, which asks for the total of an invented receipt as text, as an inline PNG, as an inline PDF, and as text and PNG with a JSON schema; it waits for the owner to run it with their sign-in. Its verdicts decide the rest: if the PNG passes, photos of receipts go to the model as they are; if the PDF passes, so do PDFs, and if only the PNG does, a PDF is sent as images of its pages; if neither does, the documents need a local text-recognition step first. If the schema is refused, the fields come back as JSON asked for in the instructions and checked on arrival. |
 | What comes after slice 3: storage, or something to look at? | Decided: storage first, which is done, then a read-only summary screen over the invented Friday, so there is something visible before any connector exists. |
 | How does the bank connector guarantee it never writes to Saldo? | Require Saldo's current line and its read-only mode, and refuse to run without it. A trial showed that line migrates an existing database cleanly. Its earlier line has no such mode and migrates the database on start, so supporting it would mean copying the database and running the tool against the copy. |
 | Whose bank account is the source? | In the pilot, the client's, as evidence of what the contractor received. The product is meant to read the contractor's own account, and connecting it is the first step after the pilot. Until then the contractor's costs come only from what they record by hand. |

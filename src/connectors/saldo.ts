@@ -1,6 +1,4 @@
 import type { LeftOut, Movement } from "../core/bank.ts";
-import { centavos } from "../core/money.ts";
-import { accepted, type Outcome, refused } from "../core/outcome.ts";
 import {
   type Check,
   fieldOf,
@@ -12,7 +10,9 @@ import {
   parsed,
   type Unexpected,
   unexpected,
-} from "./fields.ts";
+} from "../core/fields.ts";
+import { centavos } from "../core/money.ts";
+import { accepted, type Outcome, refused } from "../core/outcome.ts";
 import type { Run, Unanswered } from "./run.ts";
 
 /** The movements of a whole period, and how the read went. */
