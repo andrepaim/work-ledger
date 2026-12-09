@@ -4,6 +4,7 @@
   "checkers": ["typescript"],
   "tsconfigFile": "tsconfig.json",
   "coverageAnalysis": "perTest",
+  "timeoutMS": 30000,
   "mutate": ["src/**/*.ts", "scripts/acceptance.ts"],
   "reporters": ["clear-text", "progress"],
   "thresholds": { "high": 100, "low": 100, "break": 100 },

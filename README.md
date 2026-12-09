@@ -24,6 +24,11 @@ fixture built with the product code is a function, or a value made for each test
 for it. `npm run mutate` warns when such mutants would take much of its time, with
 `Detected N static mutants (P% of total)`; the JSON reporter marks each mutant `static: true` or `false`.
 
+A mutant whose tests do not finish in time counts as caught, by timeout. That is right for a mutant that makes the
+code loop for ever, and wrong for one whose tests are only slow because every processor is busy: it could have
+survived. So each mutant is allowed thirty seconds beyond its tests' usual time, which leaves only the real loops timing
+out.
+
 ### Rules that `lint` enforces
 
 - **The core is pure.** `src/core/` computes from its arguments: it reads no clock, environment, network or file, takes no
