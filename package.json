@@ -23,6 +23,8 @@
     "check:wacli": "node bin/check-wacli.ts",
     "check:model": "node bin/check-model.ts",
     "check:reading": "node bin/check-reading.ts",
+    "conversations": "node bin/conversations.ts",
+    "import": "node bin/import.ts",
     "sign-in": "node bin/sign-in.ts",
     "sign-out": "node bin/sign-out.ts"
   },

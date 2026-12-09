@@ -15,6 +15,11 @@ export type ItemProposalRefusal = { readonly reason: "malformed"; readonly field
 /** Proposes the items of a range and says, in counts only, what it did. */
 export type ProposeItems = (request: ItemProposalRequest) => Outcome<ItemProposalReport, ItemProposalRefusal>;
 
+/** Why items cannot be proposed for `job`, if they cannot: it is blank. */
+export function jobRefusal(job: string): ItemProposalRefusal | undefined {
+  return job.trim() === "" ? { reason: "malformed", field: "job" } : undefined;
+}
+
 /**
  * The proposing of items in `store`: in one change, it works out from what the store holds which receipts read in the
  * range to propose as items of the job, and suggests each of them, or nothing when the change fails. A content already
@@ -23,8 +28,9 @@ export type ProposeItems = (request: ItemProposalRequest) => Outcome<ItemProposa
  */
 export function itemProposer(store: Store): ProposeItems {
   return (request) => {
-    if (request.job.trim() === "") {
-      return refused({ reason: "malformed", field: "job" });
+    const refusal = jobRefusal(request.job);
+    if (refusal !== undefined) {
+      return refused(refusal);
     }
     let report: ItemProposalReport | undefined;
     store.change((records) => {

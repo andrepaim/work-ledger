@@ -1,0 +1,387 @@
+import { describe, expect, it } from "vitest";
+import type { Listing, Problem } from "../../src/connectors/wacli.ts";
+import type { ConversationImport } from "../../src/core/conversation.ts";
+import { jobTimeZone, type PeriodRefusal } from "../../src/core/days.ts";
+import { accepted, type Outcome, refused } from "../../src/core/outcome.ts";
+import type { Proposal } from "../../src/core/proposals.ts";
+import type { ConversationRunReports, ConversationRunSteps } from "../../src/intake/conversation-run.ts";
+import type { ConversationIntakeRefusal } from "../../src/intake/conversations.ts";
+import {
+  conversationLines,
+  endLines,
+  keptStoreWords,
+  periodWords,
+  problemWords,
+  reportingSteps,
+  runEndedWell,
+} from "../../src/intake/run-report.ts";
+import type { KeptStoreProblem } from "../../src/store/kept-store.ts";
+import { fridayLeftOut, fridayRange } from "../connectors/wacli-support.ts";
+
+// Every report here is made up for the test, with invented counts; no name, text, id or path of an import is in one,
+// since the reports hold none.
+
+const imported: ConversationImport = {
+  id: "invented-import",
+  source: "wacli",
+  ...fridayRange,
+  at: "2026-01-10T12:30:00.000Z",
+  syncedAt: "2026-01-10T11:58:41Z",
+  rows: 12,
+  leftOut: fridayLeftOut,
+  result: { added: 8, changed: 1, missing: 2, returned: 3 },
+};
+
+const reports: ConversationRunReports = {
+  imported,
+  fetched: {
+    toFetch: 9,
+    fetched: 4,
+    unavailable: { 403: 2, 410: 1 },
+    notFetched: { "timed-out": 1 },
+    notRecorded: 0,
+    left: 1,
+    stopped: undefined,
+  },
+  read: {
+    toRead: 7,
+    read: { receipt: 2, quote: 1 },
+    unsupported: { "document-too-large": 1 },
+    failed: { "answer-not-json": 1 },
+    notRead: { "no-answer": 1 },
+    notRecorded: 0,
+    left: 1,
+    stopped: undefined,
+  },
+  proposed: { readings: 3, proposed: 2, alreadyProposed: 0, notProposed: { quote: 1 } },
+};
+
+const importLines = [
+  "Imported 12 rows of the period from wacli, whose archive was last synchronised at 2026-01-10T11:58:41Z.",
+  "  Messages: 8 new, 1 changed, 2 no longer there, 3 back again.",
+  "  Left out, not being messages: reactions 1, revoked 1, deleted for you 0, stickers 1, with neither text nor media 1.",
+];
+const fetchLines = [
+  "Fetched 4 of the 9 attachments to fetch.",
+  "  No longer served by WhatsApp, to try again later: status 403 2, status 410 1.",
+  "  Not fetched for now, to try again later: timed-out 1. Not recorded: 0. Left for a later run: 1.",
+];
+const readLines = [
+  "Of the 7 files to read, read: receipt 2, quote 1.",
+  "  Can never be sent: document-too-large 1. Answers that were not readings, to try again later: answer-not-json 1.",
+  "  Not read for now, to try again later: no-answer 1. Not recorded: 0. Left for a later run: 1.",
+];
+const proposeLines = [
+  "Proposed 2 items from the 3 documents read in the period, and 0 were proposed already.",
+  "  Not proposed, for a person to look at: quote 1.",
+];
+
+/** Steps that answer as given and keep each request they were given, to print what `reportingSteps` makes of them. */
+function answering(outcomes: {
+  readonly imported: Outcome<ConversationImport, ConversationIntakeRefusal>;
+  readonly fetched: Awaited<ReturnType<ConversationRunSteps["fetchAttachments"]>>;
+  readonly read: Awaited<ReturnType<ConversationRunSteps["readAttachments"]>>;
+  readonly proposed: ReturnType<ConversationRunSteps["proposeItems"]>;
+}) {
+  const asked: unknown[] = [];
+  const steps: ConversationRunSteps = {
+    importConversation: async (request) => {
+      asked.push(request);
+      return outcomes.imported;
+    },
+    fetchAttachments: async (request) => {
+      asked.push(request);
+      return outcomes.fetched;
+    },
+    readAttachments: async (request) => {
+      asked.push(request);
+      return outcomes.read;
+    },
+    proposeItems: (request) => {
+      asked.push(request);
+      return outcomes.proposed;
+    },
+  };
+  return { steps, asked };
+}
+
+/** Runs each step that `reportingSteps` makes of `steps` once, with `request`, and gives what each returned and printed. */
+async function printedBy(steps: ConversationRunSteps) {
+  const lines: string[] = [];
+  const reporting = reportingSteps(steps, (line) => lines.push(line));
+  const request = { id: "invented-import", ...fridayRange, job: "kitchen", at: imported.at };
+  const answers = [
+    await reporting.importConversation(request),
+    await reporting.fetchAttachments(request),
+    await reporting.readAttachments(request),
+    reporting.proposeItems(request),
+  ];
+  return { lines, answers, request };
+}
+
+const wholeOutcomes = {
+  imported: accepted(reports.imported),
+  fetched: accepted(reports.fetched),
+  read: accepted(reports.read),
+  proposed: accepted(reports.proposed),
+};
+
+describe("accept-run-steps-in-order: each step of a run is reported as it ends, in counts only", () => {
+  it("says what each step is about to do, then what its report holds, and passes the request and the answer on", async () => {
+    const { steps, asked } = answering(wholeOutcomes);
+
+    const { lines, answers, request } = await printedBy(steps);
+
+    expect(lines).toEqual([
+      "Importing the period's messages from wacli...",
+      ...importLines,
+      "Fetching their attachments...",
+      ...fetchLines,
+      "Reading the fetched files with the model...",
+      ...readLines,
+      "Proposing an item from each receipt read...",
+      ...proposeLines,
+    ]);
+    expect(answers).toEqual(Object.values(wholeOutcomes));
+    expect(asked).toEqual([request, request, request, request]);
+  });
+
+  it("says what a step is about to do and no more when it refuses, and passes its refusal on", async () => {
+    const outcomes = {
+      imported: refused({ step: "start", reason: "another-import-running" } as const),
+      fetched: refused({ reason: "another-fetch-running" } as const),
+      read: refused({ reason: "another-reading-running" } as const),
+      proposed: refused({ reason: "malformed", field: "job" } as const),
+    };
+
+    const { lines, answers } = await printedBy(answering(outcomes).steps);
+
+    expect(lines).toEqual([
+      "Importing the period's messages from wacli...",
+      "Fetching their attachments...",
+      "Reading the fetched files with the model...",
+      "Proposing an item from each receipt read...",
+    ]);
+    expect(answers).toEqual(Object.values(outcomes));
+  });
+
+  it("says when the archive was never synchronised, and what a fetch and a reading stopped at", async () => {
+    const outcomes = {
+      ...wholeOutcomes,
+      imported: accepted({ ...imported, syncedAt: undefined }),
+      fetched: accepted({ ...reports.fetched, unavailable: {}, notFetched: {}, stopped: "not-installed" as const }),
+      read: accepted({
+        ...reports.read,
+        read: {},
+        unsupported: {},
+        failed: {},
+        notRead: {},
+        stopped: "usage-limit" as const,
+      }),
+      proposed: accepted({ ...reports.proposed, notProposed: {} }),
+    };
+
+    const { lines } = await printedBy(answering(outcomes).steps);
+
+    expect(lines).toEqual([
+      "Importing the period's messages from wacli...",
+      "Imported 12 rows of the period from wacli, whose archive was never synchronised.",
+      ...importLines.slice(1),
+      "Fetching their attachments...",
+      "Fetched 4 of the 9 attachments to fetch.",
+      "  No longer served by WhatsApp, to try again later: none.",
+      "  Not fetched for now, to try again later: none. Not recorded: 0. Left for a later run: 1.",
+      "  Stopped: wacli cannot be used as it is (not-installed). What was fetched is read all the same.",
+      "Reading the fetched files with the model...",
+      "Of the 7 files to read, read: none.",
+      "  Can never be sent: none. Answers that were not readings, to try again later: none.",
+      "  Not read for now, to try again later: none. Not recorded: 0. Left for a later run: 1.",
+      "  Stopped: the model cannot be used now (usage-limit). What was read is proposed, and a later run reads the rest.",
+      "Proposing an item from each receipt read...",
+      proposeLines[0],
+      "  Not proposed, for a person to look at: none.",
+    ]);
+  });
+
+  it("says when the reading was interrupted", async () => {
+    const outcomes = { ...wholeOutcomes, read: accepted({ ...reports.read, stopped: "cancelled" as const }) };
+
+    const { lines } = await printedBy(answering(outcomes).steps);
+
+    expect(lines).toContain("  Interrupted. What was read is proposed, and a later run reads the rest.");
+  });
+});
+
+const suggested = (id: string, state: Proposal["state"]): Proposal => ({
+  id,
+  state,
+  version: 1,
+  changes: [],
+  decisions: [],
+});
+
+/** Proposals in every state: two wait for a decision, one suggested and one left pending. */
+const proposals = [
+  suggested("a", "suggested"),
+  suggested("b", "pending"),
+  suggested("c", "confirmed"),
+  suggested("d", "corrected"),
+  suggested("e", "rejected"),
+];
+
+describe("accept-run-stops-at-refusal: the end of a run names the step that stopped it, and says what waits for a decision", () => {
+  it("says how many proposals of the database wait for a decision, suggested or left pending, after a whole run", () => {
+    expect(endLines(accepted(reports), proposals)).toEqual(["2 proposals wait for a decision in the database."]);
+    expect(endLines(accepted(reports), [])).toEqual(["0 proposals wait for a decision in the database."]);
+  });
+
+  it.each<[string, Parameters<typeof endLines>[0], string]>([
+    [
+      "a blank job",
+      refused({ step: "start", refusal: { reason: "malformed", field: "job" } }),
+      "The job is blank: name the job the items are for. Nothing ran.",
+    ],
+    [
+      "an import that refused",
+      refused({ step: "import", refusal: { step: "start", reason: "another-import-running" } }),
+      "The run stopped at the import: another import of a conversation is running. Nothing was fetched, read or proposed.",
+    ],
+    [
+      "a fetch that refused",
+      refused({ step: "fetch", refusal: { reason: "another-fetch-running" }, reports }),
+      "The run stopped at the fetch: another fetch of attachments is running. Nothing was read or proposed.",
+    ],
+    [
+      "a reading that refused",
+      refused({ step: "read", refusal: { reason: "another-reading-running" }, reports }),
+      "The run stopped at the reading: another reading of files is running. Nothing was proposed.",
+    ],
+    [
+      "a proposing that refused",
+      refused({ step: "propose", refusal: { reason: "malformed", field: "job" }, reports }),
+      "The run stopped at the proposing: the job is blank.",
+    ],
+  ])("names the step and why after %s", (_what, answer, line) => {
+    expect(endLines(answer, proposals)).toEqual([line, "2 proposals wait for a decision in the database."]);
+  });
+
+  it.each<[string, ConversationIntakeRefusal, string]>([
+    [
+      "wacli could not be read",
+      { step: "read", problem: { problem: "not-signed-in" } },
+      "wacli could not be read: wacli is not signed in, or its session was revoked",
+    ],
+    [
+      "a message out of its range",
+      { step: "record", refusal: { reason: "outside-range", message: "3EB00000000000000001" } },
+      "what wacli gave does not hold together: outside-range",
+    ],
+    [
+      "a malformed instant",
+      { step: "record", refusal: { reason: "malformed-instant", field: "to" } },
+      "what wacli gave does not hold together: malformed-instant (to)",
+    ],
+  ])("says why an import refused when %s, naming no message", (_what, refusal, why) => {
+    expect(endLines(refused({ step: "import", refusal }), [])[0]).toBe(
+      `The run stopped at the import: ${why}. Nothing was fetched, read or proposed.`,
+    );
+  });
+
+  it("ends well only when every step ran and neither the fetch nor the reading stopped", () => {
+    expect(runEndedWell(accepted(reports))).toBe(true);
+    expect(runEndedWell(accepted({ ...reports, fetched: { ...reports.fetched, stopped: "not-json" } }))).toBe(false);
+    expect(runEndedWell(accepted({ ...reports, read: { ...reports.read, stopped: "signed-out" } }))).toBe(false);
+    expect(runEndedWell(refused({ step: "start", refusal: { reason: "malformed", field: "job" } }))).toBe(false);
+  });
+});
+
+describe("telling a problem of wacli in words that carry nothing of the data", () => {
+  it.each<[Problem, string]>([
+    [{ problem: "not-installed" }, "wacli is not installed"],
+    [{ problem: "no-answer" }, "wacli did not answer in time"],
+    [{ problem: "no-read-only-mode" }, "this wacli has no read-only mode"],
+    [{ problem: "not-signed-in" }, "wacli is not signed in, or its session was revoked"],
+    [{ problem: "refused", message: "sql: no rows in result set" }, "wacli refused"],
+    [{ problem: "not-json" }, "wacli answered with something that is not JSON"],
+    [
+      { problem: "unexpected-answer", field: "chats[0].kind" },
+      "wacli gave an unexpected answer in the field chats[0].kind",
+    ],
+    [{ problem: "invalid-range", field: "from" }, "the range's from is not a whole-second instant before its end"],
+    [{ problem: "incomplete", reason: "changed-during-read" }, "the read is incomplete: changed-during-read"],
+  ])("tells %j", (problem, words) => {
+    expect(problemWords(problem)).toBe(words);
+  });
+});
+
+describe("accept-database-private: a data folder that is not private is named, with what to do", () => {
+  it.each<[KeptStoreProblem, string]>([
+    [
+      { problem: "open-to-others", path: "/invented/data" },
+      "/invented/data is open to others: only you may read, write or enter it (chmod 700 for a folder, 600 for the database)",
+    ],
+    [{ problem: "not-a-folder", path: "/invented/data" }, "/invented/data is not a folder"],
+    [
+      { problem: "not-a-file", path: "/invented/data/work-ledger.db" },
+      "/invented/data/work-ledger.db is not a plain file",
+    ],
+  ])("tells %j", (problem, words) => {
+    expect(keptStoreWords(problem)).toBe(words);
+  });
+});
+
+describe("accept-period-in-job-time-zone: a period refused is told by the option at fault", () => {
+  it.each<[PeriodRefusal, string]>([
+    [{ reason: "not-a-day", field: "from" }, "--from is not a day written as YYYY-MM-DD"],
+    [{ reason: "not-a-day", field: "to" }, "--to is not a day written as YYYY-MM-DD"],
+    [{ reason: "period-reversed" }, "the period ends before it starts: --to is a day before --from"],
+    [
+      { reason: "beyond-the-calendar", field: "to" },
+      "--to is beyond the years 0000 to 9999 that an instant can be written in",
+    ],
+  ])("tells %j", (refusal, words) => {
+    expect(periodWords(refusal)).toBe(words);
+  });
+});
+
+describe("listing the conversations for the operator to choose one", () => {
+  const listing: Listing = {
+    conversations: [
+      {
+        id: "550000000000-1700000000@g.us",
+        kind: "group",
+        name: "Reforma da cozinha (inventada)",
+        lastMessageAt: "2026-01-10T01:30:00Z",
+      },
+      {
+        id: "5500000000001@s.whatsapp.net",
+        kind: "dm",
+        name: "Empreiteiro Inventado",
+        lastMessageAt: "2026-01-08T22:41:05Z",
+      },
+      { id: "5500000000003@s.whatsapp.net", kind: "dm", name: "Fornecedor\nInventado", lastMessageAt: undefined },
+      { id: "550000000000-1700000001@g.us", kind: "group", name: undefined, lastMessageAt: undefined },
+    ],
+    leftOut: { newsletter: 1, broadcast: 2, unknown: 3 },
+  };
+
+  it("lists each by its position, kind, name, the day of its last message in the job's time zone and its id, most recent first", () => {
+    expect(conversationLines(listing, jobTimeZone)).toEqual([
+      "4 direct and group conversations, most recent first. Give the id at the end of a line to npm run import as --conversation.",
+      '  1. group "Reforma da cozinha (inventada)", last message on 2026-01-09: 550000000000-1700000000@g.us',
+      '  2. direct "Empreiteiro Inventado", last message on 2026-01-08: 5500000000001@s.whatsapp.net',
+      '  3. direct "Fornecedor\\nInventado", no message: 5500000000003@s.whatsapp.net',
+      "  4. group with no name, no message: 550000000000-1700000001@g.us",
+      "Left out: newsletters 1, broadcast lists 2, of a kind wacli does not name 3.",
+    ]);
+  });
+
+  it("says when there is none", () => {
+    expect(
+      conversationLines({ conversations: [], leftOut: { newsletter: 0, broadcast: 0, unknown: 0 } }, jobTimeZone),
+    ).toEqual([
+      "0 direct and group conversations, most recent first. Give the id at the end of a line to npm run import as --conversation.",
+      "Left out: newsletters 0, broadcast lists 0, of a kind wacli does not name 0.",
+    ]);
+  });
+});

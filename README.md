@@ -97,6 +97,32 @@ runs the same code against the scripted stand-in on 127.0.0.1, on the invented s
 kept in the folder `WORK_LEDGER_DATA` names; the stand-in refuses the receipt's PDF, obeys the printed order, leaves the
 groups of the quote out and the terms of the two pages unread, so that each kind of line shows. Only the owner of the plan can run it for real: it is not one of the checks.
 
+### Importing a conversation
+
+`npm run conversations [-- --dry-run]` lists the direct and group conversations of the wacli installed on this machine,
+in its read-only mode, most recent first, one per line: its position, whether it is direct or a group, its name, the
+day of its last message in São Paulo, and its id, so you can find the id of the job's group. It prints your own
+conversations to your own terminal and nowhere else, and keeps nothing. `--dry-run` lists an invented archive instead.
+
+`npm run import -- --conversation <id> --from <day> --to <day> --job <name> [--model <slug>] [--dry-run]` runs one
+conversation's period from wacli to its proposals: it imports the messages of the period, fetches their attachments,
+reads the fetched files with the model on your own ChatGPT plan, and proposes an item of the job from each receipt
+read, which waits for a person to confirm it. The period is two days as `YYYY-MM-DD`, both included, in São Paulo's time;
+the id is the one `npm run conversations` gives. It uses the sign-in that `npm run sign-in` kept, opens no browser and
+does not sign out, and when no sign-in is kept it says to run `npm run sign-in` and fails; the model is the first one
+your account lists, or the one named. Everything is kept in the data folder (below): the database `work-ledger.db`, with
+mode 600, and the files fetched, each under the SHA-256 of its content, in its folder `attachments`, with mode 700; it
+refuses a data folder, an attachments folder or a database that anyone else may use. Run again on the same period, it
+picks up where the last run left off: it fetches and reads nothing already done and proposes nothing twice. It prints,
+as each step ends, what the step did in counts, then how many proposals wait for a decision: never a name, amount,
+text, id, hash or path of anything it imported or read, only the paths of the database and of the attachments folder.
+It exits non-zero when a step refused and stopped the run, or when the fetch or the reading stopped because wacli or
+the model access cannot be used; Ctrl-C stops it before the next file it would read, and what was read is proposed.
+`--dry-run` imports an invented conversation from a scripted wacli, whose attachments are the
+[invented documents](test/extraction/fixtures/README.md), and reads them with the scripted stand-in for OpenAI, on the
+invented sign-in and into the database of the folder `WORK_LEDGER_DATA` names. Only the owner can run it for real: it is
+not one of the checks.
+
 ### Keeping the sign-in
 
 `npm run sign-in` signs in through the browser as `npm run check:model` does, and keeps the sign-in so that later runs need
@@ -114,8 +140,9 @@ the next sign-in reuses so that ChatGPT's settings show one work-ledger. To remo
 deleting the file removes it from this machine only, and it stays valid at OpenAI until work-ledger's access is removed
 in ChatGPT's settings. Leave the file out of backups.
 
-Each of these has `--dry-run`, which answers from the stand-in. A dry run keeps its invented sign-in only in the folder
-`WORK_LEDGER_DATA` names, and refuses to run without it or with it naming the real data folder:
+Each of these has `--dry-run`, which answers from the stand-in. A dry run keeps its invented sign-in, and the import its
+database and files, only in the folder `WORK_LEDGER_DATA` names, and refuses to run without it or with it naming the
+real data folder:
 
 ```sh
 export WORK_LEDGER_DATA="$(mktemp -d)"
@@ -123,8 +150,12 @@ npm run sign-in -- --dry-run
 npm run sign-in -- --status --dry-run
 npm run check:model -- --kept --dry-run
 npm run check:reading -- --dry-run
+npm run conversations -- --dry-run
+npm run import -- --conversation 550000000000-1700000000@g.us --from 2026-01-09 --to 2026-01-09 --job cozinha --dry-run
 npm run sign-out -- --dry-run
 ```
+
+Running the import a second time shows it picking up where the first left off.
 
 ## Setting up a machine
 

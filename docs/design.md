@@ -261,10 +261,10 @@ flowchart LR
 | Part | Responsibility | May depend on |
 |---|---|---|
 | **Core** | The financial model: validation, allocation arithmetic, the job's totals, lifecycles, matching candidates. Pure functions over values; time, identifiers and randomness come in as arguments. | Nothing |
-| **Store** | The SQLite schema and the transactions that read and write it. The rules of section 4 that a database can express are constraints, so no code path can break them: those about one row, and about a row and the one it refers to. Rules about sums across rows, such as rule 1, are checked by the core before anything is written. | Core |
+| **Store** | The SQLite schema and the transactions that read and write it. The rules of section 4 that a database can express are constraints, so no code path can break them: those about one row, and about a row and the one it refers to. Rules about sums across rows, such as rule 1, are checked by the core before anything is written. Also opens the installation's database in the data folder, for its owner only. | Core |
 | **Connectors** | Run the source tools, page through results, and return what they read with source id, date, permitted fields and availability, which the core keeps as observations. A change in a tool is contained here. | Core |
 | **Extraction** | Reads the selected text, images and PDFs and returns structured fields, each with the excerpt or page supporting it and a mark on what was unreadable. Runs on the operator's own ChatGPT plan, behind an interface, with a scripted stand-in for tests. | Core; Node's built-ins and `jose` |
-| **Intake** | Runs an import end to end: asks a connector for what the source holds, hands what it read to the core, and writes the result through the store in one transaction, together with the proposals the core derives from it. One import of each source runs at a time. Also fetches the attachments of a conversation's range one after the other, and reads the files fetched one after the other through the reader of extraction, recording each outcome in a transaction of its own as it comes, one run of each at a time. Also proposes, in one transaction, an item from each receipt read in a conversation's range, for the job the operator names. Takes no time and makes no identifier of its own: the time and the import's id come with the request, and the core derives the identifiers of the proposals from what they propose. | Core, store, connectors; of extraction, the reader (`src/extraction/reader.ts`) only |
+| **Intake** | Runs an import end to end: asks a connector for what the source holds, hands what it read to the core, and writes the result through the store in one transaction, together with the proposals the core derives from it. One import of each source runs at a time. Also fetches the attachments of a conversation's range one after the other, and reads the files fetched one after the other through the reader of extraction, recording each outcome in a transaction of its own as it comes, one run of each at a time. Also proposes, in one transaction, an item from each receipt read in a conversation's range, for the job the operator names. Also runs those four, one after the other, for a conversation's range and a job. Takes no time and makes no identifier of its own: the time and the import's id come with the request, and the core derives the identifiers of the proposals from what they propose. | Core, store, connectors; of extraction, the reader (`src/extraction/reader.ts`) only |
 | **API and screens** | Serve the summary and the detail, show permitted evidence, and take decisions. Only the backend reaches connectors, files and the database. | Core, store |
 
 The build checks these dependencies: a core module that imports a Node built-in, a package or another part of the
@@ -273,16 +273,20 @@ Keeping the model pure is what lets it be tested exhaustively and replayed: the 
 Extraction may use Node's built-ins and one package, `jose`, which verifies the sign-in's ID token, besides the core;
 only one of its modules, the keeper that writes the sign-in to its file (`src/extraction/chatgpt/file-keeper.ts`),
 imports the file system, so no other module of extraction can write a credential to disk or read one from it; and the
-core, the store and the connectors do not depend on it. The intake uses one module of extraction, the reader: the
+core, the store and the connectors do not depend on it. The store uses the file system besides SQLite in one module,
+`src/store/kept-store.ts`, which makes the data folder and the database private to their owner before it opens them.
+The intake uses one module of extraction, the reader: the
 `Reader` interface it reads documents through, the standing of each problem a reader names, and the size of the
 largest document a reader sends. It does not reach the model access, the sign-in or the file keeper; a caller gives it
 a reader, already made.
 
-The import runs inside the backend process and is idempotent: every observation is stored under its source key,
-importing the same reading twice leaves the observations as the first import left them, a replacement of evidence
-already proposed is not proposed again, and repeating an import already recorded changes nothing. A week has tens of messages and movements, so an interrupted import is
-redone from the start of the range. Fetched attachments live in a private directory, each file under the SHA-256 of its
-content, which the database records for its message, and under which it keeps what reading the file gave.
+The import runs on the operator's machine, in the program that makes it, for now `npm run import`, and is idempotent:
+every observation is stored under its source key, importing the same reading twice leaves the observations as the
+first import left them, a replacement of evidence already proposed is not proposed again, and repeating an import
+already recorded changes nothing. A week has tens of messages and movements, so an interrupted import is redone from
+the start of the range. Fetched attachments live in the folder `attachments` of the data folder, private to the
+operator, each file under the SHA-256 of its content, which the database records for its message, and under which it
+keeps what reading the file gave.
 
 ### Contracts with the sources
 
@@ -364,7 +368,8 @@ and pinned by the contract test:
 - `--after` and `--before` both exclude their bound, and drop fractions of a second. A day given to them means its
   midnight in UTC whatever the machine's time zone, so `--before` a day excludes all of it. Messages carry their time in
   whole UTC seconds. The connector therefore reads a range of instants from its start, included, to its end, excluded,
-  passing `--after` one second before the start; a day in the job's time zone is the range from its start to the next's.
+  passing `--after` one second before the start; a day in the job's time zone is the range from its start to the next's,
+  which the core works out from the zone's rules (`instantsOf` in `src/core/days.ts`).
 - `messages list --limit` takes any value up to one less than 2^63 − 1, since wacli reads one row more to know whether
   another page follows. Every page that says more follows is full, and paging brings the same rows in the same order as
   one read. The cursor carries a revision of the archive: given after any change it is refused with
@@ -651,8 +656,9 @@ Nothing in the real run was above 166 KB, since WhatsApp shrinks photos, so the 
 The run kept nothing: the files and the readings were deleted after the audit.
 
 **Keeping readings, as built.** Slice 10b keeps what reading each fetched file gave, and reads the fetched files of a
-conversation's range. Nothing yet runs it against real attachments: the scripted reader stands in for the model in
-every test, and real photos and documents reach the model only when the owner says so, in the pilot.
+conversation's range. The scripted reader stands in for the model in every test; since slice 12a `npm run import`
+runs it on the attachments of a real conversation, and real photos and documents reach the model only when the owner
+runs it.
 
 - *The record* is the core's (`src/core/kept-readings.ts`, pure), one per content, under the SHA-256 the fetch
   recorded: read, with the reading, the slug of the model that read it and when; unsupported, when the file can never
@@ -730,6 +736,46 @@ decision every proposal takes, and no screen shows the proposals yet.
   each is due, stay in the reading. Who paid for the purchase and whether a reimbursement was asked are in the
   messages, which nothing reads yet.
 
+**One run from a conversation to its proposals, as built.** Slice 12a joins the four operations above into one run, and
+gives the operator two commands to make one on a database that lasts. No screen shows what it keeps yet.
+
+- *The period* is the core's (`instantsOf` in `src/core/days.ts`, pure): two days of the job's time zone,
+  `America/Sao_Paulo`, both included, become the range of instants the sources take, from the first instant of the
+  first day, included, to the first instant of the day after the last, excluded, in whole UTC seconds. Each day takes
+  the offset the zone's rules give it, which Node's `Intl` holds, and never a constant: Brazil has had no summer time
+  since 2019, but a day of its summer time, such as 10 November 2018, starts at 02:00 UTC; the day summer time began
+  starts at 01:00 local time, since its midnight never came, and has 23 hours; the day it ended has 25; and a day of
+  1900 starts at 03:06:28 UTC, in local mean time. Where a midnight comes twice, the day starts at the first. A day
+  that is not one is refused by its name, and so is a period that ends before it starts, or whose range would begin
+  before year 0 or end after 9999, which no instant the sources write can say. The day of a conversation's last message
+  is told in the same zone (`dayIn`).
+- *The run* (`conversationRun` in `src/intake/conversation-run.ts`) takes the four operations, made on the same store,
+  and for a request with the conversation's range, the id of its import, the job, the time and a signal, imports the
+  range, fetches its attachments, reads the files fetched there, passing the signal on, and proposes the items of the
+  range for the job, each once the one before has ended, and none with a limit. A step that refuses, an import refused
+  at one of its own steps or a fetch or a reading refused because another is running, stops the run, which names that
+  step and what it said, with the reports of the steps before it. A fetch or a reading that stopped part-way, because
+  wacli or the model access cannot be used or because the run was interrupted, does not: the next step runs on what
+  there is. So a reading stopped by a limit of the plan still has what it read proposed, and a later run reads the
+  rest; proposing is a local transaction, so it runs after an interruption too. A blank job is refused before anything
+  runs, by the proposing's own rule (`jobRefusal`), so a run never imports and reads only to fail at the end. The answer
+  is the four reports as the steps gave them, and nothing else.
+- *The database* (`openKeptStore` in `src/store/kept-store.ts`) is `work-ledger.db` in the data folder, beside the
+  folder `attachments`, where the files fetched are kept, private to their owner as section 7 says. It is in the store,
+  the part that keeps the records, since neither the intake nor the core may touch the file system.
+- *The commands.* `npm run conversations` lists the direct and group conversations wacli knows, for the operator to find
+  the id of the job's group. `npm run import` makes the run, with the time now and an id made of the conversation, the
+  range and that time, so each run is an import of its own and reads its range again; on the sign-in `npm run sign-in`
+  kept and the model `npm run check:reading` would pick. It prints each step's report as the step ends, in counts
+  only, then how many proposals of the database wait for a decision, and exits non-zero when a step stopped the run or
+  the fetch or the reading stopped because wacli or the model access cannot be used. What both print is worded in
+  `src/intake/run-report.ts`, which is tested; the programs parse arguments, wire and print. Each has a dry run on an
+  invented archive whose attachments are the invented documents, with the stand-in answering for OpenAI.
+- *Known limits.* Nothing ties the conversation to the job: the operator names both at each run. Runs are not guarded
+  as a whole: each step refuses one of its own kind already running, so a second run at the same time stops at its
+  first busy step. What a run reports is counts; which items were proposed, and from which documents, waits for the
+  review screen. The first real run is the owner's.
+
 **Matching.** The system narrows candidates by job, owner, parties, direction and dates. The agent may suggest that a
 description such as "sand and gravel from that delivery" corresponds to two receipts. The core checks the arithmetic in
 centavos and that the amounts are still available. A combination that adds up exactly can be a coincidence. In the pilot
@@ -781,9 +827,10 @@ the date and the party of a proof of payment while keeping the file private.
 operator's personal ChatGPT account and that account's terms. Nothing is masked or replaced. This is a deliberate choice for
 a single-operator tool on a personal account, the same one Saldo makes for its assistant, and the screen that starts an
 import says so. Nothing else is sent anywhere: bank movements reach the model only where a matching suggestion needs them.
-A run of readings sends each fetched image and document of the range as it is, one at a time, and nothing yet runs it
-on real attachments. What reading a document gave is kept in the database whole, with its excerpts and remarks, as the
-evidence proposals rest on: an item proposed from a receipt names its reading by the hash of the content read.
+A run of readings sends each fetched image and document of the range as it is, one at a time; `npm run import` runs
+one on the period the operator names, and the owner makes its first real run. What reading a document gave is kept
+in the database whole, with its excerpts and remarks, as the evidence proposals rest on: an item proposed from a
+receipt names its reading by the hash of the content read.
 
 **The sign-in.** The operator decided how it is kept: in one file, `sign-in.json`, in the operator's data folder,
 outside the repository, and never in the database, the repository or a log. The data folder is `$WORK_LEDGER_DATA` when
@@ -798,14 +845,20 @@ from the file; deleting the file removes it only from the machine, and it stays 
 work-ledger's access is removed in ChatGPT's settings. `npm run check:model` without `--kept` signs in for its run only,
 in memory, and revokes the sign-in when the run ends.
 
-Operational logs hold counts, internal ids and classes of error, never content. A backup is the database plus the referenced
-attachments, restricted to the operator; it leaves out `sign-in.json`, which holds a working credential and which a new
-sign-in replaces. Disconnecting a source stops new reads. Removing imported data states which documents and settlements will
-lose their evidence.
+**The records.** The database, `work-ledger.db`, and the files fetched, in the folder `attachments`, are kept in the
+same data folder as the sign-in, and the same way: the folders are created with mode 700 and the database with mode
+600, which SQLite gives its journal too, and a folder or a database with any permission for anyone else is refused, by
+its path, before anything is created or opened, until it is put right. Neither is encrypted, for the reason the
+sign-in is not. A dry run keeps its own in the folder `WORK_LEDGER_DATA` names, never in the real data folder.
+
+Operational logs hold counts, internal ids and classes of error, never content; `npm run import` prints counts only. A
+backup is `work-ledger.db` and the folder `attachments`, restricted to the operator; it leaves out `sign-in.json`, which
+holds a working credential and which a new sign-in replaces. Disconnecting a source stops new reads. Removing imported
+data states which documents and settlements will lose their evidence.
 
 **No real data in the repository.** Code, tests, fixtures, documents and commit messages contain no real names, messages,
 documents, identifiers or amounts. Fixtures are invented and marked as such. Real imports, attachments and the application's
-database live outside the repository, in the operator's data directory.
+database live outside the repository, in the operator's data folder.
 
 ## 8. How it gets built
 
@@ -845,15 +898,18 @@ nothing reaches. Rules a database can state are constraints as well as code.
 | 10c. Remarks, and subtotals as lines (done) | The two faults of the first run on real documents. A reading holds its remarks, what else the document says that matters for the books, each the text of an excerpt as written, in the document's order, at most 300 characters and at most 20, refused whole by the remark's path otherwise; they are in the core's type and in the schema sent with the request and checked on the answer, so the store keeps them with the rest. An eighth migration step gives each reading kept before them an empty list. The instructions say that a document of several pages is one document to read whole, that lines given only as groups with a subtotal each are one line per group, and that the subtotals of groups whose lines are given are left out; they say what a remark is and what it is not. Two more invented documents, a quote of three groups with only their subtotals and a receipt of two pages with its terms of payment on the second, and the live check reads all seven and also checks, where an entry says so, the number of items, that they add up to the total, and that some remark holds given words. Nothing reads the remarks yet: item proposals do not use them. | `accept-reading-remarks`, `accept-reading-kept-without-remarks`, and `accept-reading-request` and `accept-reading-live-check` extended |
 | 11a. Items in the ledger (done) | The economic item, as a purchase for a job, in the core and the store: its amount, what was bought, the day when known, the supplier's name and tax number when known, and the readings that support it by their hashes, each field checked and refused by name. Recording one records no payment and no obligation and changes no total (rule 4). A reimbursement is recorded only for an item of its job that the ledger holds, in the core and through a foreign key in the database, and the invented Friday gives each reimbursement the receipt it names. A proposal can record an item, all or nothing with its other changes. A seventh migration step adds the two tables and builds `obligations` again, and refuses a database holding a reimbursement, naming it, since no earlier version kept its item. Nothing reads a reading into an item, the item has no category, stage or bearer of the cost yet, and no screen shows it. | `accept-item-recorded`, `accept-item-proves-no-payment`, `accept-reimbursement-item-exists`, `accept-item-by-proposal`, an example added to `accept-store-refuses-invalid-rows`, and the refused migration added to `accept-store-migrates` |
 | 11b. Proposing items from receipts (done) | For a conversation's range and a job the operator names, one proposal of an item from each receipt read with its total among the range's fetched images and documents, by the same rule of range, missing and distinct content as the files to read. The item comes from the reading alone: the total, the date when read and never the message's day, the receiver's name and tax number, each when read, the lines' descriptions joined in order or, with no line, the words that say what the document is, cut to 200 characters with an ellipsis and never through a character, and the content read as its evidence; it is always one the ledger accepts. A quote, a proof of payment, another document, a document whose kind was not read and a receipt with no total are not proposed, and are counted by why. The proposal's and the item's identifiers derive from the SHA-256 of the content read, so a content is proposed once, whatever the run, the conversation or the job, and a rejected proposal is not made again. The intake suggests them in one transaction, all or none, refuses a blank job by name and reports counts only; the store needed nothing new. The reading's line is now the type `Line`, apart from the ledger's `Item`. Nothing is recorded until a person confirms, no screen shows the proposals, nothing ties a conversation to a job, and no payment, obligation or match is proposed. | `accept-item-proposed-from-receipt`, `accept-item-proposal-only-receipts`, `accept-item-proposed-once`, `accept-item-proposal-confirms` |
+| 12a. One run from a conversation to its proposals (done) | The operation that runs the import of a conversation's range, the fetching of its attachments, the reading of the files fetched and the proposing of items for a job, in that order and none with a limit, and reports each step as it gave it. A step that refuses stops the run and is named, with the reports of the steps before it; a fetch or a reading that stopped part-way does not, and what was read is proposed, also after the model access stopped the reading; a blank job is refused before anything runs. The period is two days of the job's time zone, both included, turned in the core into the range of instants the sources take, by the zone's own rules for each day. The database `work-ledger.db` and the folder `attachments` are kept in the data folder for their owner only, and refused by path when anyone else may use them. `npm run conversations` lists the conversations for the operator to find the job's group, and `npm run import` runs a period on the kept database and the kept sign-in, printing counts only, step by step, and how many proposals wait for a decision; both have a dry run on an invented archive and the stand-in. No screen shows the proposals yet, and nothing ties a conversation to a job. | `accept-run-steps-in-order`, `accept-run-stops-at-refusal`, `accept-run-goes-on-with-what-there-is`, `accept-run-repeatable`, `accept-period-in-job-time-zone`, `accept-database-private` |
 
 After the summary screen the order is coarse and is settled at each review. Rule 7 is now complete, conversations are
 read and kept, the attachments of a range are fetched and the state of each is kept, the model can be reached with a
 sign-in kept between runs and takes photos, PDFs and a schema for its answer, one document can be read into checked
 fields and remarks, the fetched files of a range are read and what each gave is kept by its content, the ledger keeps the items
-that receipts show, which reimbursements point at, and an item is proposed from each receipt read; what follows is
-reading the messages of a conversation, which is where a reimbursement request and who paid up front come from;
-matching suggestions; the review screens, the rest of the API and one screen at a time; and the pilot run on a real
-closed period, with its data kept outside the repository.
+that receipts show, which reimbursements point at, an item is proposed from each receipt read, and one run takes a
+conversation's period from wacli to those proposals on a database kept in the data folder; what follows is the review
+screen over the kept database, where a person sees each document beside its reading and decides its proposal; reading
+the messages of a conversation, which is where a reimbursement request and who paid up front come from; the parties,
+and matching payments to the bank; the rest of the API and one screen at a time; and the pilot run on a real closed
+period, with its data kept outside the repository.
 
 ## 9. Planned acceptance claims
 
