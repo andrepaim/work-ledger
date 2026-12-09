@@ -38,8 +38,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - part: core records
+            files: "src/core/conversation.ts,src/core/kept-readings.ts,src/core/reading.ts,src/core/shape.ts,src/core/bank.ts,src/core/days.ts,src/core/fields.ts"
           - part: core
-            files: "src/core/**/*.ts"
+            files: "src/core/**/*.ts,!src/core/conversation.ts,!src/core/kept-readings.ts,!src/core/reading.ts,!src/core/shape.ts,!src/core/bank.ts,!src/core/days.ts,!src/core/fields.ts"
           - part: connectors
             files: "src/connectors/**/*.ts"
           - part: extraction
