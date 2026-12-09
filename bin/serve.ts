@@ -1,0 +1,68 @@
+import { parseArgs } from "node:util";
+import { keptFile } from "../src/connectors/kept-files.ts";
+import { keptStoreWords } from "../src/intake/run-report.ts";
+import { openKeptStore } from "../src/store/kept-store.ts";
+import { serve } from "../src/web/server.ts";
+import { folderOrExit, print } from "./model-access.ts";
+
+// Serves the database kept in the data folder, and the files kept beside it, on the loopback address only: the
+// documents read, each beside what was read from it, and with a business named, the summary of each job as that
+// business sees it. It reads and changes nothing else, and reaches neither wacli nor OpenAI.
+// Usage: node bin/serve.ts [--business <name>] [--port <n>] [--dry-run]
+//   --business   the business whose view a job's summary shows; without it the summaries are left out
+//   --port       the port on 127.0.0.1, by default 4320; 0 takes any free one
+//   --dry-run    serves the database of the folder WORK_LEDGER_DATA names, the one `npm run import -- --dry-run`
+//                filled, never the real data folder.
+
+const usage = "usage: node bin/serve.ts [--business <name>] [--port <n>] [--dry-run]";
+let options: { readonly business: string | undefined; readonly port: number; readonly dryRun: boolean };
+try {
+  const { values } = parseArgs({
+    options: {
+      business: { type: "string" },
+      port: { type: "string", default: "4320" },
+      "dry-run": { type: "boolean", default: false },
+    },
+  });
+  const port = Number(values.port);
+  if (!/^\d{1,5}$/.test(values.port) || port > 65_535) {
+    throw new Error(usage);
+  }
+  options = { business: values.business, port, dryRun: values["dry-run"] };
+} catch {
+  console.error(usage);
+  process.exit(2);
+}
+
+const folder = folderOrExit(options.dryRun);
+const kept = openKeptStore(folder);
+if (!kept.ok) {
+  console.error(`${keptStoreWords(kept.refusal)}.`);
+  process.exit(1);
+}
+const { store, database, attachments } = kept.value;
+print(`Database: ${database}`);
+print(`Attachments: ${attachments}`);
+if (options.dryRun) {
+  print("Dry run: the database of the folder WORK_LEDGER_DATA names, never the real one.");
+}
+if (options.business === undefined) {
+  print("No --business named: the jobs' summaries are left out.");
+}
+
+const running = await serve(store, {
+  business: options.business,
+  port: options.port,
+  file: (hash) => keptFile(attachments, hash),
+});
+print(`work-ledger serves the kept database at ${running.url}`);
+print("Press Ctrl+C to stop.");
+
+for (const signal of ["SIGINT", "SIGTERM"] as const) {
+  process.once(signal, () => {
+    void running.close().then(() => {
+      store.close();
+      process.exit(0);
+    });
+  });
+}

@@ -1,12 +1,36 @@
+import { createHash } from "node:crypto";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
-import { afterEach, describe, expect, it } from "vitest";
+import { join } from "node:path";
+import { afterAll, afterEach, describe, expect, it } from "vitest";
+import { keptFile } from "../../src/connectors/kept-files.ts";
+import { recordAttachment, recordConversationImport } from "../../src/core/conversation.ts";
+import { recordReading } from "../../src/core/kept-readings.ts";
 import { type Payment, recordPayment } from "../../src/core/ledger.ts";
 import { demoBusiness, friday } from "../../src/demo/friday.ts";
 import { openStore, type Store } from "../../src/store/store.ts";
 import { type Running, serve } from "../../src/web/server.ts";
-import { reais } from "../core/support.ts";
+import { fridayMessages } from "../connectors/wacli-support.ts";
+import { chatReading, fetchedFile } from "../core/conversation-support.ts";
+import { readFile } from "../core/reading-support.ts";
+import { accepted, reais } from "../core/support.ts";
+import { invented } from "../intake/dry-run.ts";
+import { temporaryFolder } from "../temp.ts";
+import { gravel, quote, readingOf } from "./support.ts";
 
-type Answer = { readonly status: number; readonly headers: Readonly<Record<string, unknown>>; readonly body: string };
+// The databases here are in memory, and the kept files in a folder made for these tests: all hold invented data only,
+// the invented Friday and the invented receipt's picture and PDF.
+
+const root = temporaryFolder("server");
+afterAll(() => rmSync(root, { recursive: true, force: true }));
+let folders = 0;
+
+type Answer = {
+  readonly status: number;
+  readonly headers: Readonly<Record<string, unknown>>;
+  readonly body: string;
+  readonly bytes: Buffer;
+};
 
 /** One request to the running application, with full control of the headers sent. */
 function ask(url: string, options: { readonly method?: string; readonly host?: string } = {}): Promise<Answer> {
@@ -20,6 +44,7 @@ function ask(url: string, options: { readonly method?: string; readonly host?: s
           status: response.statusCode ?? 0,
           headers: response.headers,
           body: Buffer.concat(parts).toString("utf8"),
+          bytes: Buffer.concat(parts),
         }),
       );
     });
@@ -118,11 +143,12 @@ describe("accept-local-only: the application answers only on this machine, to re
     });
   });
 
-  it("tells the browser to load nothing from elsewhere, keep no copy, and close the connection", async () => {
+  it("tells the browser to load nothing but its own stylesheet, images and frames, keep no copy, and close the connection", async () => {
     const { running } = await start();
 
     expect((await ask(running.url)).headers).toMatchObject({
-      "content-security-policy": "default-src 'none'; style-src 'self'; base-uri 'none'; form-action 'none'",
+      "content-security-policy":
+        "default-src 'none'; style-src 'self'; img-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'none'",
       "x-content-type-options": "nosniff",
       "referrer-policy": "no-referrer",
       "cache-control": "no-store",
@@ -139,5 +165,115 @@ describe("accept-local-only: the application answers only on this machine, to re
       headers: { "content-type": "text/plain; charset=utf-8" },
       body: "Erro interno.",
     });
+  });
+});
+
+const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
+const photo = () => invented("receipt.png");
+const document = () => invented("receipt.pdf");
+
+/**
+ * A database holding the Friday's messages, the gravel's photo fetched as the invented receipt's picture and the quote
+ * as its PDF, both read; and a folder of its own keeping both files under their hashes, with mode 600.
+ */
+function keptFriday(): { readonly store: Store; readonly attachments: string } {
+  folders += 1;
+  const attachments = join(root, `attachments-${folders}`);
+  mkdirSync(attachments, { mode: 0o700 });
+  for (const bytes of [photo(), document()]) {
+    writeFileSync(join(attachments, sha256(bytes)), bytes, { mode: 0o600 });
+  }
+  const store = openStore(":memory:");
+  store.change((records) => {
+    const imported = accepted(recordConversationImport(records.conversations, chatReading("import-1", fridayMessages)));
+    const photoFetched = accepted(recordAttachment(imported, fetchedFile(gravel, sha256(photo()))));
+    const conversations = accepted(recordAttachment(photoFetched, fetchedFile(quote, sha256(document()))));
+    const readings = [sha256(photo()), sha256(document())].reduce(
+      (kept, hash) => accepted(recordReading(kept, conversations, readFile(hash, readingOf()))),
+      records.readings,
+    );
+    return { ok: true, value: { ...records, conversations, readings } };
+  });
+  return { store, attachments };
+}
+
+async function serving(store: Store, options: Partial<Parameters<typeof serve>[1]> = {}): Promise<Running> {
+  const running = await serve(store, { port: 0, ...options });
+  open.push({ store, running });
+  return running;
+}
+
+describe("accept-file-served-by-content: the application sends a kept file as its content shows, never cached or sniffed", () => {
+  it.each([
+    ["the picture", photo, "image/png"],
+    ["the PDF", document, "application/pdf"],
+  ])("sends %s kept under its hash, byte for byte, as the type its content shows", async (_what, bytes, type) => {
+    const { store, attachments } = keptFriday();
+    const running = await serving(store, { file: (hash) => keptFile(attachments, hash) });
+
+    const answer = await ask(`${running.url}arquivos/${sha256(bytes())}`);
+
+    expect(answer.status).toBe(200);
+    expect(answer.headers["content-type"]).toBe(type);
+    expect(new Uint8Array(answer.bytes)).toEqual(bytes());
+  });
+
+  it("tells the browser not to guess its type, keep a copy or send a referrer, and sends no content security policy", async () => {
+    const { store, attachments } = keptFriday();
+    const running = await serving(store, { file: (hash) => keptFile(attachments, hash) });
+
+    const answer = await ask(`${running.url}arquivos/${sha256(document())}`);
+
+    expect(answer.headers).toMatchObject({
+      "x-content-type-options": "nosniff",
+      "referrer-policy": "no-referrer",
+      "cache-control": "no-store",
+      connection: "close",
+    });
+    expect(answer.headers["content-security-policy"]).toBeUndefined();
+  });
+
+  it("does not find a kept file whose content changed since it was kept, nor show it on its page", async () => {
+    const { store, attachments } = keptFriday();
+    const running = await serving(store, { file: (hash) => keptFile(attachments, hash) });
+    const hash = sha256(photo());
+    writeFileSync(join(attachments, hash), "invented other content");
+
+    expect(await ask(`${running.url}arquivos/${hash}`)).toMatchObject({ status: 404 });
+    expect((await ask(`${running.url}documentos/${hash}`)).body).toContain(
+      '<p class="missing">O arquivo não está aqui',
+    );
+  });
+
+  it("shows a document's page with its picture, under the pages' own policy", async () => {
+    const { store, attachments } = keptFriday();
+    const running = await serving(store, { file: (hash) => keptFile(attachments, hash) });
+    const hash = sha256(photo());
+
+    const page = await ask(`${running.url}documentos/${hash}`);
+
+    expect(page.body).toContain(`<img src="/arquivos/${hash}" alt="O documento">`);
+    expect(page.headers["content-security-policy"]).toBe(
+      "default-src 'none'; style-src 'self'; img-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'none'",
+    );
+  });
+
+  it("finds no file when it is given no way to read them, as the demonstration is", async () => {
+    const { store } = keptFriday();
+    const running = await serving(store);
+    const hash = sha256(photo());
+
+    expect(await ask(`${running.url}arquivos/${hash}`)).toMatchObject({ status: 404 });
+    expect((await ask(`${running.url}documentos/${hash}`)).body).toContain(
+      '<p class="missing">O arquivo não está aqui',
+    );
+  });
+
+  it("serves the documents without a business, and no summary", async () => {
+    const { store } = keptFriday();
+    const running = await serving(store);
+
+    expect(await ask(`${running.url}documentos`)).toMatchObject({ status: 200 });
+    expect((await ask(running.url)).body).toContain("Nenhum negócio foi informado");
   });
 });

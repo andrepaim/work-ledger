@@ -1,3 +1,4 @@
+import { type DocumentType, documentTypeOf } from "../core/document-type.ts";
 import type { FailedProblem, UnsupportedProblem } from "../core/kept-readings.ts";
 import { accepted, type Outcome, refused } from "../core/outcome.ts";
 import { checkedReading, draftSchema, type NotWellFormed, type Reading } from "../core/reading.ts";
@@ -95,24 +96,11 @@ export function standingOf(problem: ReadingProblem): Standing {
   }
 }
 
-/** The types of document the reader sends, told by their first bytes. */
-export type DocumentType = "image/png" | "image/jpeg" | "application/pdf";
-
 /**
  * The largest document the reader sends, 15 MiB. The flow's own limit is not known; OpenAI documents 50 MB of files per
  * request, and a document grows by a third when it is sent inline in base64.
  */
 export const largestDocument = 15_728_640;
-
-/** The type of `document` by the signature it starts with, PNG, JPEG or PDF, or nothing for anything else. */
-export function documentTypeOf(document: Uint8Array): DocumentType | undefined {
-  const signatures: readonly (readonly [DocumentType, readonly number[]])[] = [
-    ["image/png", [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]],
-    ["image/jpeg", [0xff, 0xd8, 0xff]],
-    ["application/pdf", [0x25, 0x50, 0x44, 0x46, 0x2d]],
-  ];
-  return signatures.find(([, signature]) => signature.every((byte, index) => document[index] === byte))?.[0];
-}
 
 /**
  * A reader that asks `model` through `client`. A document is sent as it is, an image as an image and a PDF as a file

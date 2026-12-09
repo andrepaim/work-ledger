@@ -1,7 +1,8 @@
 import { createServer, type IncomingMessage } from "node:http";
 import type { AddressInfo } from "node:net";
+import { refused } from "../core/outcome.ts";
 import type { Store } from "../store/store.ts";
-import { type Response, respond } from "./respond.ts";
+import { type FileReader, type Response, respond } from "./respond.ts";
 
 /** The application while it is serving. */
 export type Running = {
@@ -9,27 +10,29 @@ export type Running = {
   close(): Promise<void>;
 };
 
-const plain = "text/plain; charset=utf-8";
-
-/** Sent with every answer: load nothing from elsewhere, keep no copy, and do not hold the connection open. */
-const headers = {
-  "content-security-policy": "default-src 'none'; style-src 'self'; base-uri 'none'; form-action 'none'",
-  "x-content-type-options": "nosniff",
-  "referrer-policy": "no-referrer",
-  "cache-control": "no-store",
-  connection: "close",
+/**
+ * What `serve` serves: the business whose view a job's summary shows, when one is named; the port; and how to read a
+ * kept file by its hash, without which no file is found.
+ */
+export type ServeOptions = {
+  readonly business?: string | undefined;
+  readonly port: number;
+  readonly file?: FileReader;
 };
 
+const plain = "text/plain; charset=utf-8";
+
 /**
- * Serves the records of `store` as `business` sees them, on the loopback address only. A `port` of 0 takes any free
- * port; `url` says which.
+ * Serves the records of `store` as `options.business` sees them, and the kept files `options.file` reads, on the
+ * loopback address only. A `port` of 0 takes any free port; `url` says which.
  */
-export function serve(store: Store, options: { readonly business: string; readonly port: number }): Promise<Running> {
+export function serve(store: Store, options: ServeOptions): Promise<Running> {
   const server = createServer((request, response) => {
     const { port } = server.address() as AddressInfo;
-    const answer = answerTo(request, port, store, options.business);
-    response.writeHead(answer.status, { ...headers, "content-type": answer.type });
-    response.end(answer.body);
+    void answerTo(request, port, store, options).then((answer) => {
+      response.writeHead(answer.status, headersOf(answer));
+      response.end(answer.body);
+    });
   });
   return new Promise((resolve, reject) => {
     server.once("error", reject);
@@ -44,17 +47,46 @@ export function serve(store: Store, options: { readonly business: string; readon
 }
 
 /**
+ * The headers of an answer. Every one tells the browser not to guess its type, keep a copy or send a referrer, and
+ * closes the connection. A page or another text may load nothing but the application's own stylesheet, its images, and
+ * its PDF in a frame. A kept file is a PNG, a JPEG or a PDF, which runs no script of the page, and carries no content
+ * security policy: one that sandboxes it keeps Chrome from showing a PDF at all.
+ */
+function headersOf(answer: Response): Readonly<Record<string, string>> {
+  const always = {
+    "content-type": answer.type,
+    "x-content-type-options": "nosniff",
+    "referrer-policy": "no-referrer",
+    "cache-control": "no-store",
+    connection: "close",
+  };
+  return typeof answer.body === "string"
+    ? {
+        ...always,
+        "content-security-policy":
+          "default-src 'none'; style-src 'self'; img-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'none'",
+      }
+    : always;
+}
+
+/**
  * Answers only a request addressed to this application by its own name. A page of another site that points a name
  * of its own at this machine is refused before anything is read.
  */
-function answerTo(request: IncomingMessage, port: number, store: Store, business: string): Response {
+async function answerTo(
+  request: IncomingMessage,
+  port: number,
+  store: Store,
+  options: ServeOptions,
+): Promise<Response> {
   const { host } = request.headers;
   if (host !== `127.0.0.1:${port}` && host !== `localhost:${port}`) {
     return { status: 403, type: plain, body: "Endereço não permitido." };
   }
   try {
     const { pathname } = new URL(String(request.url), "http://localhost");
-    return respond(store.read(), business, { method: String(request.method), path: pathname });
+    const view = { business: options.business, file: options.file ?? (async () => refused(undefined)) };
+    return await respond(store.read(), view, { method: String(request.method), path: pathname });
   } catch {
     return { status: 500, type: plain, body: "Erro interno." };
   }

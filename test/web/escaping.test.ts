@@ -1,0 +1,252 @@
+import fc from "fast-check";
+import { describe, expect, it } from "vitest";
+import type { Message } from "../../src/core/conversation.ts";
+import type { Records } from "../../src/store/rows.ts";
+import { respond } from "../../src/web/respond.ts";
+import { fetchedFile } from "../core/conversation-support.ts";
+import { failedFile, readFile } from "../core/reading-support.ts";
+import {
+  contents,
+  forwarded,
+  gravel,
+  holding,
+  itemProposal,
+  kept,
+  png,
+  proposedItem,
+  readingOf,
+  recordsOf,
+  sand,
+} from "./support.ts";
+
+// Whatever a reading, a message or a proposal holds was written by the model or by a stranger in a chat. Every text
+// here is invented, and some of it is markup on purpose.
+
+/** Text as a page must show it: each character that markup gives a meaning to, written as its reference. */
+const asText = (text: string) =>
+  text
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
+
+/** Every text a page of the documents shows from the records, by where it comes from. */
+type Texts = {
+  readonly kindExcerpt: string;
+  readonly totalExcerpt: string;
+  readonly dateExcerpt: string;
+  readonly receiverName: string;
+  readonly receiverNameExcerpt: string;
+  readonly receiverTaxNumberExcerpt: string;
+  readonly payerName: string;
+  readonly payerNameExcerpt: string;
+  readonly payerTaxNumberExcerpt: string;
+  readonly lineDescription: string;
+  readonly lineExcerpt: string;
+  readonly remark: string;
+  readonly senderName: string;
+  readonly sender: string;
+  readonly text: string;
+  readonly caption: string;
+  readonly model: string;
+  readonly field: string;
+  readonly job: string;
+  readonly description: string;
+  readonly supplierName: string;
+  readonly supplierTaxNumber: string;
+};
+
+/**
+ * Records whose texts are `texts`: the gravel's photo, read and proposed, sent by a named sender with words and
+ * forwarded by one known only by number with a caption; and the sand's photo, whose reading failed at a field.
+ */
+function recordsHolding(texts: Texts): Records {
+  const said = <const Value>(value: Value, excerpt: string) => ({ state: "read", value, excerpt }) as const;
+  const reading = readingOf({
+    kind: said("receipt", texts.kindExcerpt),
+    total: said(48000, texts.totalExcerpt),
+    date: said("2026-01-14", texts.dateExcerpt),
+    receiver: {
+      name: said(texts.receiverName, texts.receiverNameExcerpt),
+      taxNumber: said("00000000000", texts.receiverTaxNumberExcerpt),
+    },
+    payer: {
+      name: said(texts.payerName, texts.payerNameExcerpt),
+      taxNumber: said("00000000000000", texts.payerTaxNumberExcerpt),
+    },
+    items: [{ description: texts.lineDescription, amount: 48000, excerpt: texts.lineExcerpt }],
+    remarks: [texts.remark],
+  });
+  const named: Message = { ...gravel, senderName: texts.senderName, text: texts.text };
+  const numbered: Message = {
+    ...forwarded,
+    senderName: undefined,
+    sender: texts.sender,
+    text: undefined,
+    attachment: { kind: "image", mimeType: "image/png", fileName: undefined, caption: texts.caption, onMachine: true },
+  };
+  const item = proposedItem(contents.gravel, {
+    job: texts.job,
+    description: texts.description,
+    supplierName: texts.supplierName,
+    supplierTaxNumber: texts.supplierTaxNumber,
+  });
+  return recordsOf({
+    observations: [kept(named), kept(numbered), kept(sand)],
+    attachments: [
+      fetchedFile(named, contents.gravel),
+      fetchedFile(numbered, contents.gravel),
+      fetchedFile(sand, contents.sand),
+    ],
+    readings: [
+      readFile(contents.gravel, reading, { model: texts.model }),
+      { ...failedFile(contents.sand, "answer-of-another-shape", texts.field), model: texts.model },
+    ],
+    proposals: [itemProposal(item)],
+  });
+}
+
+/** The list of documents and the page of each of the two, as served for `records`. */
+async function pagesOf(records: Records): Promise<readonly string[]> {
+  const file = holding({ [contents.gravel]: png });
+  const paths = ["/documentos", `/documentos/${contents.gravel}`, `/documentos/${contents.sand}`];
+  const answers = await Promise.all(
+    paths.map((path) => respond(records, { business: undefined, file }, { method: "GET", path })),
+  );
+  return answers.map(({ body }) => String(body));
+}
+
+const tagsOf = (page: string) => page.match(/<[^>]*>/g);
+
+/** Text that is not blank and at most `longest` long, often full of the characters markup gives a meaning to. */
+const someText = (longest: number) =>
+  fc
+    .oneof(
+      fc.string({
+        unit: fc.constantFrom("<", ">", "&", '"', "'", "/", "=", " ", "\n", "a", "é"),
+        minLength: 1,
+        maxLength: 24,
+      }),
+      fc.string({ unit: "binary", minLength: 1, maxLength: 24 }),
+    )
+    .filter((text) => text.trim() !== "" && text.length <= longest);
+
+const someTexts: fc.Arbitrary<Texts> = fc.record({
+  kindExcerpt: someText(300),
+  totalExcerpt: someText(300),
+  dateExcerpt: someText(300),
+  receiverName: someText(200),
+  receiverNameExcerpt: someText(300),
+  receiverTaxNumberExcerpt: someText(300),
+  payerName: someText(200),
+  payerNameExcerpt: someText(300),
+  payerTaxNumberExcerpt: someText(300),
+  lineDescription: someText(200),
+  lineExcerpt: someText(300),
+  remark: someText(300),
+  senderName: someText(200),
+  sender: someText(200),
+  text: someText(300),
+  caption: someText(300),
+  model: fc.stringMatching(/^[!-~]{1,30}$/),
+  field: someText(200),
+  job: someText(200),
+  description: someText(200),
+  supplierName: someText(200),
+  supplierTaxNumber: someText(20),
+});
+
+/** Texts that are all `text`. */
+function everyText(text: string): Texts {
+  return {
+    kindExcerpt: text,
+    totalExcerpt: text,
+    dateExcerpt: text,
+    receiverName: text,
+    receiverNameExcerpt: text,
+    receiverTaxNumberExcerpt: text,
+    payerName: text,
+    payerNameExcerpt: text,
+    payerTaxNumberExcerpt: text,
+    lineDescription: text,
+    lineExcerpt: text,
+    remark: text,
+    senderName: text,
+    sender: text,
+    text,
+    caption: text,
+    model: text,
+    field: text,
+    job: text,
+    description: text,
+    supplierName: text,
+    supplierTaxNumber: text,
+  };
+}
+
+const hostile = `<script>alert("x")</script> & 'co'`;
+const written = "&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt; &amp; &#39;co&#39;";
+
+describe("accept-pages-show-text-as-text: what a reading, a message or a proposal holds is shown as text, never as markup", () => {
+  it("shows markup in a field, a line, a remark, a sender and a caption as the text it is", async () => {
+    const records = recordsHolding({
+      kindExcerpt: "CUPOM",
+      totalExcerpt: "TOTAL",
+      dateExcerpt: "Data",
+      receiverName: hostile,
+      receiverNameExcerpt: "<b>Depósito</b>",
+      receiverTaxNumberExcerpt: "CNPJ",
+      payerName: "Cliente",
+      payerNameExcerpt: "Cliente",
+      payerTaxNumberExcerpt: "CPF",
+      lineDescription: "<img src=x onerror=alert(1)>",
+      lineExcerpt: "Brita</td></tr></table><table>",
+      remark: '"><iframe src="//elsewhere.example">',
+      senderName: hostile,
+      sender: "5500000000001@s.whatsapp.net",
+      text: "Nota",
+      caption: "<a href='//elsewhere.example'>nota</a>",
+      model: "invented-model-a",
+      field: "items[0].<x>",
+      job: "cozinha",
+      description: "Brita",
+      supplierName: "Depósito",
+      supplierTaxNumber: "00000000000000",
+    });
+    const [list, gravelPage, sandPage] = await pagesOf(records);
+
+    expect(list).toContain(`<td>09/01/2026</td><td>${written}</td>`);
+    expect(gravelPage).toContain(
+      `<dt>Recebedor</dt><dd>${written}<span class="excerpt">&lt;b&gt;Depósito&lt;/b&gt;</span></dd>`,
+    );
+    expect(gravelPage).toContain(
+      "<tr><td>&lt;img src=x onerror=alert(1)&gt;" +
+        '<span class="excerpt">Brita&lt;/td&gt;&lt;/tr&gt;&lt;/table&gt;&lt;table&gt;</span></td>',
+    );
+    expect(gravelPage).toContain(
+      '<li class="excerpt">&quot;&gt;&lt;iframe src=&quot;//elsewhere.example&quot;&gt;</li>',
+    );
+    expect(gravelPage).toContain(`<li><p><strong>${written}</strong>, 09/01/2026 às 12:05</p>`);
+    expect(gravelPage).toContain('<p class="excerpt">&lt;a href=&#39;//elsewhere.example&#39;&gt;nota&lt;/a&gt;</p>');
+    expect(sandPage).toContain("no campo <code>items[0].&lt;x&gt;</code>");
+    for (const page of [list, gravelPage, sandPage]) {
+      expect(page).not.toMatch(/<script|<b>|<img src=x|<iframe src="\/\/|<a href='/);
+    }
+  });
+
+  it("shows any text in every field as itself, leaving the page's markup and attributes as they are", async () => {
+    const neutral = await pagesOf(recordsHolding(everyText("x")));
+
+    await fc.assert(
+      fc.asyncProperty(someTexts, async (texts) => {
+        const pages = await pagesOf(recordsHolding(texts));
+
+        expect(pages.map(tagsOf)).toEqual(neutral.map(tagsOf));
+        for (const text of Object.values(texts)) {
+          expect(pages.some((page) => page.includes(asText(text)))).toBe(true);
+        }
+      }),
+    );
+  });
+});

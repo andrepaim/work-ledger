@@ -17,8 +17,29 @@ dt { color: #57606a; }
 dd { margin: 0; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .note { color: #57606a; font-size: 0.9rem; margin: 0.5rem 0 0; }
 ul { padding-left: 1.25rem; }
+main.wide { max-width: 72rem; }
+main.wide > dl { max-width: 24rem; }
+nav a { margin-right: 1rem; }
+table { border-collapse: collapse; width: 100%; background: #fff; }
+th, td { text-align: left; vertical-align: top; padding: 0.4rem 0.6rem; border-bottom: 1px solid #dedcd6; }
+.amount { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.beside { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1rem; align-items: start; }
+@media (max-width: 50rem) { .beside { grid-template-columns: minmax(0, 1fr); } }
+.file img { display: block; max-width: 100%; height: auto; }
+.file iframe { display: block; width: 100%; height: 80vh; border: 1px solid #dedcd6; }
+dl.fields { grid-template-columns: auto minmax(0, 1fr); }
+dl.fields dd { text-align: left; white-space: normal; }
+h3 { font-size: 0.95rem; margin: 1rem 0 0.25rem; }
+.excerpt { display: block; white-space: pre-wrap; overflow-wrap: anywhere; color: #57606a; font-size: 0.9rem; border-left: 3px solid #dedcd6; padding-left: 0.5rem; margin: 0.25rem 0; }
+.missing { color: #8a5a00; }
+.remarks, .messages { list-style: none; padding-left: 0; }
+code { overflow-wrap: anywhere; }
 `;
 
+/**
+ * `text` as a page shows it, in its content or in an attribute: each character that markup gives a meaning to is
+ * written as its reference, so nothing in it becomes markup.
+ */
 export function escapeHtml(text: string): string {
   return text
     .replaceAll("&", "&amp;")
@@ -33,10 +54,20 @@ export function jobPath(job: string): string {
   return `/obras/${encodeURIComponent(job)}`;
 }
 
-export function jobsPage(jobs: readonly string[]): string {
+/**
+ * The home page: the jobs, each linking to its summary, or when no business is named, how to name the one whose view
+ * the summaries show; and the documents read.
+ */
+export function jobsPage(jobs: readonly string[] | undefined): string {
+  return page("Obras", `<h1>Obras</h1>${jobsList(jobs)}<p><a href="/documentos">Documentos lidos</a></p>`);
+}
+
+function jobsList(jobs: readonly string[] | undefined): string {
+  if (jobs === undefined) {
+    return "<p>Nenhum negócio foi informado: para ver o resumo das obras, abra a aplicação com --business e o nome do negócio.</p>";
+  }
   const links = jobs.map((job) => `<li><a href="${escapeHtml(jobPath(job))}">${escapeHtml(job)}</a></li>`);
-  const list = links.length === 0 ? "<p>Nenhuma obra ainda.</p>" : `<ul>${links.join("")}</ul>`;
-  return page("Obras", `<h1>Obras</h1>${list}`);
+  return links.length === 0 ? "<p>Nenhuma obra ainda.</p>" : `<ul>${links.join("")}</ul>`;
 }
 
 export function summaryPage(job: string, totals: JobTotals): string {
@@ -75,11 +106,12 @@ function flow(amounts: Flow, reimbursements: string): string {
   return `<p class="total">${formatReais(amounts.total)}</p><dl>${shown.join("")}</dl>${declared}`;
 }
 
-function page(title: string, body: string): string {
+/** A page of the application, titled `title`, holding `body`; a wide one has room for a table or two columns. */
+export function page(title: string, body: string, wide = false): string {
   return (
     `<!doctype html>\n<html lang="pt-BR"><head><meta charset="utf-8">` +
     `<meta name="viewport" content="width=device-width, initial-scale=1">` +
     `<title>${escapeHtml(title)}</title><link rel="stylesheet" href="/estilo.css"></head>` +
-    `<body><main>${body}</main></body></html>\n`
+    `<body><main${wide ? ' class="wide"' : ""}>${body}</main></body></html>\n`
   );
 }

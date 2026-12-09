@@ -1,0 +1,143 @@
+import { type ChildProcess, spawn } from "node:child_process";
+import { createHash } from "node:crypto";
+import { existsSync, rmSync, writeFileSync } from "node:fs";
+import { request } from "node:http";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterAll, describe, expect, it, onTestFinished } from "vitest";
+import { recordAttachment, recordConversationImport } from "../../src/core/conversation.ts";
+import { recordReading } from "../../src/core/kept-readings.ts";
+import { openKeptStore } from "../../src/store/kept-store.ts";
+import { fridayMessages } from "../connectors/wacli-support.ts";
+import { chatReading, fetchedFile } from "../core/conversation-support.ts";
+import { readFile } from "../core/reading-support.ts";
+import { accepted } from "../core/support.ts";
+import { invented } from "../intake/dry-run.ts";
+import { temporaryFolder } from "../temp.ts";
+import { gravel, readingOf } from "./support.ts";
+
+// The program `npm run serve` runs, started as that command starts it, on data folders made for these tests that hold
+// the invented Friday and the invented receipt's picture. Its environment holds only the folders named here, so it
+// can never find the real data folder.
+
+const root = temporaryFolder("serve-command");
+afterAll(() => rmSync(root, { recursive: true, force: true }));
+let folders = 0;
+
+const repository = fileURLToPath(new URL("../../", import.meta.url));
+const photo = () => invented("receipt.png");
+const photoHash = () => createHash("sha256").update(photo()).digest("hex");
+
+/** A data folder of its own, kept as `npm run import` keeps one: the Friday's messages and the gravel's photo, read. */
+function dataFolder(): string {
+  folders += 1;
+  const folder = join(root, `data-${folders}`);
+  const kept = accepted(openKeptStore(folder));
+  writeFileSync(join(kept.attachments, photoHash()), photo(), { mode: 0o600 });
+  kept.store.change((records) => {
+    const imported = accepted(recordConversationImport(records.conversations, chatReading("import-1", fridayMessages)));
+    const conversations = accepted(recordAttachment(imported, fetchedFile(gravel, photoHash())));
+    const readings = accepted(recordReading(records.readings, conversations, readFile(photoHash(), readingOf())));
+    return { ok: true, value: { ...records, conversations, readings } };
+  });
+  kept.store.close();
+  return folder;
+}
+
+/** What the program printed, and how it ended once it did. */
+type Started = { readonly child: ChildProcess; readonly url: string | undefined; output: string; errors: string };
+
+/**
+ * Starts the program with `args` in an environment that holds only `environment` and the path, and waits until it
+ * prints the address it serves or ends. It is interrupted when the test ends, if it is still running.
+ */
+function started(args: readonly string[], environment: Readonly<Record<string, string>>): Promise<Started> {
+  const child = spawn(process.execPath, ["bin/serve.ts", ...args], {
+    cwd: repository,
+    env: { PATH: process.env["PATH"] ?? "", ...environment },
+  });
+  const ended = new Promise<void>((resolve) => child.once("close", () => resolve()));
+  onTestFinished(async () => {
+    if (child.exitCode === null && child.signalCode === null) {
+      child.kill("SIGINT");
+      await ended;
+    }
+  });
+  const run: Started = { child, url: undefined, output: "", errors: "" };
+  return new Promise((resolve) => {
+    child.stdout.on("data", (part: Buffer) => {
+      run.output += part.toString("utf8");
+      const url = /http:\/\/127\.0\.0\.1:\d+\//.exec(run.output)?.[0];
+      if (url !== undefined) {
+        resolve({ ...run, url });
+      }
+    });
+    child.stderr.on("data", (part: Buffer) => {
+      run.errors += part.toString("utf8");
+    });
+    void ended.then(() => resolve(run));
+  });
+}
+
+/** The status and body of a GET to `url`. */
+function get(url: string): Promise<{ readonly status: number; readonly body: Buffer }> {
+  return new Promise((resolve, reject) => {
+    request(url, (response) => {
+      const parts: Buffer[] = [];
+      response.on("data", (part: Buffer) => parts.push(part));
+      response.on("end", () => resolve({ status: response.statusCode ?? 0, body: Buffer.concat(parts) }));
+    })
+      .on("error", reject)
+      .end();
+  });
+}
+
+describe("accept-serve-kept-database: npm run serve serves the database kept in the data folder, on the loopback address only", () => {
+  it("serves the data folder's database and its kept files, with the business named, until interrupted", async () => {
+    const folder = dataFolder();
+    const run = await started(["--port", "0", "--business", "contractor"], { WORK_LEDGER_DATA: folder, HOME: root });
+    const url = run.url ?? "";
+
+    expect(url).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/$/);
+    expect(run.output).toContain(`Database: ${join(folder, "work-ledger.db")}`);
+    expect((await get(`${url}documentos`)).body.toString("utf8")).toContain(
+      `<a href="/documentos/${photoHash()}">Recibo</a>`,
+    );
+    expect(new Uint8Array((await get(`${url}arquivos/${photoHash()}`)).body)).toEqual(photo());
+    expect((await get(url)).body.toString("utf8")).toContain("<p>Nenhuma obra ainda.</p>");
+
+    const ended = new Promise((resolve) => run.child.once("close", resolve));
+    run.child.kill("SIGINT");
+    expect(await ended).toBe(0);
+  });
+
+  it("in a dry run, serves the folder WORK_LEDGER_DATA names, saying so, and with no business no summary", async () => {
+    const folder = dataFolder();
+    const run = await started(["--dry-run", "--port", "0"], { WORK_LEDGER_DATA: folder, HOME: root });
+
+    expect(run.output).toContain("Dry run: the database of the folder WORK_LEDGER_DATA names, never the real one.");
+    expect((await get(`${run.url ?? ""}documentos/${photoHash()}`)).body.toString("utf8")).toContain(
+      `<img src="/arquivos/${photoHash()}" alt="O documento">`,
+    );
+    expect((await get(run.url ?? "")).body.toString("utf8")).toContain("Nenhum negócio foi informado");
+  });
+
+  it("refuses a dry run with no folder of its own, before opening or creating anything", async () => {
+    const home = join(root, "home");
+    const run = await started(["--dry-run", "--port", "0"], { HOME: home });
+
+    expect(run.child.exitCode).toBe(2);
+    expect(run.url).toBeUndefined();
+    expect(run.errors).toContain("set WORK_LEDGER_DATA to one");
+    expect(existsSync(home)).toBe(false);
+  });
+
+  it("refuses a port that is not one, before opening anything", async () => {
+    const folder = join(root, "never-made");
+    const run = await started(["--port", "4320x"], { WORK_LEDGER_DATA: folder, HOME: root });
+
+    expect(run.child.exitCode).toBe(2);
+    expect(run.errors).toContain("usage: node bin/serve.ts [--business <name>] [--port <n>] [--dry-run]");
+    expect(existsSync(folder)).toBe(false);
+  });
+});

@@ -241,7 +241,8 @@ the first schema does not implement them.
 
 A local web application in TypeScript on Node, with its own SQLite database and a browser interface. It runs on the
 operator's machine, listens on the loopback address only, and answers only requests addressed to it by its own name. The
-backend builds each page; the browser runs no script and loads nothing from elsewhere.
+backend builds each page; the browser runs no script and loads nothing from elsewhere: a page loads only the
+application's own stylesheet, and a document's page the document's own file, as a picture or as a PDF in a frame.
 
 ```mermaid
 flowchart LR
@@ -265,7 +266,7 @@ flowchart LR
 | **Connectors** | Run the source tools, page through results, and return what they read with source id, date, permitted fields and availability, which the core keeps as observations. A change in a tool is contained here. | Core |
 | **Extraction** | Reads the selected text, images and PDFs and returns structured fields, each with the excerpt or page supporting it and a mark on what was unreadable. Runs on the operator's own ChatGPT plan, behind an interface, with a scripted stand-in for tests. | Core; Node's built-ins and `jose` |
 | **Intake** | Runs an import end to end: asks a connector for what the source holds, hands what it read to the core, and writes the result through the store in one transaction, together with the proposals the core derives from it. One import of each source runs at a time. Also fetches the attachments of a conversation's range one after the other, and reads the files fetched one after the other through the reader of extraction, recording each outcome in a transaction of its own as it comes, one run of each at a time. Also proposes, in one transaction, an item from each receipt read in a conversation's range, for the job the operator names. Also runs those four, one after the other, for a conversation's range and a job. Takes no time and makes no identifier of its own: the time and the import's id come with the request, and the core derives the identifiers of the proposals from what they propose. | Core, store, connectors; of extraction, the reader (`src/extraction/reader.ts`) only |
-| **API and screens** | Serve the summary and the detail, show permitted evidence, and take decisions. Only the backend reaches connectors, files and the database. | Core, store |
+| **API and screens** | Serve the summary and the detail, show permitted evidence, and take decisions. Only the backend reaches connectors, files and the database. As built (slice 13a), they serve the summary of a job and the documents read beside their readings, read the database through the store and a kept file only through the way to read one by its hash that their program gives them, and take no decision yet. | Core, store |
 
 The build checks these dependencies: a core module that imports a Node built-in, a package or another part of the
 application fails `lint`, as does any use of the clock, the environment, the network, the console or randomness there.
@@ -275,6 +276,9 @@ only one of its modules, the keeper that writes the sign-in to its file (`src/ex
 imports the file system, so no other module of extraction can write a credential to disk or read one from it; and the
 core, the store and the connectors do not depend on it. The store uses the file system besides SQLite in one module,
 `src/store/kept-store.ts`, which makes the data folder and the database private to their owner before it opens them.
+The pages and the server use no file system: the program that serves them, `npm run serve`, gives the server the
+connectors' `keptFile` on the attachments folder as its way to read a kept file by its hash, and the demonstration
+gives none, so it finds no file.
 The intake uses one module of extraction, the reader: the
 `Reader` interface it reads documents through, the standing of each problem a reader names, and the size of the
 largest document a reader sends. It does not reach the model access, the sign-in or the file keeper; a caller gives it
@@ -704,7 +708,8 @@ runs it.
 
 **Proposing items, as built.** Slice 11b proposes, for a conversation's range and a job the operator names, an item from
 each receipt read there. It only suggests: nothing enters the ledger until a person confirms the proposal through the
-decision every proposal takes, and no screen shows the proposals yet.
+decision every proposal takes, and no screen showed the proposals until slice 13a, which shows each beside the
+document it came from.
 
 - *The readings of a range* are those of its fetched files, by the rule of the files to read (`fetchedFiles` in
   `src/core/kept-readings.ts`, which both share): the images and documents of the messages the product holds in the
@@ -737,7 +742,7 @@ decision every proposal takes, and no screen shows the proposals yet.
   messages, which nothing reads yet.
 
 **One run from a conversation to its proposals, as built.** Slice 12a joins the four operations above into one run, and
-gives the operator two commands to make one on a database that lasts. No screen shows what it keeps yet.
+gives the operator two commands to make one on a database that lasts. Slice 13a shows what it keeps.
 
 - *The period* is the core's (`instantsOf` in `src/core/days.ts`, pure): two days of the job's time zone,
   `America/Sao_Paulo`, both included, become the range of instants the sources take, from the first instant of the
@@ -773,8 +778,8 @@ gives the operator two commands to make one on a database that lasts. No screen 
   invented archive whose attachments are the invented documents, with the stand-in answering for OpenAI.
 - *Known limits.* Nothing ties the conversation to the job: the operator names both at each run. Runs are not guarded
   as a whole: each step refuses one of its own kind already running, so a second run at the same time stops at its
-  first busy step. What a run reports is counts; which items were proposed, and from which documents, waits for the
-  review screen.
+  first busy step. What a run reports is counts; which items were proposed, and from which documents, the documents
+  page of slice 13a shows.
 - *A first real run*, on 9 December 2026, of the conversation the audit used, for 45 days, on `gpt-6.2-sol`: 114
   messages imported, 48 of 48 attachments fetched, all 46 photos and PDFs read, and 9 items proposed from the 9
   readings that were receipts. Run again at once, it fetched and read nothing and proposed nothing twice. The database,
@@ -783,6 +788,59 @@ gives the operator two commands to make one on a database that lasts. No screen 
   a kind it would not name, and so 10, 10 and 9 were receipts. Such a document is not proposed and waits for a person,
   which is the cautious side; the review screen is where its kind gets decided. The run kept nothing: the database and
   the files were deleted after it.
+
+**The documents read, on screen, as built.** Slice 13a shows what the runs keep, read-only: a person opens the
+application on the kept database and sees every document read, each beside what the model read from it. Deciding a
+proposal there is the next slice.
+
+- *The command.* `npm run serve` opens the database kept in the data folder with `openKeptStore`, refusing it by path
+  as `npm run import` does, and serves it on 127.0.0.1, on port 4320 unless `--port` names another, printing the
+  paths of the database and of the attachments folder and the address; Ctrl-C stops it. `--dry-run` serves the folder
+  `WORK_LEDGER_DATA` names, which a dry run of the import fills, and never the real data folder. It reaches neither
+  wacli nor OpenAI. The summary of a job is a business's view, and nothing keeps which business the installation is
+  yet: the operator names it with `--business`, and without it the home page says so and serves no summary. It can be
+  left out, since what the import keeps holds no payment or obligation, and so no job, yet. The business moves into
+  the database with the first screen that writes.
+- *The documents* (`documentsOf` in `src/web/documents.ts`) are the files the records hold a reading of, in any state,
+  each once, in the order of the oldest message that brought it, those of the same instant in the order they were
+  kept; each with every message that brought it, one gone from the conversation included, and the proposal named after
+  its content (`itemProposalId` in the core), if one was made. A file fetched and never tried, such as a voice
+  message, is not one.
+- *The list*, `/documentos`, linked from the home page, says how many documents there are and how many of each kind,
+  and gives each a row: the day of its first message in São Paulo; who sent it, by the name they go by, as "Você" for
+  the operator's own message with no name, by their number, or as unknown; its kind as read, or that the kind is absent
+  or unreadable, that the reading failed or that the file can never be read; its total and its own date, or their
+  state; and the state of the proposal made from it, or that there is none.
+- *A document's page*, `/documentos/<hash>`, shows the file beside the reading: a picture as a picture, a PDF in a
+  frame, each with a plain link that opens the file, since some browsers show no PDF inline; and in their place, that
+  the file is not there, or that it is of another type. Then each field with its value and the excerpt that says it,
+  or absent or unreadable; the lines, with their amounts and excerpts, and whether they add up to the total
+  (`arithmeticOf`), with the difference when they do not, which is said and not called an error: discounts and freight
+  are real; the remarks; or why the reading failed or why the file can never be sent; and the model and when, in São
+  Paulo. Then every message that brought it, when and from whom, with its text or its caption; and the item proposed,
+  with its proposal's state and each field of the item, or that none was. It links to the list and to the previous and
+  the next document.
+- *A file*, `/arquivos/<hash>`, is served only for a hash the records hold as a fetched attachment, so no other name is
+  ever asked for; through the way the program gave the server to read it, which gives it only while its content still
+  has that hash; and only as the type its content shows by its signature, PNG, JPEG or PDF, never the mime type
+  WhatsApp gave or the kind the model read. The signature check (`documentTypeOf`) moved from the reader to the core,
+  `src/core/document-type.ts`, and the reader uses it as before. Anything else is not found, and a document's page
+  says the file is not there instead of showing a broken picture.
+- *Headers.* Every answer carries `X-Content-Type-Options: nosniff`, `Cache-Control: no-store`, `Referrer-Policy:
+  no-referrer` and `Connection: close`. A page, and any other text, carries the content security policy
+  `default-src 'none'; style-src 'self'; img-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'none'`: the
+  application's own stylesheet, pictures and PDF in a frame, and nothing else, no script among it. A file carries no
+  content security policy: a PNG, a JPEG or a PDF served with its exact type and `nosniff` runs no script of the
+  application's origin, and a policy that sandboxes the answer keeps Chrome's viewer from showing a PDF at all, as a
+  prototype showed. The frame has no `sandbox` attribute, for the same reason.
+- *Text as text.* What a page shows from a reading, a message or a proposal was written by the model or by someone in
+  a chat. It is escaped, and it only ever goes in an element's content: no attribute holds any of it, only the
+  application's own paths and the hashes of the records. An excerpt keeps its line breaks through the stylesheet,
+  `white-space: pre-wrap`, not through markup.
+- *Known limits.* Every request reads the whole database, and a document's page loads the file to tell its type,
+  which the documents of a job's weeks do not feel. Nothing is private or assigned to the job yet (section 7), so
+  every document read is shown. A corrected proposal would show the item first proposed, not the correction; nothing
+  corrects one yet. A document whose kind was not read waits for a person to give it on the next slice's screen.
 
 **Matching.** The system narrows candidates by job, owner, parties, direction and dates. The agent may suggest that a
 description such as "sand and gravel from that delivery" corresponds to two receipts. The core checks the arithmetic in
@@ -824,7 +882,8 @@ way, a new review item is opened.
 The installation belongs to its local operator. A bank account mixes personal and business movements, so the owner of a
 bank source sees the candidates in a private area and chooses which ones belong to the job. The rest never enter it. Each
 piece of evidence is either private or assigned to the job, and the backend applies that filter everywhere, including on
-direct requests for attachments.
+direct requests for attachments. Nothing is assigned yet: as built, the screens show every document read, and serve
+every fetched file under its hash.
 
 Full statements, personal conversations, Saldo's credentials and the WhatsApp session stay with their owner. The product
 keeps the necessary fields of the selected records and references to their origin. In the pilot the bank source is the
@@ -852,6 +911,16 @@ access token's expiry: no email, account id or ID token. `npm run sign-out` revo
 from the file; deleting the file removes it only from the machine, and it stays valid at OpenAI until it expires or
 work-ledger's access is removed in ChatGPT's settings. `npm run check:model` without `--kept` signs in for its run only,
 in memory, and revokes the sign-in when the run ends.
+
+**Showing the records.** Since slice 13a, `npm run serve` shows what the database keeps in a browser, real documents
+and messages included. It listens on 127.0.0.1 only, answers only requests addressed to it by that address or
+`localhost` with its port, which a page of another site that points its own name at this machine cannot send, and its
+pages load nothing from elsewhere, so nothing it shows leaves the machine through it. But any program on the machine,
+run by any of its users, can reach the port and read every page and every kept file: the server checks no user,
+unlike the data folder, which only its owner may open. Under WSL, the browser is Windows's, which reaches the address
+through WSL's forwarding of the loopback address, so the programs of Windows can reach it too. On the operator's own
+machine that is the operator's own programs; on a machine shared with others, the operator should not leave it
+running. Pages and files are sent with `Cache-Control: no-store`, so the browser keeps no copy of them.
 
 **The records.** The database, `work-ledger.db`, and the files fetched, in the folder `attachments`, are kept in the
 same data folder as the sign-in, and the same way: the folders are created with mode 700 and the database with mode
@@ -907,17 +976,19 @@ nothing reaches. Rules a database can state are constraints as well as code.
 | 11a. Items in the ledger (done) | The economic item, as a purchase for a job, in the core and the store: its amount, what was bought, the day when known, the supplier's name and tax number when known, and the readings that support it by their hashes, each field checked and refused by name. Recording one records no payment and no obligation and changes no total (rule 4). A reimbursement is recorded only for an item of its job that the ledger holds, in the core and through a foreign key in the database, and the invented Friday gives each reimbursement the receipt it names. A proposal can record an item, all or nothing with its other changes. A seventh migration step adds the two tables and builds `obligations` again, and refuses a database holding a reimbursement, naming it, since no earlier version kept its item. Nothing reads a reading into an item, the item has no category, stage or bearer of the cost yet, and no screen shows it. | `accept-item-recorded`, `accept-item-proves-no-payment`, `accept-reimbursement-item-exists`, `accept-item-by-proposal`, an example added to `accept-store-refuses-invalid-rows`, and the refused migration added to `accept-store-migrates` |
 | 11b. Proposing items from receipts (done) | For a conversation's range and a job the operator names, one proposal of an item from each receipt read with its total among the range's fetched images and documents, by the same rule of range, missing and distinct content as the files to read. The item comes from the reading alone: the total, the date when read and never the message's day, the receiver's name and tax number, each when read, the lines' descriptions joined in order or, with no line, the words that say what the document is, cut to 200 characters with an ellipsis and never through a character, and the content read as its evidence; it is always one the ledger accepts. A quote, a proof of payment, another document, a document whose kind was not read and a receipt with no total are not proposed, and are counted by why. The proposal's and the item's identifiers derive from the SHA-256 of the content read, so a content is proposed once, whatever the run, the conversation or the job, and a rejected proposal is not made again. The intake suggests them in one transaction, all or none, refuses a blank job by name and reports counts only; the store needed nothing new. The reading's line is now the type `Line`, apart from the ledger's `Item`. Nothing is recorded until a person confirms, no screen shows the proposals, nothing ties a conversation to a job, and no payment, obligation or match is proposed. | `accept-item-proposed-from-receipt`, `accept-item-proposal-only-receipts`, `accept-item-proposed-once`, `accept-item-proposal-confirms` |
 | 12a. One run from a conversation to its proposals (done) | The operation that runs the import of a conversation's range, the fetching of its attachments, the reading of the files fetched and the proposing of items for a job, in that order and none with a limit, and reports each step as it gave it. A step that refuses stops the run and is named, with the reports of the steps before it; a fetch or a reading that stopped part-way does not, and what was read is proposed, also after the model access stopped the reading; a blank job is refused before anything runs. The period is two days of the job's time zone, both included, turned in the core into the range of instants the sources take, by the zone's own rules for each day. The database `work-ledger.db` and the folder `attachments` are kept in the data folder for their owner only, and refused by path when anyone else may use them. `npm run conversations` lists the conversations for the operator to find the job's group, and `npm run import` runs a period on the kept database and the kept sign-in, printing counts only, step by step, and how many proposals wait for a decision; both have a dry run on an invented archive and the stand-in. No screen shows the proposals yet, and nothing ties a conversation to a job. | `accept-run-steps-in-order`, `accept-run-stops-at-refusal`, `accept-run-goes-on-with-what-there-is`, `accept-run-repeatable`, `accept-period-in-job-time-zone`, `accept-database-private` |
+| 13a. The documents read, on screen (done) | Read-only screens over the kept database. `/documentos` lists every file read or tried, once, in the order of the messages that brought it, with the day in São Paulo and the sender of its first message, its kind or what became of the reading, its total, its date, and the state of the item proposed from it, and says how many there are of each kind; the home page links to it. `/documentos/<hash>` shows the document beside its reading: the file as a picture or as a PDF in a frame with a plain link, or that it is not there or of another type; each field with its value and excerpt or its state, the lines and whether they add up, with the difference, the remarks, or why the reading failed or the file can never be read; every message that brought it; the model; the proposal and its item; and the previous and next documents. `/arquivos/<hash>` serves a file only for a hash the records hold as fetched, only while its content has that hash and only as the PNG, JPEG or PDF its content shows, never cached or sniffed; the signature check moved from the reader to the core. Every text of a reading, a message or a proposal is escaped and kept out of attributes. The server takes the way to read a kept file as an option, since the web cannot reach the file system. `npm run serve` serves the kept database, with a dry run on the folder `WORK_LEDGER_DATA` names; the business of the summaries is an option until a screen writes. Nothing is decided on the screen yet. | `accept-documents-listed`, `accept-document-beside-reading`, `accept-file-served-by-content`, `accept-pages-show-text-as-text`, `accept-serve-kept-database` |
 
 After the summary screen the order is coarse and is settled at each review. Rule 7 is now complete, conversations are
 read and kept, the attachments of a range are fetched and the state of each is kept, the model can be reached with a
 sign-in kept between runs and takes photos, PDFs and a schema for its answer, one document can be read into checked
 fields and remarks, the fetched files of a range are read and what each gave is kept by its content, the ledger keeps the items
 that receipts show, which reimbursements point at, an item is proposed from each receipt read, and one run takes a
-conversation's period from wacli to those proposals on a database kept in the data folder; what follows is the review
-screen over the kept database, where a person sees each document beside its reading and decides its proposal; reading
-the messages of a conversation, which is where a reimbursement request and who paid up front come from; the parties,
-and matching payments to the bank; the rest of the API and one screen at a time; and the pilot run on a real closed
-period, with its data kept outside the repository.
+conversation's period from wacli to those proposals on a database kept in the data folder, and a screen shows each
+document read beside its reading; what follows is deciding a proposal on that screen (13b), the application's first
+write over the web, which needs each request checked as coming from its own page, and where a document whose kind was
+not read gets its kind from a person; reading the messages of a conversation, which is where a reimbursement request
+and who paid up front come from; the parties, and matching payments to the bank; the rest of the API and one screen at
+a time; and the pilot run on a real closed period, with its data kept outside the repository.
 
 ## 9. Planned acceptance claims
 

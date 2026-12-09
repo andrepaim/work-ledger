@@ -123,6 +123,16 @@ the model access cannot be used; Ctrl-C stops it before the next file it would r
 invented sign-in and into the database of the folder `WORK_LEDGER_DATA` names. Only the owner can run it for real: it is
 not one of the checks.
 
+`npm run serve [-- [--business <name>] [--port <n>] [--dry-run]]` shows what the runs kept, read-only, in your browser:
+it opens the database of the data folder, refusing it as `npm run import` does, and serves it at
+<http://127.0.0.1:4320/>, or on the port named, printing the address. The page *Documentos lidos* lists every document
+read or tried, in the order of the messages that brought them, and each opens beside what the model read from it, with
+the messages that brought it and the item proposed from it. With `--business` the home page also lists the jobs, each
+opening its summary as that business sees it; without it the summaries are left out. It reaches neither wacli nor
+OpenAI, and stops with Ctrl-C. It listens on 127.0.0.1 only, but any program of the machine can reach that address and
+read what it shows, real documents included: do not leave it running on a machine you share. `--dry-run` serves the
+database of the folder `WORK_LEDGER_DATA` names, the one a dry run of the import fills, never the real one.
+
 ### Keeping the sign-in
 
 `npm run sign-in` signs in through the browser as `npm run check:model` does, and keeps the sign-in so that later runs need
@@ -142,7 +152,7 @@ in ChatGPT's settings. Leave the file out of backups.
 
 Each of these has `--dry-run`, which answers from the stand-in. A dry run keeps its invented sign-in, and the import its
 database and files, only in the folder `WORK_LEDGER_DATA` names, and refuses to run without it or with it naming the
-real data folder:
+real data folder; a dry run of `npm run serve` serves that folder's database:
 
 ```sh
 export WORK_LEDGER_DATA="$(mktemp -d)"
@@ -152,10 +162,12 @@ npm run check:model -- --kept --dry-run
 npm run check:reading -- --dry-run
 npm run conversations -- --dry-run
 npm run import -- --conversation 550000000000-1700000000@g.us --from 2026-01-09 --to 2026-01-09 --job cozinha --dry-run
+npm run serve -- --dry-run
 npm run sign-out -- --dry-run
 ```
 
-Running the import a second time shows it picking up where the first left off.
+Running the import a second time shows it picking up where the first left off; `npm run serve -- --dry-run` shows
+what it kept, at <http://127.0.0.1:4320/documentos>, until Ctrl-C.
 
 ## Setting up a machine
 

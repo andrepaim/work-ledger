@@ -1,7 +1,7 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { centavos } from "../../src/core/money.ts";
-import { formatReais } from "../../src/web/format.ts";
+import { formatDay, formatInstant, formatReais } from "../../src/web/format.ts";
 
 describe("writing an amount in reais", () => {
   it.each([
@@ -31,5 +31,24 @@ describe("writing an amount in reais", () => {
         expect(written.startsWith("-")).toBe(amount < 0);
       }),
     );
+  });
+});
+
+describe("writing a day and an instant", () => {
+  it.each([
+    ["2026-01-14", "14/01/2026"],
+    ["0001-12-31", "31/12/0001"],
+  ])("writes the day %s as %s", (day, written) => {
+    expect(formatDay(day)).toBe(written);
+  });
+
+  it.each([
+    ["2026-01-09T15:05:10Z", "09/01/2026 às 12:05"],
+    ["2026-01-10T13:30:00.000Z", "10/01/2026 às 10:30"],
+    ["2026-01-10T02:59:59Z", "09/01/2026 às 23:59"],
+    ["2026-01-10T03:00:00Z", "10/01/2026 às 00:00"],
+    ["2018-11-10T02:00:00Z", "10/11/2018 às 00:00"],
+  ])("writes the instant %s as its day and time in São Paulo, %s", (instant, written) => {
+    expect(formatInstant(instant)).toBe(written);
   });
 });

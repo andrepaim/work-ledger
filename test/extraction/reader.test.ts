@@ -1,11 +1,11 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it, onTestFinished } from "vitest";
+import { documentTypeOf } from "../../src/core/document-type.ts";
 import type { Outcome } from "../../src/core/outcome.ts";
 import { openClient } from "../../src/extraction/chatgpt/client.ts";
 import type { Answer, Problem, Request } from "../../src/extraction/chatgpt/protocol.ts";
 import { inMemory, openSession } from "../../src/extraction/chatgpt/session.ts";
 import {
-  documentTypeOf,
   largestDocument,
   modelReader,
   type ReadingProblem,

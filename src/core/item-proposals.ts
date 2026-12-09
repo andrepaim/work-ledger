@@ -56,11 +56,19 @@ export function proposeItems(
       return { books: current, report: { ...report, notProposed: plusOne(report.notProposed, receipt.refusal) } };
     }
     const item = itemOf(hash, reading, receipt.value, job);
-    const outcome = suggest(current, { id: `item-proposal:${hash}`, changes: [{ kind: "record-item", item }] });
+    const outcome = suggest(current, { id: itemProposalId(hash), changes: [{ kind: "record-item", item }] });
     return outcome.ok
       ? { books: outcome.value, report: { ...report, proposed: report.proposed + 1 } }
       : { books: current, report: { ...report, alreadyProposed: report.alreadyProposed + 1 } };
   }, start);
+}
+
+/**
+ * The identifier of the proposal of an item from the content whose SHA-256 is `hash`: `item-proposal:` and the hash, so
+ * a content has one such proposal whatever the run, the conversation or the job.
+ */
+export function itemProposalId(hash: string): string {
+  return `item-proposal:${hash}`;
 }
 
 /** The total and what the document says it is, when the reading is of a receipt with its total read, or why not. */
