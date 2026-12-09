@@ -480,6 +480,9 @@ describe("accept-store-round-trip: what is written to the database is read back 
         }
         store.close();
       }),
+      // Each run writes and reads the whole database twenty to forty times, and mutation testing repeats the test for
+      // every mutant it covers: these runs are enough to make links in most of them.
+      { numRuns: 25 },
     );
   });
 });
