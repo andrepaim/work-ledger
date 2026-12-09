@@ -38,8 +38,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - part: core conversations
+            files: "src/core/conversation.ts,src/core/kept-readings.ts"
           - part: core records
-            files: "src/core/conversation.ts,src/core/kept-readings.ts,src/core/reading.ts,src/core/shape.ts,src/core/bank.ts,src/core/days.ts,src/core/fields.ts"
+            files: "src/core/reading.ts,src/core/shape.ts,src/core/bank.ts,src/core/days.ts,src/core/fields.ts"
           - part: core ledger
             files: "src/core/ledger.ts,src/core/proposals.ts,src/core/item-proposals.ts,src/core/evidence.ts,src/core/relink.ts"
           - part: core
