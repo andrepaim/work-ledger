@@ -140,4 +140,57 @@ export const migrations: readonly string[] = [
     FOREIGN KEY (source, transaction_id) REFERENCES bank_observations (source, transaction_id)
   ) STRICT;
   `,
+  `
+  CREATE TABLE conversation_imports (
+    position                INTEGER PRIMARY KEY,
+    id                      TEXT NOT NULL UNIQUE,
+    source                  TEXT NOT NULL,
+    conversation            TEXT NOT NULL,
+    from_instant            TEXT NOT NULL
+                            CHECK (from_instant GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]Z'),
+    to_instant              TEXT NOT NULL
+                            CHECK (to_instant GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]Z'),
+    at                      TEXT NOT NULL,
+    synced_at               TEXT,
+    rows_read               INTEGER NOT NULL CHECK (rows_read >= 0),
+    left_out_reaction       INTEGER NOT NULL CHECK (left_out_reaction >= 0),
+    left_out_revoked        INTEGER NOT NULL CHECK (left_out_revoked >= 0),
+    left_out_deleted_for_me INTEGER NOT NULL CHECK (left_out_deleted_for_me >= 0),
+    left_out_sticker        INTEGER NOT NULL CHECK (left_out_sticker >= 0),
+    left_out_empty          INTEGER NOT NULL CHECK (left_out_empty >= 0),
+    added                   INTEGER NOT NULL CHECK (added >= 0),
+    changed                 INTEGER NOT NULL CHECK (changed >= 0),
+    missing                 INTEGER NOT NULL CHECK (missing >= 0),
+    returned                INTEGER NOT NULL CHECK (returned >= 0),
+    CHECK (from_instant < to_instant)
+  ) STRICT;
+
+  CREATE TABLE message_observations (
+    position              INTEGER PRIMARY KEY,
+    source                TEXT NOT NULL,
+    conversation          TEXT NOT NULL,
+    message_id            TEXT NOT NULL,
+    at                    TEXT NOT NULL
+                          CHECK (at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]Z'),
+    from_owner            INTEGER NOT NULL CHECK (from_owner IN (0, 1)),
+    sender                TEXT,
+    sender_name           TEXT,
+    text                  TEXT,
+    quotes                TEXT,
+    forwarded             INTEGER NOT NULL CHECK (forwarded IN (0, 1)),
+    edited                INTEGER NOT NULL CHECK (edited IN (0, 1)),
+    attachment_kind       TEXT CHECK (attachment_kind IN ('image', 'document', 'audio', 'video', 'other')),
+    attachment_mime_type  TEXT,
+    attachment_file_name  TEXT,
+    attachment_caption    TEXT,
+    attachment_on_machine INTEGER CHECK (attachment_on_machine IN (0, 1)),
+    first_import          TEXT NOT NULL REFERENCES conversation_imports (id),
+    missing_since         TEXT REFERENCES conversation_imports (id),
+    previous              TEXT NOT NULL CHECK (json_valid(previous)),
+    UNIQUE (source, conversation, message_id),
+    CHECK ((attachment_kind IS NULL) = (attachment_on_machine IS NULL)),
+    CHECK (attachment_kind IS NOT NULL
+           OR (attachment_mime_type IS NULL AND attachment_file_name IS NULL AND attachment_caption IS NULL))
+  ) STRICT;
+  `,
 ];

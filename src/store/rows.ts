@@ -1,5 +1,13 @@
 import { type Bank, type BankImport, emptyBank, type Movement, type Observation } from "../core/bank.ts";
 import {
+  type Attachment,
+  type ConversationImport,
+  type Conversations,
+  emptyConversations,
+  type Message,
+  type MessageObservation,
+} from "../core/conversation.ts";
+import {
   type Allocation,
   type BankEvidence,
   emptyLedger,
@@ -11,12 +19,16 @@ import { centavos } from "../core/money.ts";
 import type { Action, Change, Command, Proposal, ProposalState } from "../core/proposals.ts";
 import type { Line, Settlement, SettlementState } from "../core/settlements.ts";
 
-/** Everything the application keeps: the ledger, the proposals about it, the settlements, and what bank reads brought. */
+/**
+ * Everything the application keeps: the ledger, the proposals about it, the settlements, and what reads of the bank and
+ * of conversations brought.
+ */
 export type Records = {
   readonly ledger: Ledger;
   readonly proposals: readonly Proposal[];
   readonly settlements: readonly Settlement[];
   readonly bank: Bank;
+  readonly conversations: Conversations;
 };
 
 export const emptyRecords: Records = {
@@ -24,6 +36,7 @@ export const emptyRecords: Records = {
   proposals: [],
   settlements: [],
   bank: emptyBank,
+  conversations: emptyConversations,
 };
 
 type PaymentRow = {
@@ -114,6 +127,51 @@ type BankObservationRow = {
 
 type BankEvidenceRow = Omit<BankEvidence, "transaction"> & { readonly transaction_id: string };
 
+type ConversationImportRow = {
+  readonly id: string;
+  readonly source: ConversationImport["source"];
+  readonly conversation: string;
+  readonly from_instant: string;
+  readonly to_instant: string;
+  readonly at: string;
+  readonly synced_at: string | null;
+  readonly rows_read: number;
+  readonly left_out_reaction: number;
+  readonly left_out_revoked: number;
+  readonly left_out_deleted_for_me: number;
+  readonly left_out_sticker: number;
+  readonly left_out_empty: number;
+  readonly added: number;
+  readonly changed: number;
+  readonly missing: number;
+  readonly returned: number;
+};
+
+/** A yes or a no, as SQLite keeps it. */
+type Flag = 0 | 1;
+
+type MessageObservationRow = {
+  readonly source: Message["source"];
+  readonly conversation: string;
+  readonly message_id: string;
+  readonly at: string;
+  readonly from_owner: Flag;
+  readonly sender: string | null;
+  readonly sender_name: string | null;
+  readonly text: string | null;
+  readonly quotes: string | null;
+  readonly forwarded: Flag;
+  readonly edited: Flag;
+  readonly attachment_kind: Attachment["kind"] | null;
+  readonly attachment_mime_type: string | null;
+  readonly attachment_file_name: string | null;
+  readonly attachment_caption: string | null;
+  readonly attachment_on_machine: Flag | null;
+  readonly first_import: string;
+  readonly missing_since: string | null;
+  readonly previous: string;
+};
+
 /** The records as rows, one list per table. The names are the tables' and the fields are their columns. */
 export type Rows = {
   readonly payments: readonly PaymentRow[];
@@ -128,9 +186,11 @@ export type Rows = {
   readonly bank_imports: readonly BankImportRow[];
   readonly bank_observations: readonly BankObservationRow[];
   readonly bank_evidence: readonly BankEvidenceRow[];
+  readonly conversation_imports: readonly ConversationImportRow[];
+  readonly message_observations: readonly MessageObservationRow[];
 };
 
-export function toRows({ ledger, proposals, settlements, bank }: Records): Rows {
+export function toRows({ ledger, proposals, settlements, bank, conversations }: Records): Rows {
   return {
     payments: ledger.payments.map(({ job, ...payment }) => ({ ...payment, job: job ?? null })),
     obligations: ledger.obligations.map(({ purpose, ...obligation }) =>
@@ -171,6 +231,8 @@ export function toRows({ ledger, proposals, settlements, bank }: Records): Rows 
       ...evidence,
       transaction_id: transaction,
     })),
+    conversation_imports: conversations.imports.map(conversationImportRow),
+    message_observations: conversations.observations.map(messageObservationRow),
   };
 }
 
@@ -223,6 +285,10 @@ export function fromRows(rows: Rows): Records {
     bank: {
       imports: rows.bank_imports.map(bankImport),
       observations: rows.bank_observations.map(observation),
+    },
+    conversations: {
+      imports: rows.conversation_imports.map(conversationImport),
+      observations: rows.message_observations.map(messageObservation),
     },
   };
 }
@@ -310,4 +376,104 @@ function observation(row: BankObservationRow): Observation {
     missingSince: row.missing_since ?? undefined,
     previous: JSON.parse(row.previous) as readonly Movement[],
   };
+}
+
+function conversationImportRow(made: ConversationImport): ConversationImportRow {
+  const { from, to, syncedAt, rows, leftOut, result, ...rest } = made;
+  return {
+    ...rest,
+    from_instant: from,
+    to_instant: to,
+    synced_at: syncedAt ?? null,
+    rows_read: rows,
+    left_out_reaction: leftOut.reaction,
+    left_out_revoked: leftOut.revoked,
+    left_out_deleted_for_me: leftOut.deletedForMe,
+    left_out_sticker: leftOut.sticker,
+    left_out_empty: leftOut.empty,
+    ...result,
+  };
+}
+
+function conversationImport(row: ConversationImportRow): ConversationImport {
+  const { id, source, conversation, at, added, changed, missing, returned } = row;
+  return {
+    id,
+    source,
+    conversation,
+    from: row.from_instant,
+    to: row.to_instant,
+    at,
+    syncedAt: row.synced_at ?? undefined,
+    rows: row.rows_read,
+    leftOut: {
+      reaction: row.left_out_reaction,
+      revoked: row.left_out_revoked,
+      deletedForMe: row.left_out_deleted_for_me,
+      sticker: row.left_out_sticker,
+      empty: row.left_out_empty,
+    },
+    result: { added, changed, missing, returned },
+  };
+}
+
+function messageObservationRow(observation: MessageObservation): MessageObservationRow {
+  const { message, firstImport, missingSince, previous } = observation;
+  const { attachment } = message;
+  return {
+    source: message.source,
+    conversation: message.conversation,
+    message_id: message.message,
+    at: message.at,
+    from_owner: flag(message.fromOwner),
+    sender: message.sender ?? null,
+    sender_name: message.senderName ?? null,
+    text: message.text ?? null,
+    quotes: message.quotes ?? null,
+    forwarded: flag(message.forwarded),
+    edited: flag(message.edited),
+    attachment_kind: attachment?.kind ?? null,
+    attachment_mime_type: attachment?.mimeType ?? null,
+    attachment_file_name: attachment?.fileName ?? null,
+    attachment_caption: attachment?.caption ?? null,
+    attachment_on_machine: attachment === undefined ? null : flag(attachment.onMachine),
+    first_import: firstImport,
+    missing_since: missingSince ?? null,
+    previous: JSON.stringify(previous),
+  };
+}
+
+function messageObservation(row: MessageObservationRow): MessageObservation {
+  return {
+    message: {
+      source: row.source,
+      conversation: row.conversation,
+      message: row.message_id,
+      at: row.at,
+      fromOwner: row.from_owner === 1,
+      sender: row.sender ?? undefined,
+      senderName: row.sender_name ?? undefined,
+      text: row.text ?? undefined,
+      quotes: row.quotes ?? undefined,
+      forwarded: row.forwarded === 1,
+      edited: row.edited === 1,
+      attachment:
+        row.attachment_kind === null
+          ? undefined
+          : {
+              kind: row.attachment_kind,
+              mimeType: row.attachment_mime_type ?? undefined,
+              fileName: row.attachment_file_name ?? undefined,
+              caption: row.attachment_caption ?? undefined,
+              onMachine: row.attachment_on_machine === 1,
+            },
+    },
+    firstImport: row.first_import,
+    missingSince: row.missing_since ?? undefined,
+    previous: JSON.parse(row.previous) as readonly Message[],
+  };
+}
+
+function flag(value: boolean): Flag {
+  return value ? 1 : 0;
 }

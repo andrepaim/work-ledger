@@ -1,6 +1,5 @@
 import { rmSync } from "node:fs";
 import { join } from "node:path";
-import Database from "better-sqlite3";
 import { afterAll, describe, expect, it } from "vitest";
 import type { Run } from "../../src/connectors/run.ts";
 import { type Movement, recordImport } from "../../src/core/bank.ts";
@@ -28,6 +27,7 @@ import {
 import { accepted, allocation, fridayMovements, fridayTransactions, owed, paid, reading } from "../core/support.ts";
 import { perTest } from "../per-test.ts";
 import { databaseFolder } from "../temp.ts";
+import { type Answering, heldBack, refusingRows } from "./support.ts";
 
 // Every database here is created for the test, in memory or in a temporary folder, and holds invented data only. Every
 // answer of Saldo is a recorded answer with invented content, or built from one.
@@ -37,8 +37,6 @@ afterAll(() => rmSync(folder, { recursive: true, force: true }));
 
 let files = 0;
 const newFile = () => join(folder, `intake-${files++}.sqlite`);
-
-type Answering = Parameters<typeof scripted>[0];
 
 const asksStatus = ["--json", "--read-only", "status"];
 const readsWeek = [asksStatus, listing(0), asksStatus];
@@ -106,36 +104,6 @@ async function afterSaturday(path = ":memory:") {
   const store = openStore(path);
   await bankImporter(store, scripted(fridaySaldo).run)(request("saturday"));
   return { store, before: store.read() };
-}
-
-/**
- * Makes the database at `file` refuse every row written to `table` for which `when` holds, until the returned function
- * is called.
- */
-function refusingRows(file: string, table: string, when = "TRUE"): () => void {
-  const database = new Database(file);
-  database.exec(
-    `CREATE TRIGGER refusing BEFORE INSERT ON ${table} WHEN ${when} BEGIN SELECT RAISE(ABORT, 'the disk is full'); END`,
-  );
-  return () => {
-    database.exec("DROP TRIGGER refusing");
-    database.close();
-  };
-}
-
-/** A `Run` that keeps every call at once and answers each only once `release` is called. */
-function heldBack(answering: Answering) {
-  const { run: answer, calls } = scripted(answering);
-  let release = () => {};
-  const released = new Promise<void>((resolve) => {
-    release = () => resolve();
-  });
-  const run: Run = async (args) => {
-    const answered = answer(args);
-    await released;
-    return answered;
-  };
-  return { run, calls, release };
 }
 
 describe("accept-bank-intake-whole: an import reads the range and records it whole, or writes nothing", () => {

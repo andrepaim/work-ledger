@@ -4,6 +4,12 @@ import Database from "better-sqlite3";
 import fc from "fast-check";
 import { afterAll, describe, expect, it } from "vitest";
 import { type Bank, recordImport } from "../../src/core/bank.ts";
+import {
+  type Attachment,
+  type Conversations,
+  type Message,
+  recordConversationImport,
+} from "../../src/core/conversation.ts";
 import { bankConfirmation, bankEvidenceOf, linkBankEvidence, relinkBankEvidence } from "../../src/core/evidence.ts";
 import {
   allocate,
@@ -20,6 +26,8 @@ import { type Action, type Books, type Change, type Command, decide, suggest } f
 import { close, newSettlement, reopen, type Settlement } from "../../src/core/settlements.ts";
 import { migrations } from "../../src/store/schema.ts";
 import { emptyRecords, openStore, type Records } from "../../src/store/store.ts";
+import { fridayLeftOut, fridayMessages, kitchen } from "../connectors/wacli-support.ts";
+import { chatReading, someChatReading, supplier } from "../core/conversation-support.ts";
 import {
   allocation,
   fridayMovements,
@@ -86,6 +94,13 @@ const onBank =
   (records) => {
     const outcome = change(records.bank);
     return outcome.ok ? accepted({ ...records, bank: outcome.value }) : outcome;
+  };
+
+const onConversations =
+  (change: (conversations: Conversations) => Outcome<Conversations, unknown>): Step =>
+  (records) => {
+    const outcome = change(records.conversations);
+    return outcome.ok ? accepted({ ...records, conversations: outcome.value }) : outcome;
   };
 
 const openSettlement =
@@ -211,6 +226,39 @@ const evidenceSteps: readonly Step[] = [
   onBooks((books) => decide(books, click("click-5", "re-link", "confirm") as Command)),
 ];
 
+// The invented Friday in the kitchen group: read on Saturday; re-read on Monday after the contractor deleted the photo
+// of the gravel receipt for everyone and corrected the request to be reimbursed, and the owner renamed the contractor in
+// their contacts; and re-read on Tuesday with the photo again, now downloaded to this machine.
+
+const [gravelPhoto, sandPhoto, askToReimburse] = fridayMessages as readonly [Message, Message, Message, ...Message[]];
+const corrected = {
+  ...askToReimburse,
+  text: "Pode me reembolsar as duas notas hoje? R$ 800,00 no total.",
+  edited: true,
+};
+const renamedContractor = (message: Message) =>
+  message.fromOwner ? message : { ...message, senderName: "Seu Inventado" };
+const downloaded = {
+  ...gravelPhoto,
+  attachment: { ...(gravelPhoto.attachment as Attachment), onMachine: true },
+};
+const chatSaturdayRead = () => chatReading("chat-saturday", fridayMessages, { rows: 12, leftOut: fridayLeftOut });
+const chatMondayRead = () =>
+  chatReading("chat-monday", [sandPhoto, corrected, ...fridayMessages.slice(3)].map(renamedContractor), {
+    at: "2026-01-12T12:00:00.000Z",
+    syncedAt: undefined,
+  });
+const chatTuesdayRead = () =>
+  chatReading("chat-tuesday", [downloaded, sandPhoto, corrected, ...fridayMessages.slice(3)], {
+    at: "2026-01-13T12:00:00.000Z",
+  });
+
+const conversationSteps: readonly Step[] = [
+  onConversations((conversations) => recordConversationImport(conversations, chatSaturdayRead())),
+  onConversations((conversations) => recordConversationImport(conversations, chatMondayRead())),
+  onConversations((conversations) => recordConversationImport(conversations, chatTuesdayRead())),
+];
+
 describe("accept-store-round-trip: what is written to the database is read back the same", () => {
   it("starts with nothing", () => {
     const store = openStore(":memory:");
@@ -221,6 +269,7 @@ describe("accept-store-round-trip: what is written to the database is read back 
       proposals: [],
       settlements: [],
       bank: { imports: [], observations: [] },
+      conversations: { imports: [], observations: [] },
     });
     store.close();
   });
@@ -331,6 +380,102 @@ describe("accept-store-round-trip: what is written to the database is read back 
     expect(records.proposals.map((each) => each.state)).toEqual(["confirmed", "corrected", "confirmed", "confirmed"]);
     expect(bankConfirmation(records.ledger, records.bank, "reimbursed")).toBe("re-linked");
     reopened.close();
+  });
+
+  it("reads back each conversation import and message observation after every step, and after a reopening", () => {
+    const file = newFile();
+    const store = openStore(file);
+    let expected = emptyRecords;
+
+    for (const step of conversationSteps) {
+      expected = run([step], expected);
+
+      expect(store.change(step).ok).toBe(true);
+      expect(store.read()).toEqual(expected);
+    }
+    store.close();
+    const reopened = openStore(file);
+    const { conversations } = reopened.read();
+
+    expect(reopened.read()).toEqual(expected);
+    expect(conversations.imports).toStrictEqual(expected.conversations.imports);
+    expect(conversations.observations.map((each) => each.message)).toStrictEqual(
+      expected.conversations.observations.map((each) => each.message),
+    );
+    expect(conversations.imports.map((each) => [each.id, each.syncedAt, each.result])).toEqual([
+      ["chat-saturday", "2026-01-10T11:58:41Z", { added: 8, changed: 0, missing: 0, returned: 0 }],
+      ["chat-monday", undefined, { added: 0, changed: 1, missing: 1, returned: 0 }],
+      ["chat-tuesday", "2026-01-10T11:58:41Z", { added: 0, changed: 0, missing: 0, returned: 1 }],
+    ]);
+    expect(conversations.imports[0]?.leftOut).toEqual({
+      reaction: 1,
+      revoked: 1,
+      deletedForMe: 0,
+      sticker: 1,
+      empty: 1,
+    });
+    expect(conversations.observations.slice(0, 3)).toEqual([
+      { message: downloaded, firstImport: "chat-saturday", missingSince: undefined, previous: [] },
+      { message: sandPhoto, firstImport: "chat-saturday", missingSince: undefined, previous: [] },
+      { message: corrected, firstImport: "chat-saturday", missingSince: undefined, previous: [askToReimburse] },
+    ]);
+    reopened.close();
+  });
+
+  it("reads back a message missing since an import, with the sender's name it was last seen with", () => {
+    const store = openStore(":memory:");
+    const steps = conversationSteps.slice(0, 2);
+    for (const step of steps) {
+      store.change(step);
+    }
+    const { observations } = store.read().conversations;
+
+    expect(store.read()).toEqual(run(steps));
+    expect(observations[0]).toEqual({
+      message: gravelPhoto,
+      firstImport: "chat-saturday",
+      missingSince: "chat-monday",
+      previous: [],
+    });
+    expect(observations.map((each) => each.message.senderName)).toEqual([
+      "Empreiteiro Inventado",
+      "Seu Inventado",
+      "Seu Inventado",
+      "Cliente Inventada",
+      "Seu Inventado",
+      "Seu Inventado",
+      "Cliente Inventada",
+      "Seu Inventado",
+    ]);
+  });
+
+  it("reads back the same as a plain run of any sequence of conversation imports", () => {
+    const step = fc
+      .tuple(fc.nat(9), someChatReading)
+      .map(([n, read]) =>
+        onConversations((conversations) => recordConversationImport(conversations, { ...read, id: `c${n}` })),
+      );
+
+    fc.assert(
+      fc.property(fc.array(step, { minLength: 1, maxLength: 8 }), (steps) => {
+        const store = openStore(":memory:");
+        let expected = emptyRecords;
+
+        for (const each of steps) {
+          expected = run([each], expected);
+          store.change(each);
+
+          expect(store.read()).toEqual(expected);
+        }
+        expect(store.read().conversations.observations.map((each) => each.message)).toStrictEqual(
+          expected.conversations.observations.map((each) => each.message),
+        );
+        store.close();
+      }),
+      // Each run writes and reads the whole database up to eight times, and mutation testing repeats the test for every
+      // mutant it covers.
+      { numRuns: 20 },
+    );
   });
 
   it("reads back the same as a plain run of any sequence of changes", () => {
@@ -577,6 +722,21 @@ describe("accept-store-all-or-nothing: a change is written whole, or not at all"
     expect(store.read()).toEqual(before);
     store.close();
   });
+
+  it("refuses a change that would drop a message observation already stored", () => {
+    const store = openStore(":memory:");
+    store.change(conversationSteps[0] as Step);
+    const before = store.read();
+    const dropping: Step = (records) =>
+      accepted({
+        ...records,
+        conversations: { ...records.conversations, observations: records.conversations.observations.slice(1) },
+      });
+
+    expect(() => store.change(dropping)).toThrow("message_observations: a stored row is missing from the new records");
+    expect(store.read()).toEqual(before);
+    store.close();
+  });
 });
 
 describe("accept-store-refuses-invalid-rows: the database refuses rows that break the rules it can state", () => {
@@ -645,13 +805,53 @@ describe("accept-store-refuses-invalid-rows: the database refuses rows that brea
       source: "saldo",
       transaction_id: fridayTransactions.stage,
     },
+    conversation_imports: {
+      id: "c",
+      source: "wacli",
+      conversation: kitchen,
+      from_instant: "2026-01-09T03:00:00Z",
+      to_instant: "2026-01-09T03:00:01Z",
+      at: "2026-01-14T12:00:00.000Z",
+      synced_at: null,
+      rows_read: 0,
+      left_out_reaction: 0,
+      left_out_revoked: 0,
+      left_out_deleted_for_me: 0,
+      left_out_sticker: 0,
+      left_out_empty: 0,
+      added: 0,
+      changed: 0,
+      missing: 0,
+      returned: 0,
+    },
+    message_observations: {
+      source: "wacli",
+      conversation: kitchen,
+      message_id: "3EB000000000000000FF",
+      at: "2026-01-09T18:00:00Z",
+      from_owner: 0,
+      sender: null,
+      sender_name: null,
+      text: null,
+      quotes: null,
+      forwarded: 0,
+      edited: 0,
+      attachment_kind: "document",
+      attachment_mime_type: null,
+      attachment_file_name: null,
+      attachment_caption: null,
+      attachment_on_machine: 0,
+      first_import: "chat-saturday",
+      missing_since: "chat-monday",
+      previous: "[]",
+    },
   };
 
   /** A database holding the invented Friday, opened directly, the way another program or a person could. */
   function direct(): InstanceType<typeof Database> {
     const file = newFile();
     const store = openStore(file);
-    for (const step of [...fridaySteps, ...evidenceSteps]) {
+    for (const step of [...fridaySteps, ...evidenceSteps, ...conversationSteps]) {
       store.change(step);
     }
     store.close();
@@ -682,6 +882,21 @@ describe("accept-store-refuses-invalid-rows: the database refuses rows that brea
     const database = direct();
 
     expect(() => insert(database, table)).not.toThrow();
+    database.close();
+  });
+
+  it.each<[string, Row]>([
+    ["a message with no attachment", { attachment_kind: null, attachment_on_machine: null }],
+    ["a message whose attachment's file is on this machine", { attachment_on_machine: 1 }],
+    ["a message from the owner, forwarded and edited", { from_owner: 1, forwarded: 1, edited: 1 }],
+    [
+      "a message whose id is kept in another conversation",
+      { conversation: supplier, message_id: fridayMessages[0]?.message ?? "" },
+    ],
+  ])("admits %s", (_what, changed) => {
+    const database = direct();
+
+    expect(() => insert(database, "message_observations", changed)).not.toThrow();
     database.close();
   });
 
@@ -755,6 +970,73 @@ describe("accept-store-refuses-invalid-rows: the database refuses rows that brea
     ["a link of a payment that does not exist", "bank_evidence", { payment: "missing" }],
     ["a link to a transaction that is not kept", "bank_evidence", { transaction_id: "missing" }],
     ["a link to a transaction kept only under another source", "bank_evidence", { source: "elsewhere" }],
+    ["a second conversation import under the same identifier", "conversation_imports", { id: "chat-monday" }],
+    ["a conversation import whose start is a day", "conversation_imports", { from_instant: "2026-01-09" }],
+    [
+      "a conversation import whose start has a fraction of a second",
+      "conversation_imports",
+      { from_instant: "2026-01-09T03:00:00.000Z" },
+    ],
+    ["a conversation import whose end is not an instant", "conversation_imports", { to_instant: "2026-01-09T03:00" }],
+    [
+      "a conversation import whose end has an offset",
+      "conversation_imports",
+      { to_instant: "2026-01-09T03:00:01-03:00" },
+    ],
+    ["a conversation import that ends where it starts", "conversation_imports", { to_instant: "2026-01-09T03:00:00Z" }],
+    [
+      "a conversation import that ends before it starts",
+      "conversation_imports",
+      { from_instant: "2026-01-09T03:00:02Z" },
+    ],
+    ["a conversation import with a negative number of rows read", "conversation_imports", { rows_read: -1 }],
+    ["a conversation import with a fraction of a row read", "conversation_imports", { rows_read: 0.5 }],
+    ["a conversation import with a negative number of reactions", "conversation_imports", { left_out_reaction: -1 }],
+    ["a conversation import with a negative number revoked", "conversation_imports", { left_out_revoked: -1 }],
+    [
+      "a conversation import with a negative number deleted for the owner",
+      "conversation_imports",
+      { left_out_deleted_for_me: -1 },
+    ],
+    ["a conversation import with a negative number of stickers", "conversation_imports", { left_out_sticker: -1 }],
+    ["a conversation import with a negative number of empty rows", "conversation_imports", { left_out_empty: -1 }],
+    ["a conversation import that added a negative number", "conversation_imports", { added: -1 }],
+    ["a conversation import that changed a negative number", "conversation_imports", { changed: -1 }],
+    ["a conversation import that found a negative number missing", "conversation_imports", { missing: -1 }],
+    ["a conversation import that found a negative number returned", "conversation_imports", { returned: -1 }],
+    [
+      "a second observation of the same message",
+      "message_observations",
+      { message_id: fridayMessages[0]?.message ?? "", conversation: kitchen },
+    ],
+    ["a message whose time is not an instant", "message_observations", { at: "2026-01-09" }],
+    ["a message whose time has a fraction of a second", "message_observations", { at: "2026-01-09T18:00:00.000Z" }],
+    ["a message whose author is not a yes or a no", "message_observations", { from_owner: 2 }],
+    ["a message whose forwarding is not a yes or a no", "message_observations", { forwarded: -1 }],
+    ["a message whose edit mark is not a yes or a no", "message_observations", { edited: 2 }],
+    ["an attachment of an unknown kind", "message_observations", { attachment_kind: "sticker" }],
+    ["an attachment's presence that is not a yes or a no", "message_observations", { attachment_on_machine: 2 }],
+    ["an attachment without its presence", "message_observations", { attachment_on_machine: null }],
+    ["a presence without an attachment", "message_observations", { attachment_kind: null }],
+    [
+      "a type without an attachment",
+      "message_observations",
+      { attachment_kind: null, attachment_on_machine: null, attachment_mime_type: "image/jpeg" },
+    ],
+    [
+      "a file name without an attachment",
+      "message_observations",
+      { attachment_kind: null, attachment_on_machine: null, attachment_file_name: "nota.pdf" },
+    ],
+    [
+      "a caption without an attachment",
+      "message_observations",
+      { attachment_kind: null, attachment_on_machine: null, attachment_caption: "Nota" },
+    ],
+    ["a message first brought by an import that does not exist", "message_observations", { first_import: "missing" }],
+    ["a message first brought by a bank import", "message_observations", { first_import: "saturday" }],
+    ["a message missing since an import that does not exist", "message_observations", { missing_since: "missing" }],
+    ["a message whose earlier contents are not valid JSON", "message_observations", { previous: "[" }],
   ])("refuses %s", (_what, table, changed) => {
     const database = direct();
 
@@ -848,6 +1130,60 @@ describe("accept-store-migrates: a database made by an earlier version opens int
     return made(2, rows);
   }
 
+  /** A database as the third version of the schema made it, holding Saturday's read of the bank and a payment linked to it. */
+  function versionThree(): string {
+    const rows: Inserts = [
+      [
+        "payments (id, payer, receiver, amount, job, origin)",
+        ["reimbursed", "client", "contractor", 800_00, "kitchen", "bank"],
+      ],
+      [
+        `bank_imports (id, source, from_day, to_day, accounts, at, available_up_to, rows_read, left_out_forecast,
+          left_out_pending, left_out_other_currency, added, changed, missing, returned)`,
+        [
+          "saturday",
+          "saldo",
+          "2026-01-05",
+          "2026-01-11",
+          "[]",
+          "2026-01-10T12:00:00.000Z",
+          "2026-01-10T11:58:41.507112+00:00",
+          1,
+          0,
+          1,
+          0,
+          1,
+          0,
+          0,
+          0,
+        ],
+      ],
+      [
+        `bank_observations (source, transaction_id, account, date, amount, direction, description, bank_description,
+          counterparty, first_import, missing_since, previous)`,
+        [
+          "saldo",
+          transfer().transaction,
+          transfer().account,
+          transfer().date,
+          transfer().amount,
+          transfer().direction,
+          transfer().description,
+          transfer().bankDescription,
+          transfer().counterparty ?? null,
+          "saturday",
+          null,
+          "[]",
+        ],
+      ],
+      [
+        "bank_evidence (id, payment, source, transaction_id)",
+        ["reimbursed-evidence", "reimbursed", "saldo", transfer().transaction],
+      ],
+    ];
+    return made(3, rows);
+  }
+
   const schemaOf = (file: string) => {
     const database = new Database(file);
     const schema = database.prepare("SELECT type, name, tbl_name, sql FROM sqlite_schema ORDER BY name").all();
@@ -884,7 +1220,7 @@ describe("accept-store-migrates: a database made by an earlier version opens int
     reopened.close();
     const database = new Database(file);
 
-    expect(database.pragma("user_version", { simple: true })).toBe(3);
+    expect(database.pragma("user_version", { simple: true })).toBe(4);
     database.close();
   });
 
@@ -937,12 +1273,59 @@ describe("accept-store-migrates: a database made by an earlier version opens int
     reopened.close();
     const database = new Database(file);
 
-    expect(database.pragma("user_version", { simple: true })).toBe(3);
+    expect(database.pragma("user_version", { simple: true })).toBe(4);
+    database.close();
+  });
+
+  it("opens a database of the third version with its records intact, and no conversation kept", () => {
+    const store = openStore(versionThree());
+
+    expect(store.read()).toEqual({
+      ...emptyRecords,
+      ledger: { ...emptyRecords.ledger, payments: [reimbursed()], bankEvidence: [firstEvidence] },
+      bank: {
+        imports: [
+          {
+            id: "saturday",
+            source: "saldo",
+            from: "2026-01-05",
+            to: "2026-01-11",
+            accounts: [],
+            at: "2026-01-10T12:00:00.000Z",
+            availableUpTo: "2026-01-10T11:58:41.507112+00:00",
+            rows: 1,
+            leftOut: { forecast: 0, pending: 1, otherCurrency: 0 },
+            result: { added: 1, changed: 0, missing: 0, returned: 0 },
+          },
+        ],
+        observations: [{ movement: transfer(), firstImport: "saturday", missingSince: undefined, previous: [] }],
+      },
+      conversations: { imports: [], observations: [] },
+    });
+    store.close();
+  });
+
+  it("brings it to the latest version, which keeps what a conversation read brings across a reopening", () => {
+    const file = versionThree();
+    const store = openStore(file);
+    const before = store.read();
+    for (const step of conversationSteps) {
+      expect(store.change(step).ok).toBe(true);
+    }
+    store.close();
+    const reopened = openStore(file);
+
+    expect(reopened.read()).toEqual(run(conversationSteps, before));
+    expect(reopened.read().conversations.observations).toHaveLength(8);
+    reopened.close();
+    const database = new Database(file);
+
+    expect(database.pragma("user_version", { simple: true })).toBe(4);
     database.close();
   });
 
   it("gives a migrated database the same schema as a new one", () => {
-    const migrated = [versionOne(), versionTwo()];
+    const migrated = [versionOne(), versionTwo(), versionThree()];
     for (const file of migrated) {
       openStore(file).close();
     }
@@ -953,7 +1336,7 @@ describe("accept-store-migrates: a database made by an earlier version opens int
       expect(schemaOf(file)).toEqual(schemaOf(created));
     }
     expect(schemaOf(created).map((each) => (each as { readonly name: string }).name)).toEqual(
-      expect.arrayContaining(["bank_observations", "bank_evidence"]),
+      expect.arrayContaining(["bank_observations", "bank_evidence", "conversation_imports", "message_observations"]),
     );
   });
 });
@@ -966,7 +1349,7 @@ describe("opening a database", () => {
     database.pragma("user_version = 99");
     database.close();
 
-    expect(() => openStore(file)).toThrow("the database is at schema version 99; this program knows up to version 3");
+    expect(() => openStore(file)).toThrow("the database is at schema version 99; this program knows up to version 4");
   });
 
   it("cannot be used once it is closed", () => {

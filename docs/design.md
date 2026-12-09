@@ -240,7 +240,7 @@ flowchart LR
 | **Store** | The SQLite schema and the transactions that read and write it. The rules of section 4 that a database can express are constraints, so no code path can break them: those about one row, and about a row and the one it refers to. Rules about sums across rows, such as rule 1, are checked by the core before anything is written. | Core |
 | **Connectors** | Run the source tools, page through results, and return what they read with source id, date, permitted fields and availability, which the core keeps as observations. A change in a tool is contained here. | Core |
 | **Extraction** | Reads the selected text, images and PDFs and returns structured fields, each with the excerpt or page supporting it and a mark on what was unreadable. Runs on the operator's own ChatGPT plan, behind an interface, with a scripted stand-in for tests. | Core |
-| **Intake** | Runs an import end to end: asks a connector for what the source holds, hands what it read to the core, and writes the result through the store in one transaction, together with the proposals the core derives from it. One import runs at a time. Takes no time and makes no identifier of its own: the time and the import's id come with the request, and the core derives the identifiers of the proposals from what they propose. | Core, store, connectors |
+| **Intake** | Runs an import end to end: asks a connector for what the source holds, hands what it read to the core, and writes the result through the store in one transaction, together with the proposals the core derives from it. One import of each source runs at a time. Takes no time and makes no identifier of its own: the time and the import's id come with the request, and the core derives the identifiers of the proposals from what they propose. | Core, store, connectors |
 | **API and screens** | Serve the summary and the detail, show permitted evidence, and take decisions. Only the backend reaches connectors, files and the database. | Core, store |
 
 The build checks these dependencies: a core module that imports a Node built-in, a package or another part of the
@@ -355,16 +355,20 @@ and pinned by the contract test:
 
 ## 6. Import, suggestions and review
 
-**Input.** The operator picks the job, the owner of the source, the source and the dates. Each observation is stored under a
-uniqueness key: source and transaction id for the bank; session, conversation and message id for chat. The import reads the
-whole range and writes it in one database transaction, so an interruption leaves nothing half-written. A re-read compares
-the transactions it brings with those kept in its scope, its days and accounts: one it no longer brings is marked missing
-since that import and never deleted, one that comes back is no longer missing, and one that comes with other content keeps
-the earlier content. Rule 7 applies to the payments that a missing transaction supports: in the same database transaction
-the import proposes replacing the evidence of every payment to re-link, not only of those this import found missing,
-since a candidate can come in a later import. A write that fails keeps neither the import nor its proposals. An import
-that does not hold together, with a movement outside its range or accounts, a transaction twice, a malformed date or an
-amount that is not positive, is refused whole.
+**Input.** The operator picks the job, the owner of the source, the source and the dates. Each observation is stored
+under a uniqueness key: source and transaction id for the bank; source, conversation and message id for chat. The import
+reads the whole range and writes it in one database transaction, so an interruption leaves nothing half-written. A
+re-read compares what it brings with what is kept in its scope, the days and accounts of a bank read or the conversation
+and range of instants of a chat read: one it no longer brings is marked missing since that import and never deleted, one
+that comes back is no longer missing, and one that comes with other content keeps the earlier content. A message deleted
+for everyone is one that wacli stops listing, so it stays, marked missing, with what it said. For a message, the
+sender's display name, which changes when the owner renames a contact, and whether its attachment's file is on the
+machine, which changes when it is downloaded, are kept as last seen and are not a change of content. Rule 7 applies to
+the payments that a missing transaction supports: in the same database transaction the import proposes replacing the
+evidence of every payment to re-link, not only of those this import found missing, since a candidate can come in a later
+import. A write that fails keeps neither the import nor its proposals. An import that does not hold together, with a
+movement outside its range or accounts, a transaction twice, a malformed date or an amount that is not positive, or with
+a message of another conversation, outside its range or twice, or a malformed range or time, is refused whole.
 
 **Extraction.** The agent runs on the operator's own ChatGPT plan: the operator signs in with ChatGPT once, and there is no
 API key and no separate bill. It receives the messages and documents of the job and period being imported, as they are:
@@ -384,8 +388,8 @@ help recognise the same attachment. Documents with the same amount in different 
 separate until there is enough evidence.
 
 **Failures.** One import runs per source at a time. A disconnected session, unavailable media, an invalid model response and
-a failed bank read each have a visible state per source or item. Valid items of a batch stay available. The bank connector
-refuses a read it cannot hold complete, so an absence in a partial page never reaches the import, and an absence the import
+a failed bank read each have a visible state per source or item. Valid items of a batch stay available. Both connectors
+refuse a read they cannot hold complete, so an absence in a partial page never reaches the import, and an absence the import
 does see is marked on the observation, never applied as a deletion: it never removes a payment. Human corrections survive new extractions; if the evidence changes in an incompatible
 way, a new review item is opened.
 
@@ -454,11 +458,12 @@ nothing reaches. Rules a database can state are constraints as well as code.
 | 7a. A payment's bank evidence (done) | Rule 7 without its suggestions. A payment is linked to a bank observation as its evidence, and missing evidence is replaced by another transaction, each only through a proposal the operator confirms; the earlier link stays as history. The payment's bank confirmation (none, confirmed, to re-link, re-linked) is derived from its evidence and the bank, never stored, and its moves are an explicit chart. A third migration step adds the table of links. Nothing finds candidates or proposes a replacement yet, no payment is created from an observation, no screen shows the confirmation, and a payment's origin and the job's declared total do not yet follow its evidence. | `accept-bank-link-needs-evidence`, `accept-missing-evidence-keeps-payment`, `accept-relink-replaces-evidence`, `accept-bank-confirmation-lifecycle`, `accept-relink-by-decision` |
 | 7b. Suggesting the replacement (done) | The rest of rule 7. Every import, in the same transaction, proposes replacing the missing evidence of every payment to re-link by each transaction the bank still brings from the same source and account, of the payment's amount, in the same direction, with the same bank's own description, dated within five days by UTC day, and supporting no payment: one proposal for each, holding that single change. The identifiers of the proposal and of the link it would add are derived from the link replaced and the transaction, so the same replacement is proposed once, even after the operator rejects it. The core counts days without a clock. No screen shows the proposals yet; proposals left over once another is confirmed, or once the evidence comes back, stay open until the operator rejects them, and confirming one is refused; a payment's origin and the job's declared total still do not follow its evidence. | `accept-relink-candidates`, `accept-relink-proposed-not-applied`, `accept-relink-proposed-once`, `accept-relink-operator-chooses` |
 | 8a. Reading conversations (done) | The wacli connector, read only: the runner now starts either tool, a preflight of the installed wacli, the list of direct and group conversations, and the read of one conversation's range page by page into ordinary messages with what wacli knows of their attachments, developed against recorded answers with invented content. `npm run check:wacli` tries it on the real installation and prints only counts. Nothing is stored and no attachment is downloaded. | `accept-chat-read-only`, `accept-chat-preflight`, `accept-chat-list-complete`, `accept-chat-read-complete`, `accept-chat-messages`, `accept-chat-contract-pinned` |
+| 8b. Keeping conversations (done) | Conversations in the core and the store, as 6b and 6c did for the bank: each import of a conversation's range is recorded with its result, each message is kept once as an observation under its source, conversation and id, an absence in the range is marked and never deleted, a change of content keeps the earlier one while a renamed sender or a downloaded file is not a change, and an import that does not hold together is refused. The intake reads the range from wacli and records the import with what it brought in one transaction, returns an import already recorded without asking wacli, says at which step a refused import stopped, and runs one import of a conversation at a time. A fourth migration step adds the two tables. `npm run check:wacli` also imports the real range twice into a database in memory and prints the counts. No screen calls it, no attachment is downloaded, and no conversation is tied to a job yet. | `accept-chat-import-idempotent`, `accept-chat-import-consistent`, `accept-chat-absence-is-marked`, `accept-chat-change-keeps-history`, `accept-chat-intake-whole`, `accept-chat-intake-repeatable`, `accept-chat-intake-one-at-a-time` |
 
-After the summary screen the order is coarse and is settled at each review. Rule 7 is now complete and conversations can
-be read; what follows is keeping what a read of conversations brings, and downloading attachments; extraction behind its
-interface; matching suggestions; the rest of the API and one screen at a time; and the pilot run on a real closed period,
-with its data kept outside the repository.
+After the summary screen the order is coarse and is settled at each review. Rule 7 is now complete and conversations are
+read and kept; what follows is downloading attachments; extraction behind its interface; matching suggestions; the rest
+of the API and one screen at a time; and the pilot run on a real closed period, with its data kept outside the
+repository.
 
 ## 9. Planned acceptance claims
 

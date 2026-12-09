@@ -22,15 +22,15 @@ export type Movement = {
 /** How many rows of a read were not made movements, by reason. A row is counted under the first that applies. */
 export type LeftOut = { readonly forecast: number; readonly pending: number; readonly otherCurrency: number };
 
-/** What an import did to the observations in its range. */
+/** What an import did to the observations in its range: of bank transactions here, of messages for a conversation. */
 export type ImportResult = {
-  /** Transactions not seen before. */
+  /** Those not seen before. */
   readonly added: number;
-  /** Transactions kept before that came with different content. */
+  /** Those kept before that came with different content. */
   readonly changed: number;
-  /** Transactions in the range, kept and present before, that the read no longer brought. */
+  /** Those in the range, kept and present before, that the read no longer brought. */
   readonly missing: number;
-  /** Transactions that were missing and that the read brought again. */
+  /** Those that were missing and that the read brought again. */
   readonly returned: number;
 };
 
