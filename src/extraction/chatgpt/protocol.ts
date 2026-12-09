@@ -36,12 +36,23 @@ const resource = "https://api.openai.com/v1";
 /** The entry point of a first registration, never the id of an issued client. */
 const registration = "dynamic_agent_client";
 
-/** One sign-in: fresh random values, and the exact loopback address the browser comes back to. */
+/**
+ * One sign-in: fresh random values, the exact loopback address the browser comes back to, and the client OpenAI issued
+ * this host at its first sign-in, when it has signed in before.
+ */
 export type Attempt = {
   readonly state: string;
   readonly nonce: string;
   readonly verifier: string;
   readonly redirectUri: string;
+  readonly clientId: string | undefined;
+};
+
+/** A request that reached the sign-in's listener: its method, its Host header, and its path with the query. */
+export type Visit = {
+  readonly method: string | undefined;
+  readonly host: string | undefined;
+  readonly target: string;
 };
 
 /** What this attempt's callback carries: the one-time code and the client OpenAI issued for this host. */
@@ -80,9 +91,20 @@ export type Refused = {
   readonly problem: "not-entitled" | "usage-limit" | "unsupported-capability" | "signed-out" | "refused";
 } & Refusal;
 
+/**
+ * Why the kept sign-in could not be read or written, and the file or folder at fault. It never holds the content, so it
+ * can be shown.
+ */
+export type Unkept = {
+  readonly problem: "kept-sign-in";
+  readonly path: string;
+  readonly why: "open-to-others" | "not-a-file" | "not-a-folder" | "unexpected-content" | "unreadable" | "unwritable";
+};
+
 /** What stopped the sign-in or a call, named so a person can act on it. */
 export type Problem =
   | Refused
+  | Unkept
   | {
       readonly problem:
         | "declined"
@@ -134,6 +156,7 @@ const byCode: ReadonlyMap<string | undefined, Named> = new Map<string | undefine
   ["refresh_token_expired", "signed-out"],
   ["refresh_token_invalidated", "signed-out"],
   ["refresh_token_reused", "signed-out"],
+  ["invalid_client", "signed-out"],
   // A 403 that says the method or address is wrong, not that the plan may not be used.
   ["subscription_sharing_route_not_supported", "refused"],
 ]);
@@ -145,11 +168,14 @@ const byStatus: ReadonlyMap<number | undefined, Named> = new Map<number | undefi
   [429, "usage-limit"],
 ]);
 
-/** The address the browser opens: OpenAI's sign-in, registering a new client for this host and asking for plan use. */
+/**
+ * The address the browser opens: OpenAI's sign-in, asking for plan use. A first sign-in registers a new client for this
+ * host and names it; a later one signs in with the client that registration issued.
+ */
 export function authorizationUrl(attempt: Attempt, hostId: string): string {
   const query = new URLSearchParams({
-    client_id: registration,
-    agent_name_hint: "work-ledger",
+    client_id: attempt.clientId ?? registration,
+    ...(attempt.clientId === undefined ? { agent_name_hint: "work-ledger" } : {}),
     ext_agent_host_id: hostId,
     response_type: "code",
     redirect_uri: attempt.redirectUri,
@@ -164,13 +190,17 @@ export function authorizationUrl(attempt: Attempt, hostId: string): string {
 }
 
 /**
- * What a request to the listener at `target`, a path with its query, brings for `attempt`: nothing when it is not this
- * attempt's callback, so the sign-in keeps waiting, or else the code, or what went wrong.
+ * What a request to the listener brings for `attempt`: nothing when it is not this attempt's callback, so the sign-in
+ * keeps waiting, or else the code, or what went wrong. Only a GET addressed to the listener's own host and port, to the
+ * exact callback path, is the callback, and only when no parameter is repeated: a second value could slip past a check
+ * of the first. A later sign-in's callback may leave out the client, but may not name another.
  */
-export function callbackOf(attempt: Attempt, target: string): Outcome<Authorized, Problem> | undefined {
-  const url = new URL(target, attempt.redirectUri);
-  const query = url.searchParams;
-  if (url.pathname !== callbackPath || query.get("state") !== attempt.state) {
+export function callbackOf(attempt: Attempt, visit: Visit): Outcome<Authorized, Problem> | undefined {
+  const [path, ...rest] = visit.target.split("?");
+  const query = new URLSearchParams(rest.join("?"));
+  const names = [...query.keys()];
+  const own = visit.method === "GET" && visit.host === new URL(attempt.redirectUri).host && path === callbackPath;
+  if (!own || new Set(names).size !== names.length || query.get("state") !== attempt.state) {
     return undefined;
   }
   const error = query.get("error");
@@ -178,11 +208,12 @@ export function callbackOf(attempt: Attempt, target: string): Outcome<Authorized
     return refused(error === "access_denied" ? { problem: "declined" } : named(undefined, error, undefined));
   }
   const code = query.get("code");
-  const clientId = query.get("client_id");
   if (!code) {
     return refused(unexpected("code"));
   }
-  return clientId && clientId !== registration ? accepted({ code, clientId }) : refused(unexpected("client_id"));
+  const clientId = query.get("client_id") ?? attempt.clientId;
+  const fits = attempt.clientId === undefined ? clientId !== registration : clientId === attempt.clientId;
+  return clientId && fits ? accepted({ code, clientId }) : refused(unexpected("client_id"));
 }
 
 /** The form that exchanges the callback's code for the credential. */

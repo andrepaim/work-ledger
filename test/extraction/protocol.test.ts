@@ -19,8 +19,13 @@ const attempt = {
   nonce: "invented-nonce",
   verifier: "invented-verifier",
   redirectUri: "http://127.0.0.1:1455/auth/callback",
+  clientId: undefined,
 } as const;
-const callback = (query: string) => callbackOf(attempt, `/auth/callback?${query}`);
+const returning = { ...attempt, clientId: "invented-client" } as const;
+/** A request a browser sends to the listener: a GET to its own address, with `target` as the path and query. */
+const visit = (target: string) => ({ method: "GET", host: "127.0.0.1:1455", target });
+const callback = (query: string, to: typeof attempt | typeof returning = attempt) =>
+  callbackOf(to, visit(`/auth/callback?${query}`));
 const unexpected = (field: string) => ({ ok: false, refusal: { problem: "unexpected-answer", field } });
 const notJson = { ok: false, refusal: { problem: "not-json" } };
 const grant = {
@@ -62,13 +67,19 @@ describe("accept-model-sign-in: the sign-in asks OpenAI for plan use and accepts
     });
   });
 
+  it("reads a value that holds a question mark whole", () => {
+    expect(callback("state=invented-state&code=invented?code&client_id=invented-client")).toEqual({
+      ok: true,
+      value: { code: "invented?code", clientId: "invented-client" },
+    });
+  });
+
   it.each([
-    ["another path", "/favicon.ico?state=invented-state&code=c&client_id=x"],
     ["another state", "/auth/callback?state=forged&code=c&client_id=x"],
     ["no state", "/auth/callback?code=c&client_id=x"],
     ["another state that declines", "/auth/callback?state=forged&error=access_denied"],
   ])("does not take a request to the listener with %s for this attempt's answer", (_what, target) => {
-    expect(callbackOf(attempt, target)).toBeUndefined();
+    expect(callbackOf(attempt, visit(target))).toBeUndefined();
   });
 
   it("names a sign-in the person declined, and any other error OpenAI sent back", () => {
@@ -94,6 +105,93 @@ describe("accept-model-sign-in: the sign-in asks OpenAI for plan use and accepts
     ],
   ])("names the field of a callback with %s", (_what, query, field) => {
     expect(callback(`state=invented-state&${query}`)).toEqual(unexpected(field));
+  });
+});
+
+describe("accept-model-sign-in-reused: a later sign-in reuses the host id and the client OpenAI issued", () => {
+  it("opens OpenAI's authorization page for the issued client, without naming a new one", () => {
+    const url = new URL(authorizationUrl(returning, "urn:uuid:00000000-0000-4000-8000-000000000001"));
+
+    expect([...url.searchParams.entries()]).toEqual([
+      ["client_id", "invented-client"],
+      ["ext_agent_host_id", "urn:uuid:00000000-0000-4000-8000-000000000001"],
+      ["response_type", "code"],
+      ["redirect_uri", "http://127.0.0.1:1455/auth/callback"],
+      ["scope", "openid profile email offline_access resource.invoke chatgpt.tokens.use.direct"],
+      ["resource", "https://api.openai.com/v1"],
+      ["state", "invented-state"],
+      ["nonce", "invented-nonce"],
+      ["code_challenge_method", "S256"],
+      ["code_challenge", "td3eRcHetWBk_GxZ2qoqDjdRiYP-aDGV1uGnopD9EhA"],
+    ]);
+  });
+
+  it("takes the callback of a later sign-in with the same client, or with none named", () => {
+    const value = { code: "invented-code", clientId: "invented-client" };
+
+    expect(callback("state=invented-state&code=invented-code&client_id=invented-client", returning)).toEqual({
+      ok: true,
+      value,
+    });
+    expect(callback("state=invented-state&code=invented-code", returning)).toEqual({ ok: true, value });
+  });
+
+  it.each([
+    ["another client", "code=invented-code&client_id=invented-other-client"],
+    ["an empty client", "code=invented-code&client_id="],
+    ["the registration entry point", "code=invented-code&client_id=dynamic_agent_client"],
+  ])("names the client of a later sign-in's callback that names %s", (_what, query) => {
+    expect(callback(`state=invented-state&${query}`, returning)).toEqual(unexpected("client_id"));
+  });
+});
+
+describe("accept-model-listener-strict: the listener answers only its own callback", () => {
+  const good = "/auth/callback?state=invented-state&code=invented-code&client_id=invented-client";
+
+  it.each([
+    ["a POST", { method: "POST" }],
+    ["a HEAD", { method: "HEAD" }],
+    ["no method", { method: undefined }],
+    ["the host named localhost", { host: "localhost:1455" }],
+    ["another port", { host: "127.0.0.1:1456" }],
+    ["another host", { host: "invented.example" }],
+    ["no host", { host: undefined }],
+  ])("does not take %s for the callback", (_what, change) => {
+    expect(callbackOf(attempt, { ...visit(good), ...change })).toBeUndefined();
+  });
+
+  it.each([
+    ["another path", "/favicon.ico?state=invented-state&code=c&client_id=x"],
+    ["the path with a slash after it", "/auth/callback/?state=invented-state&code=c&client_id=x"],
+    ["the path in capitals", "/AUTH/callback?state=invented-state&code=c&client_id=x"],
+    ["the path through another folder", "/auth/../auth/callback?state=invented-state&code=c&client_id=x"],
+    ["the path with an encoded slash", "/auth%2Fcallback?state=invented-state&code=c&client_id=x"],
+    ["another host in the path", "//invented.example/auth/callback?state=invented-state&code=c&client_id=x"],
+    ["a full address", "http://127.0.0.1:1455/auth/callback?state=invented-state&code=c&client_id=x"],
+    ["the state twice", "/auth/callback?state=invented-state&state=invented-state&code=c&client_id=x"],
+    ["the code twice", "/auth/callback?state=invented-state&code=c&code=d&client_id=x"],
+    ["the client twice", "/auth/callback?state=invented-state&code=c&client_id=x&client_id=y"],
+    ["the error twice", "/auth/callback?state=invented-state&error=access_denied&error=server_error"],
+    ["an empty parameter twice", "/auth/callback?state=invented-state&code=c&client_id=x&scope=&scope="],
+  ])("does not take a request with %s for the callback", (_what, target) => {
+    expect(callbackOf(attempt, visit(target))).toBeUndefined();
+  });
+
+  it("takes the exact callback only, whatever else is asked of the listener", () => {
+    fc.assert(
+      fc.property(
+        fc.constantFrom("GET", "POST", "PUT", undefined),
+        fc.constantFrom("127.0.0.1:1455", "127.0.0.1:80", "localhost:1455", undefined),
+        fc.constantFrom("/auth/callback", "/auth/callback/", "/", "//x/auth/callback"),
+        fc.boolean(),
+        (method, host, path, twice) => {
+          const query = `state=invented-state${twice ? "&state=invented-state" : ""}&code=c&client_id=x`;
+          const taken = callbackOf(attempt, { method, host, target: `${path}?${query}` }) !== undefined;
+
+          expect(taken).toBe(method === "GET" && host === "127.0.0.1:1455" && path === "/auth/callback" && !twice);
+        },
+      ),
+    );
   });
 
   it("exchanges the code for the issued client, with the verifier, the same redirect and the API as the resource", () => {
@@ -121,7 +219,7 @@ describe("accept-model-sign-in: the sign-in asks OpenAI for plan use and accepts
   });
 });
 
-describe("accept-model-credential-in-memory: refreshing and revoking speak OpenAI's forms", () => {
+describe("accept-model-credential-refreshed: refreshing and revoking speak OpenAI's forms", () => {
   const credential = { clientId: "invented-client", refreshToken: "invented-refresh" };
 
   it("refreshes for the issued client with the refresh token and the API as the resource, asking no scope", () => {
@@ -194,6 +292,7 @@ describe("accept-model-problems-named: a refusal by OpenAI is named, and an answ
     [400, { code: "refresh_token_expired" }, "signed-out"],
     [400, { code: "refresh_token_invalidated" }, "signed-out"],
     [400, { code: "refresh_token_reused" }, "signed-out"],
+    [400, { code: "invalid_client" }, "signed-out"],
     [403, { code: "subscription_sharing_route_not_supported" }, "refused"],
     [503, { code: "subscription_sharing_usage_unavailable" }, "refused"],
     [400, { code: "invalid_request_error", param: "text.format" }, "refused"],

@@ -40,8 +40,9 @@ out.
   import end to end with the core, the store and the connectors, and nothing else; none of them depends on it, and like
   the core it reads no clock and takes no randomness: the time and the import's id come from the caller.
   Extraction in `src/extraction/` reaches the model with Node's built-ins and `jose`, which verifies the sign-in, and uses
-  the core, and nothing else; the core, the store and the connectors do not depend on it, and it imports no file system, so
-  nothing in it writes the sign-in to disk.
+  the core, and nothing else; the core, the store and the connectors do not depend on it. Only one of its modules, the
+  keeper in `src/extraction/chatgpt/file-keeper.ts`, imports the file system, so nothing else in it can write the sign-in
+  to disk or read it from there.
 - **Every acceptance claim has a test.** Each line of `docs/acceptance.md` ends with a `{#accept-...}` identifier that a test
   cites in its title. A claim with no test, or a test citing an identifier that does not exist, fails.
 
@@ -64,7 +65,7 @@ deletes the folder with everything in it before it ends. It prints only counts a
 and the fetches, never a text, name, phone number, identifier, file name, path, hash or mime type. It is not one of the
 checks either.
 
-`npm run check:model [-- [--model <slug>] [--dry-run]]` tries the model on your own ChatGPT plan, through
+`npm run check:model [-- [--model <slug>] [--kept] [--dry-run]]` tries the model on your own ChatGPT plan, through
 [Sign in with ChatGPT](docs/design.md#reaching-the-model): it prints an address on OpenAI's sign-in and tries to open it in
 your browser (with `wslview`, `explorer.exe` or `xdg-open`, whichever this machine has), waits up to five minutes for you to sign in and allow work-ledger to use
 your plan, lists the models your account may use, and asks the first one, or the one named, for the total of the
@@ -75,7 +76,37 @@ memory only and is revoked at OpenAI at the end, also after a failure or Ctrl-C,
 confirmed the revocation. It prints the sign-in address, the models' names and the model's answers about the invented
 receipt, never a token, a code or anything about the account. `--dry-run` runs the same code against a scripted stand-in
 for OpenAI on 127.0.0.1, without a browser; the stand-in refuses the PDF so that each kind of line shows. Only the owner
-of the plan can run it for real: it is not one of the checks.
+of the plan can run it for real: it is not one of the checks. With `--kept` it uses the sign-in that `npm run sign-in`
+kept instead: it opens no browser and does not sign out at the end; when no sign-in is kept it says to run
+`npm run sign-in` and fails.
+
+### Keeping the sign-in
+
+`npm run sign-in` signs in through the browser as `npm run check:model` does, and keeps the sign-in so that later runs need
+no browser. It prints where the sign-in is kept, never a token. When a sign-in is already kept and still works, it says so
+and changes nothing; `npm run sign-in -- --again` revokes it and signs in anew. `npm run sign-in -- --status` says
+whether a sign-in is kept, whether its file's permissions are right, and when its access token expires, without asking
+OpenAI anything. `npm run sign-out` revokes the kept sign-in at OpenAI and removes it from the file, and says whether
+OpenAI confirmed the revocation.
+
+The sign-in is kept, not encrypted, in `sign-in.json` in the data folder: `$WORK_LEDGER_DATA` when it is set, else
+`$XDG_DATA_HOME/work-ledger`, else `~/.local/share/work-ledger`. The folder has mode 700 and the file mode 600, and the
+programs refuse to use either when anyone else may read, write or enter it. The file holds the host id, the client OpenAI
+issued, the two tokens and when the access token expires, and after a sign-out only the host id and the client, which
+the next sign-in reuses so that ChatGPT's settings show one work-ledger. To remove the sign-in, run `npm run sign-out`;
+deleting the file removes it from this machine only, and it stays valid at OpenAI until work-ledger's access is removed
+in ChatGPT's settings. Leave the file out of backups.
+
+Each of these has `--dry-run`, which answers from the stand-in. A dry run keeps its invented sign-in only in the folder
+`WORK_LEDGER_DATA` names, and refuses to run without it or with it naming the real data folder:
+
+```sh
+export WORK_LEDGER_DATA="$(mktemp -d)"
+npm run sign-in -- --dry-run
+npm run sign-in -- --status --dry-run
+npm run check:model -- --kept --dry-run
+npm run sign-out -- --dry-run
+```
 
 ## Setting up a machine
 

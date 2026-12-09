@@ -246,8 +246,10 @@ flowchart LR
 The build checks these dependencies: a core module that imports a Node built-in, a package or another part of the
 application fails `lint`, as does any use of the clock, the environment, the network, the console or randomness there.
 Keeping the model pure is what lets it be tested exhaustively and replayed: the same inputs always give the same result.
-Extraction may use Node's built-ins and one package, `jose`, which verifies the sign-in's ID token, besides the core; it
-imports no file system, and the core, the store and the connectors do not depend on it.
+Extraction may use Node's built-ins and one package, `jose`, which verifies the sign-in's ID token, besides the core;
+only one of its modules, the keeper that writes the sign-in to its file (`src/extraction/chatgpt/file-keeper.ts`),
+imports the file system, so no other module of extraction can write a credential to disk or read one from it; and the
+core, the store and the connectors do not depend on it.
 
 The import runs inside the backend process and is idempotent: every observation is stored under its source key,
 importing the same reading twice leaves the observations as the first import left them, a replacement of evidence
@@ -383,13 +385,20 @@ Read in Saldo's code and in OpenAI's pages on the flow (developers.openai.com/si
 "Accounts and sessions", "Models and inference", "Errors and recovery" and "Preview limitations"), and pinned by the
 tests:
 
-- The browser opens `https://auth.openai.com/api/accounts/authorize` with `client_id=dynamic_agent_client`, which registers
-  a new client for the host and is never the id used afterwards, an `agent_name_hint` (`work-ledger`), the host's
-  `ext_agent_host_id`, the scopes `openid profile email offline_access resource.invoke chatgpt.tokens.use.direct`,
-  `resource=https://api.openai.com/v1`, a fresh `state` and `nonce`, and PKCE with S256. The redirect is an HTTP
-  loopback address on `127.0.0.1`, "not `localhost`", where only the port may change between sign-ins; it is
+- The browser opens `https://auth.openai.com/api/accounts/authorize` with the host's `ext_agent_host_id`, the scopes
+  `openid profile email offline_access resource.invoke chatgpt.tokens.use.direct`, `resource=https://api.openai.com/v1`,
+  a fresh `state` and `nonce`, and PKCE with S256. The first sign-in of a host sends `client_id=dynamic_agent_client`,
+  which registers a new client for the host and is never the id used afterwards, and an `agent_name_hint`
+  (`work-ledger`); a later one sends the `client_id` that registration issued and no name, as Saldo does. The redirect
+  is an HTTP loopback address on `127.0.0.1`, "not `localhost`", where only the port may change between sign-ins; it is
   `http://127.0.0.1:<port>/auth/callback`, and the same address is sent again in the exchange.
-- The callback carries `code`, `state` and the issued `client_id`, or `error=access_denied` when the person declines.
+- The callback carries `code`, `state` and the issued `client_id`, or `error=access_denied` when the person declines. A
+  later sign-in's callback may leave the client out, and may not name another, as Saldo's does.
+- The listener is on the loopback address, where any program of the machine and any page the browser opens can reach
+  it, so it takes as the callback only what the browser sends there, as Saldo's does: a `GET` whose `Host` is its own
+  `127.0.0.1:<port>`, which a page that rebinds its name to the loopback address cannot send, to the exact path, and
+  with no parameter repeated, since a second value could slip past a check of the first. Anything else gets a plain
+  refusal, and the sign-in keeps waiting.
   The code is exchanged at `https://auth.openai.com/api/accounts/oauth/token` by a form with the issued client, the
   verifier, the redirect and the resource; no secret is needed. The ID token is verified against OpenAI's published keys
   (`/.well-known/jwks.json`) for issuer, audience (the issued client), expiry and nonce. "A valid ID token alone does not
@@ -442,6 +451,34 @@ Confirmed by the owner's run of `npm run check:model` on 9 December 2026, with t
 Still unknown, since nothing refused: what the flow answers when it does not accept something, beyond what OpenAI's page
 on its errors says; how large a photo or a PDF it takes; and how it reads a photograph of a real, creased receipt, which
 only the pilot will show.
+
+**Keeping the sign-in.** Extraction runs many times, so `npm run sign-in` signs in once through the browser and keeps the
+sign-in in `sign-in.json` in the data folder (section 7), and later programs, such as `npm run check:model -- --kept`,
+use it with no browser. The file holds what the session needs to carry on and nothing else: the host id, the issued
+client, the access token, the refresh token and when the access token expires; no email, account id or ID token. The
+module that writes it is the only one in extraction that may use the file system, and a lint rule holds that.
+
+- **One registration.** The host id is made once, kept before the first sign-in opens the browser, and kept when
+  signing out, as is the issued client, so every later sign-in names the same host and client and the account's
+  settings show one work-ledger. Saldo forgets the client on signing out, so that another ChatGPT account can sign in;
+  work-ledger has one operator and keeps it, and a client OpenAI says it no longer knows (`invalid_client` on a refresh)
+  is forgotten, as Saldo does, so the next sign-in registers a new one. Saldo also adds `prompt=consent` to a later
+  sign-in when the sign-in it kept was refused the plan's use; work-ledger never keeps such a sign-in, so it does not.
+- **Written whole, read every time.** The file is written to a new file in the same folder, which is renamed over it, so
+  a program stopped at any point leaves either what was kept before or what is kept now. Nothing is flushed to the
+  disk: a power cut just after a write may bring back the file as it was, whose refresh token OpenAI may then refuse,
+  which asks for a new sign-in. A refresh that brings a new
+  refresh token writes it before the new access token is used, since OpenAI may refuse the one it replaced. The file is
+  read for every use, not once per run, so signing out in one terminal is seen by a program in another on its next
+  call. Two programs refreshing the same sign-in at the same moment are not guarded against: one of them may keep a
+  refresh token OpenAI has already replaced, and the next refresh then fails as signed out, which asks for a new
+  sign-in. One operator running one program at a time does not meet this.
+- **No credential left behind.** A sign-in refused after the exchange, because the ID token is not verified, the plan's
+  use is not granted or the file cannot be written, revokes the refresh token OpenAI issued before it names the
+  problem, and says whether OpenAI confirmed it. `npm run sign-in` revokes a kept sign-in before it replaces it, and
+  leaves one that a refresh shows to work as it is unless `--again` is given. `npm run sign-out` revokes the kept
+  refresh token and removes the credential from the file; when the file cannot be written it changes nothing and
+  revokes nothing, so what is kept still works.
 
 **What the trial run on real data showed.** It was read-only, and its output stays outside the repository.
 
@@ -518,13 +555,25 @@ the date and the party of a proof of payment while keeping the file private.
 **What leaves the machine.** Extraction sends the messages and documents of the imported period to OpenAI, under the
 operator's personal ChatGPT account and that account's terms. Nothing is masked or replaced. This is a deliberate choice for
 a single-operator tool on a personal account, the same one Saldo makes for its assistant, and the screen that starts an
-import says so. The sign-in is kept encrypted on the machine and outside the database and its backups; until that store
-exists, it lives in memory only, for one run of `npm run check:model`, and is revoked when the run ends. Nothing else is sent
-anywhere: bank movements reach the model only where a matching suggestion needs them.
+import says so. Nothing else is sent anywhere: bank movements reach the model only where a matching suggestion needs them.
+
+**The sign-in.** The operator decided how it is kept: in one file, `sign-in.json`, in the operator's data folder,
+outside the repository, and never in the database, the repository or a log. The data folder is `$WORK_LEDGER_DATA` when
+it is set, else `$XDG_DATA_HOME/work-ledger`, else `~/.local/share/work-ledger`; a relative or empty value is refused, not
+guessed at. Only the operator's user may use the file: the folder is created with mode 700 and the file written with
+mode 600, and a file or folder with any permission for anyone else is refused, by name, until it is put right. The file
+is not encrypted. A plain Node program under WSL has no system keyring to keep a key in, and a key kept beside the file
+would open it for anyone who could read the file, so encryption would add nothing to its permissions; what protects the
+sign-in is the operator's account on the machine. It holds the host id, the client OpenAI issued, the two tokens and the
+access token's expiry: no email, account id or ID token. `npm run sign-out` revokes the sign-in at OpenAI and removes it
+from the file; deleting the file removes it only from the machine, and it stays valid at OpenAI until it expires or
+work-ledger's access is removed in ChatGPT's settings. `npm run check:model` without `--kept` signs in for its run only,
+in memory, and revokes the sign-in when the run ends.
 
 Operational logs hold counts, internal ids and classes of error, never content. A backup is the database plus the referenced
-attachments, restricted to the operator. Disconnecting a source stops new reads. Removing imported data states which
-documents and settlements will lose their evidence.
+attachments, restricted to the operator; it leaves out `sign-in.json`, which holds a working credential and which a new
+sign-in replaces. Disconnecting a source stops new reads. Removing imported data states which documents and settlements will
+lose their evidence.
 
 **No real data in the repository.** Code, tests, fixtures, documents and commit messages contain no real names, messages,
 documents, identifiers or amounts. Fixtures are invented and marked as such. Real imports, attachments and the application's
@@ -560,12 +609,13 @@ nothing reaches. Rules a database can state are constraints as well as code.
 | 8a. Reading conversations (done) | The wacli connector, read only: the runner now starts either tool, a preflight of the installed wacli, the list of direct and group conversations, and the read of one conversation's range page by page into ordinary messages with what wacli knows of their attachments, developed against recorded answers with invented content. `npm run check:wacli` tries it on the real installation and prints only counts. Nothing is stored and no attachment is downloaded. | `accept-chat-read-only`, `accept-chat-preflight`, `accept-chat-list-complete`, `accept-chat-read-complete`, `accept-chat-messages`, `accept-chat-contract-pinned` |
 | 8b. Keeping conversations (done) | Conversations in the core and the store, as 6b and 6c did for the bank: each import of a conversation's range is recorded with its result, each message is kept once as an observation under its source, conversation and id, an absence in the range is marked and never deleted, a change of content keeps the earlier one while a renamed sender or a downloaded file is not a change, and an import that does not hold together is refused. The intake reads the range from wacli and records the import with what it brought in one transaction, returns an import already recorded without asking wacli, says at which step a refused import stopped, and runs one import of a conversation at a time. A fourth migration step adds the two tables. `npm run check:wacli` also imports the real range twice into a database in memory and prints the counts. No screen calls it, no attachment is downloaded, and no conversation is tied to a job yet. | `accept-chat-import-idempotent`, `accept-chat-import-consistent`, `accept-chat-absence-is-marked`, `accept-chat-change-keeps-history`, `accept-chat-intake-whole`, `accept-chat-intake-repeatable`, `accept-chat-intake-one-at-a-time` |
 | 8c. Fetching attachments (done) | The wacli connector fetches the file of one message's attachment, in wacli's read-only mode and into a file of a private folder named by hashing the message's ids, refuses the fetch unless wacli's answer says its archive was not changed and the file is there with the size it says, and keeps the file under the SHA-256 of its content, once, for its owner only. An attachment WhatsApp no longer serves, a message without one, a message the archive does not hold and a download that runs out of time are named, and a refused fetch leaves no file. `npm run check:wacli` also fetches a few attachments of the real range into a temporary folder, prints only counts and deletes the folder. Nothing records what was fetched, and no screen calls it. | `accept-chat-attachment-read-only`, `accept-chat-attachment-by-content`, `accept-chat-attachment-unavailable`, `accept-chat-attachment-verified` |
-| 9a. Reaching the model (done) | The model access in a new part, `src/extraction/`, ported from Saldo's: Sign in with ChatGPT through the browser and a listener on 127.0.0.1, with the ID token verified with `jose` and the plan's scope required; the credential in memory only, behind an interface a later slice can back with an encrypted store, refreshed before it expires and revoked on disconnect; a streaming call whose input holds text, inline images and inline PDFs, with an optional JSON schema, that follows no redirect, carries no tool and retries a 401 once after a refresh; and OpenAI's refusals named. `npm run check:model` is the live probe: it asks for the total of an invented receipt as text, PNG and PDF and with a schema, and prints a verdict for each; the owner ran it on 9 December 2026 and all five variants passed, so photos and PDFs go to the model as they are and the fields come back in a schema. Nothing reads a document yet, nothing is stored and no screen shows it. | `accept-model-sign-in`, `accept-model-credential-in-memory`, `accept-model-call`, `accept-model-problems-named`, `accept-model-nothing-secret-printed` |
+| 9a. Reaching the model (done) | The model access in a new part, `src/extraction/`, ported from Saldo's: Sign in with ChatGPT through the browser and a listener on 127.0.0.1, with the ID token verified with `jose` and the plan's scope required; the credential in memory only, behind an interface a later slice can back with an encrypted store, refreshed before it expires and revoked on disconnect; a streaming call whose input holds text, inline images and inline PDFs, with an optional JSON schema, that follows no redirect, carries no tool and retries a 401 once after a refresh; and OpenAI's refusals named. `npm run check:model` is the live probe: it asks for the total of an invented receipt as text, PNG and PDF and with a schema, and prints a verdict for each; the owner ran it on 9 December 2026 and all five variants passed, so photos and PDFs go to the model as they are and the fields come back in a schema. Nothing reads a document yet, nothing is stored and no screen shows it. | `accept-model-sign-in`, `accept-model-credential-in-memory` (renamed `accept-model-credential-refreshed` in 9b), `accept-model-call`, `accept-model-problems-named`, `accept-model-nothing-secret-printed` |
+| 9b. A sign-in kept between runs (done) | The sign-in kept in `sign-in.json` in the data folder, which the environment names, outside the repository and the database: written whole through a renamed new file, with mode 600 in a folder of mode 700, not encrypted, and refused by name when anyone else may use the file or folder or when it holds another shape; read for every use. One host id and one issued client, reused by every later sign-in, so the account shows one work-ledger. The listener takes only a GET to its own host and port, at the exact path, with no parameter repeated. A sign-in refused after OpenAI issued tokens revokes them. `npm run sign-in` signs in and keeps the sign-in, leaving one that works unless asked with `--again`, and `--status` says what is kept without asking OpenAI; `npm run sign-out` revokes and forgets it; `npm run check:model -- --kept` runs the probe on it, with no browser and no sign-out. Each has a dry run on the stand-in, in a data folder of its own. Only the file-backed keeper may use the file system in extraction. Two programs refreshing at once are not guarded against. | `accept-model-credential-kept`, `accept-model-sign-in-reused`, `accept-model-listener-strict`, `accept-model-no-credential-left`, `accept-model-kept-probe` |
 
 After the summary screen the order is coarse and is settled at each review. Rule 7 is now complete, conversations are
-read and kept, the file of an attachment can be fetched, and the model can be reached and takes photos, PDFs and a
-schema for its answer; what follows is keeping the state of each attachment, fetched or unavailable, in the core and
-the store, and fetching the attachments of an import; a sign-in kept between runs; extraction behind its interface;
+read and kept, the file of an attachment can be fetched, and the model can be reached with a sign-in kept between runs
+and takes photos, PDFs and a schema for its answer; what follows is keeping the state of each attachment, fetched or
+unavailable, in the core and the store, and fetching the attachments of an import; extraction behind its interface;
 matching suggestions; the rest of the API and one screen at a time; and the pilot run on a real closed period, with its
 data kept outside the repository.
 

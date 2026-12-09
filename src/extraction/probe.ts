@@ -1,24 +1,29 @@
 import { fieldOf, isText, parsed } from "../core/fields.ts";
 import type { Outcome } from "../core/outcome.ts";
 import type { Client } from "./chatgpt/client.ts";
-import type { Answer, Part, Problem, Refused, Request } from "./chatgpt/protocol.ts";
-import type { Disconnection, Session } from "./chatgpt/session.ts";
+import type { Answer, Part, Problem, Refused, Request, Unkept } from "./chatgpt/protocol.ts";
+import type { Disconnection, Session, SignInProblem } from "./chatgpt/session.ts";
 
-// The live probe of `npm run check:model`: it signs in with ChatGPT, asks the model for the total of an invented receipt
-// in five ways, and says for each whether the plan's route accepted it. It prints no token, code or account detail: only
-// the address to sign in at, the models' slugs, the verdicts and the model's answers about the invented receipt.
+// The live probe of `npm run check:model`: it signs in with ChatGPT, or uses the sign-in kept by `npm run sign-in`, asks
+// the model for the total of an invented receipt in five ways, and says for each whether the plan's route accepted it.
+// It prints no token, code or account detail: only the address to sign in at, the models' slugs, the verdicts and the
+// model's answers about the invented receipt.
 
 /** The invented receipt as the image and the PDF sent to the model. */
 export type Receipt = { readonly png: Uint8Array; readonly pdf: Uint8Array };
 
-/** What the probe runs with. `model` is the slug asked for, or else the first one listed; `signal` interrupts it. */
+/**
+ * What the probe runs with. `model` is the slug asked for, or else the first one listed; `signal` interrupts it. With
+ * `kept`, it uses the sign-in its session's keeper holds, and neither signs in nor signs out.
+ */
 export type Probe = {
-  readonly session: Pick<Session, "connect" | "disconnect">;
+  readonly session: Pick<Session, "connect" | "disconnect" | "token">;
   readonly client: Client;
   readonly receipt: Receipt;
   readonly model: string | undefined;
   readonly print: (line: string) => void;
   readonly signal: AbortSignal;
+  readonly kept: boolean;
 };
 
 /** Whether the route accepted a variant and the model gave the total, refused it, or something else went wrong. */
@@ -31,15 +36,20 @@ type Variant = { readonly name: string; readonly parts: readonly Part[]; readonl
 const total = 48000;
 
 /**
- * Runs the probe and says whether every variant passed. Whatever happens, also when it is interrupted, it ends by
- * disconnecting, which revokes the sign-in, and says whether OpenAI confirmed the revocation.
+ * Runs the probe and says whether every variant passed. When it signed in itself, whatever happens, also when it is
+ * interrupted, it ends by disconnecting, which revokes the sign-in, and says whether OpenAI confirmed the revocation. On
+ * the kept sign-in it opens no browser and leaves the sign-in as it is.
  */
 export async function probe(options: Probe): Promise<boolean> {
+  if (options.kept) {
+    options.print("Using the kept sign-in, without a browser. It is not signed out at the end.");
+    return onKept(options);
+  }
   options.print("Signing in with ChatGPT. The sign-in is kept in memory only, and revoked at the end.");
   try {
     return await signedIn(options);
   } finally {
-    options.print(signedOut(await options.session.disconnect()));
+    options.print(disconnected(await options.session.disconnect()));
   }
 }
 
@@ -52,19 +62,62 @@ export function opener(print: (line: string) => void, launch: (url: string) => v
   };
 }
 
-/** A problem in words that carry nothing secret: never a token, a code, a message of OpenAI's or an account. */
-export function explained(problem: Problem): string {
+/**
+ * A problem in words that carry nothing secret: never a token, a code, a message of OpenAI's or an account. The path of
+ * the kept sign-in is not secret, and is named.
+ */
+export function explained(problem: SignInProblem): string {
+  if (problem.problem === "abandoned") {
+    return `${explained(problem.why)}; ${
+      problem.revocation === "revoked"
+        ? "the tokens OpenAI issued for it were revoked"
+        : "OpenAI did not confirm the revocation of the tokens it issued for it: remove work-ledger's access in ChatGPT's settings"
+    }`;
+  }
   return "status" in problem ? `${described(problem)} (${details(problem)})` : described(problem);
 }
 
+/** How disconnecting ended, in words: the same three a sign-out prints, or the kept sign-in's problem. */
+export function disconnected(outcome: Outcome<Disconnection, Unkept>): string {
+  if (!outcome.ok) {
+    return `kept sign-in: ${explained(outcome.refusal)}`;
+  }
+  switch (outcome.value) {
+    case "revoked":
+      return "signed out: the sign-in was revoked at OpenAI and forgotten here";
+    case "not-confirmed":
+      return "signed out here, but OpenAI did not confirm the revocation: remove work-ledger's access in ChatGPT's settings";
+    case "not-signed-in":
+      return "signed out: there was no sign-in to revoke";
+  }
+}
+
 async function signedIn(options: Probe): Promise<boolean> {
-  const { print } = options;
   const connected = await options.session.connect(options.signal);
   if (!connected.ok) {
-    print(`sign-in: ${explained(connected.refusal)}`);
+    options.print(`sign-in: ${explained(connected.refusal)}`);
     return false;
   }
-  print("signed in, with use of the plan granted");
+  options.print("signed in, with use of the plan granted");
+  return asked(options);
+}
+
+/** Runs on the kept sign-in, refreshed first when it is about to expire, or says why it cannot. */
+async function onKept(options: Probe): Promise<boolean> {
+  const token = await options.session.token();
+  if (!token.ok) {
+    options.print(`kept sign-in: ${explained(token.refusal)}`);
+    if (token.refusal.problem === "signed-out") {
+      options.print("run npm run sign-in first, then try again");
+    }
+    return false;
+  }
+  return asked(options);
+}
+
+/** Lists the models, picks one, and tries every variant with it. */
+async function asked(options: Probe): Promise<boolean> {
+  const { print } = options;
   const models = await options.client.models();
   if (!models.ok) {
     print(`models: ${explained(models.refusal)}`);
@@ -216,20 +269,28 @@ function described(problem: Problem): string {
       return "an answer that is not JSON";
     case "unexpected-answer":
       return `an unexpected answer in the field ${problem.field}`;
+    case "kept-sign-in":
+      return keptWords(problem);
+  }
+}
+
+function keptWords({ path, why }: Unkept): string {
+  switch (why) {
+    case "open-to-others":
+      return `${path} is open to others: only you may read, write or enter it (chmod 600 for the file, 700 for its folder)`;
+    case "not-a-file":
+      return `${path} is not a plain file`;
+    case "not-a-folder":
+      return `${path} is not a folder`;
+    case "unexpected-content":
+      return `${path} does not hold a sign-in as work-ledger writes it`;
+    case "unreadable":
+      return `${path} cannot be read`;
+    case "unwritable":
+      return `${path} cannot be written`;
   }
 }
 
 function details(refusal: Refused): string {
   return `status ${refusal.status ?? "-"}, code ${refusal.code ?? "-"}, param ${refusal.param ?? "-"}`;
-}
-
-function signedOut(disconnection: Disconnection): string {
-  switch (disconnection) {
-    case "revoked":
-      return "signed out: the sign-in was revoked at OpenAI and forgotten here";
-    case "not-confirmed":
-      return "signed out here, but OpenAI did not confirm the revocation: remove work-ledger's access in ChatGPT's settings";
-    case "not-signed-in":
-      return "signed out: there was no sign-in to revoke";
-  }
 }

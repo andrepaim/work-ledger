@@ -62,11 +62,11 @@ module.exports = {
       to: { pathNot: "^src/(core|extraction)/|^node_modules/jose/", dependencyTypesNot: ["core"] },
     },
     {
-      name: "extraction-writes-no-file",
+      name: "extraction-files-only-in-the-keeper",
       comment:
-        "The sign-in is kept in memory only: extraction uses no file system, so it can write no credential to disk.",
+        "The sign-in is written to disk in one place only: in extraction, only the file-backed keeper uses the file system, so no other module can write a credential to a file or read one from it.",
       severity: "error",
-      from: { path: "^src/extraction/" },
+      from: { path: "^src/extraction/", pathNot: "^src/extraction/chatgpt/file-keeper\\.ts$" },
       to: { dependencyTypes: ["core"], path: "^(node:)?fs(/promises)?$" },
     },
     {

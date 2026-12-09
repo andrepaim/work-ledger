@@ -58,10 +58,9 @@ async function setUp(routes: Readonly<Record<string, Route>> = {}, signIn = true
   const keeper = inMemory();
   if (signIn) {
     keeper.keep({
+      hostId: "urn:uuid:00000000-0000-4000-8000-000000000001",
       clientId: issuedClient,
-      accessToken: access(1),
-      refreshToken: refresh(1),
-      expiresAt: at + 3_600_000,
+      credential: { accessToken: access(1), refreshToken: refresh(1), expiresAt: at + 3_600_000 },
     });
   }
   const session = openSession({
@@ -70,7 +69,7 @@ async function setUp(routes: Readonly<Record<string, Route>> = {}, signIn = true
     random: () => "invented-random",
     open: stand.browser(),
     wait: () => new Promise(() => undefined),
-    hostId: "urn:uuid:00000000-0000-4000-8000-000000000001",
+    hostId: () => "urn:uuid:00000000-0000-4000-8000-000000000001",
     keeper,
   });
   return { stand, keeper, client: openClient(session, stand.fetch) };

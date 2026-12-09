@@ -1,11 +1,12 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it, onTestFinished } from "vitest";
 import { openClient } from "../../src/extraction/chatgpt/client.ts";
-import { inMemory, openSession } from "../../src/extraction/chatgpt/session.ts";
+import { inMemory, type Keeper, type Kept, openSession } from "../../src/extraction/chatgpt/session.ts";
 import { explained, opener, probe } from "../../src/extraction/probe.ts";
 import {
   access,
   answerEvents,
+  at,
   firstCode,
   issuedClient,
   type Route,
@@ -66,6 +67,15 @@ type Options = {
   readonly model?: string;
   readonly open?: (stand: StandIn, interrupt: AbortController) => (url: string) => void;
   readonly interruptAfter?: number;
+  /** Runs on the sign-in this keeper holds, instead of signing in. */
+  readonly kept?: Keeper;
+};
+
+const hostId = "urn:uuid:00000000-0000-4000-8000-000000000001";
+const keptSignedIn: Kept = {
+  hostId,
+  clientId: issuedClient,
+  credential: { accessToken: access(1), refreshToken: refresh(1), expiresAt: at + 3_600_000 },
 };
 
 /** Runs the probe against a fresh stand-in and gives what it printed, without the address to sign in at. */
@@ -85,8 +95,8 @@ async function run(options: Options = {}) {
     },
     open: opener(print, options.open?.(stand, interrupt) ?? stand.browser()),
     wait: () => new Promise(() => undefined),
-    hostId: "urn:uuid:00000000-0000-4000-8000-000000000001",
-    keeper: inMemory(),
+    hostId: () => hostId,
+    keeper: options.kept ?? inMemory(),
   });
   const client = openClient(session, stand.fetch);
   let calls = 0;
@@ -107,7 +117,11 @@ async function run(options: Options = {}) {
     model: options.model,
     print,
     signal: interrupt.signal,
+    kept: options.kept !== undefined,
   });
+  if (options.kept !== undefined) {
+    return { passed, lines, stand, output: lines.join("\n") };
+  }
   const address = lines[2];
   expect(address).toMatch(
     /^ {2}https:\/\/auth\.openai\.com\/api\/accounts\/authorize\?client_id=dynamic_agent_client&/,
@@ -344,8 +358,149 @@ describe("accept-model-nothing-secret-printed: the live probe prints verdicts an
     [{ problem: "interrupted" }, "the answer stopped before its end"],
     [{ problem: "not-json" }, "an answer that is not JSON"],
     [{ problem: "unexpected-answer", field: "models[0].slug" }, "an unexpected answer in the field models[0].slug"],
+    [
+      { problem: "kept-sign-in", path: "/invented/work-ledger", why: "open-to-others" },
+      "/invented/work-ledger is open to others: only you may read, write or enter it (chmod 600 for the file, 700 for its folder)",
+    ],
+    [
+      { problem: "kept-sign-in", path: "/invented/work-ledger/sign-in.json", why: "not-a-file" },
+      "/invented/work-ledger/sign-in.json is not a plain file",
+    ],
+    [
+      { problem: "kept-sign-in", path: "/invented/work-ledger", why: "not-a-folder" },
+      "/invented/work-ledger is not a folder",
+    ],
+    [
+      { problem: "kept-sign-in", path: "/invented/work-ledger/sign-in.json", why: "unexpected-content" },
+      "/invented/work-ledger/sign-in.json does not hold a sign-in as work-ledger writes it",
+    ],
+    [
+      { problem: "kept-sign-in", path: "/invented/work-ledger/sign-in.json", why: "unreadable" },
+      "/invented/work-ledger/sign-in.json cannot be read",
+    ],
+    [
+      { problem: "kept-sign-in", path: "/invented/work-ledger/sign-in.json", why: "unwritable" },
+      "/invented/work-ledger/sign-in.json cannot be written",
+    ],
   ] as const)("describes %o in words that carry nothing secret", (problem, words) => {
     expect(explained(problem)).toBe(words);
+  });
+});
+
+describe("accept-model-no-credential-left: a sign-in refused after OpenAI issued tokens says whether they were revoked", () => {
+  it.each([
+    [
+      { problem: "abandoned", why: { problem: "id-token-not-verified" }, revocation: "revoked" },
+      "the sign-in's ID token could not be verified; the tokens OpenAI issued for it were revoked",
+    ],
+    [
+      {
+        problem: "abandoned",
+        why: { problem: "not-entitled", status: undefined, code: undefined, param: undefined },
+        revocation: "not-confirmed",
+      },
+      "ChatGPT plan use is not granted to this sign-in (status -, code -, param -); OpenAI did not confirm the revocation of the tokens it issued for it: remove work-ledger's access in ChatGPT's settings",
+    ],
+  ] as const)("describes %o", (problem, words) => {
+    expect(explained(problem)).toBe(words);
+  });
+
+  it("prints a sign-in refused after the exchange with what became of its tokens, and nothing secret", async () => {
+    const { lines, output, stand } = await run({
+      routes: {
+        [urls.token]: async (_seen, stand) => ({
+          json: {
+            access_token: access(1),
+            refresh_token: refresh(1),
+            id_token: await stand.idToken({ nonce: "invented-other-nonce" }),
+            expires_in: 3600,
+            scope: "openid",
+          },
+        }),
+      },
+    });
+
+    expect(lines.slice(2)).toEqual([
+      "sign-in: the sign-in's ID token could not be verified; the tokens OpenAI issued for it were revoked",
+      "signed out: there was no sign-in to revoke",
+    ]);
+    expect(stand.to(urls.revocation)).toHaveLength(1);
+    expect(holdsSecret(output)).toBe(false);
+  });
+});
+
+describe("accept-model-kept-probe: the probe runs on the kept sign-in, without a browser and without signing out", () => {
+  const keptIntro = "Using the kept sign-in, without a browser. It is not signed out at the end.";
+
+  it("tries the five variants with the kept sign-in, opens no browser and keeps it signed in", async () => {
+    const keeper = inMemory();
+    keeper.keep(keptSignedIn);
+    const { passed, lines, stand, output } = await run({ kept: keeper, routes: { [urls.responses]: reading } });
+
+    expect(passed).toBe(true);
+    expect(lines.slice(0, 4)).toEqual([
+      keptIntro,
+      "models listed: invented-model-a, invented-model-b",
+      "using invented-model-a",
+      "each variant asks for the total of an invented receipt: R$ 480,00, which is 48000 centavos",
+    ]);
+    expect(lines.at(-1)).toBe("  (e) inline PNG, structured output   PASS");
+    expect(stand.opened).toEqual([]);
+    expect(stand.to(urls.token)).toEqual([]);
+    expect(stand.to(urls.revocation)).toEqual([]);
+    expect(stand.to(urls.responses)).toHaveLength(5);
+    expect(keeper.held()).toEqual({ ok: true, value: keptSignedIn });
+    expect(holdsSecret(output)).toBe(false);
+  });
+
+  it("keeps the sign-in also when interrupted", async () => {
+    const keeper = inMemory();
+    keeper.keep(keptSignedIn);
+    const { lines, stand } = await run({ kept: keeper, interruptAfter: 1 });
+
+    expect(lines.slice(4)).toEqual([
+      "(a) text only: FAIL (interrupted)",
+      "interrupted: the variants not yet tried are left out",
+      "summary:",
+      "  (a) text only                       FAIL",
+    ]);
+    expect(stand.to(urls.revocation)).toEqual([]);
+    expect(keeper.held()).toEqual({ ok: true, value: keptSignedIn });
+  });
+
+  it("says to sign in first when no sign-in is kept, and asks OpenAI nothing", async () => {
+    const { passed, lines, stand } = await run({ kept: inMemory() });
+
+    expect(passed).toBe(false);
+    expect(lines).toEqual([
+      keptIntro,
+      "kept sign-in: signed out or revoked: sign in again (status -, code -, param -)",
+      "run npm run sign-in first, then try again",
+    ]);
+    expect(stand.seen).toEqual([]);
+  });
+
+  it("names a kept sign-in it cannot use, without telling to sign in when that would not help", async () => {
+    const refusing: Keeper = {
+      held: () => ({
+        ok: false,
+        refusal: { problem: "kept-sign-in", path: "/invented/work-ledger/sign-in.json", why: "unreadable" },
+      }),
+      keep: () => ({ ok: true, value: undefined }),
+    };
+    const { passed, lines } = await run({ kept: refusing });
+
+    expect(passed).toBe(false);
+    expect(lines).toEqual([keptIntro, "kept sign-in: /invented/work-ledger/sign-in.json cannot be read"]);
+  });
+
+  it("refreshes a kept sign-in that has expired before it asks", async () => {
+    const keeper = inMemory();
+    keeper.keep({ ...keptSignedIn, credential: { accessToken: access(1), refreshToken: refresh(1), expiresAt: at } });
+    const { stand } = await run({ kept: keeper });
+
+    expect(stand.to(urls.token)).toHaveLength(1);
+    expect(stand.to(urls.models)[0]?.headers.authorization).toBe(`Bearer ${access(2)}`);
   });
 });
 

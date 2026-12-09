@@ -21,7 +21,9 @@
     "demo": "node bin/demo.ts",
     "check:saldo": "node bin/check-saldo.ts",
     "check:wacli": "node bin/check-wacli.ts",
-    "check:model": "node bin/check-model.ts"
+    "check:model": "node bin/check-model.ts",
+    "sign-in": "node bin/sign-in.ts",
+    "sign-out": "node bin/sign-out.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.10",

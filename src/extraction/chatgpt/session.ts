@@ -16,32 +16,52 @@ import {
   openAi,
   type Problem,
   planScope,
+  type Refused,
+  type Renewable,
   refreshForm,
   refusalOf,
   renewalOf,
   revocationEndpointOf,
   revocationForm,
+  type Unkept,
   unexplained,
 } from "./protocol.ts";
 
-/** What lets the model be used on the operator's plan: the issued client and its tokens. */
+/** What lets the model be used on the operator's plan: the tokens of the client OpenAI issued. */
 export type Credential = {
-  readonly clientId: string;
   readonly accessToken: string;
   readonly refreshToken: string;
   /** When the access token expires, in milliseconds since the epoch. */
   readonly expiresAt: number;
 };
 
-/** Where the credential is kept between calls. A later slice can keep it in an encrypted store instead of memory. */
+/**
+ * What is kept between sign-ins: this host's id, which every sign-in names; the client OpenAI issued at the first one,
+ * which later ones reuse, also after signing out; and the credential, while signed in.
+ */
+export type Kept =
+  | { readonly hostId: string; readonly clientId: undefined; readonly credential: undefined }
+  | { readonly hostId: string; readonly clientId: string; readonly credential: Credential | undefined };
+
+/** Where what a session keeps lives between calls: in memory, or in a file that outlives the program. */
 export type Keeper = {
-  readonly held: () => Credential | undefined;
-  readonly keep: (credential: Credential) => void;
-  readonly forget: () => void;
+  /** What is kept, nothing before this host's first sign-in, or the problem that stops it being read. */
+  readonly held: () => Outcome<Kept | undefined, Unkept>;
+  /** Keeps `kept` in place of what was kept, or names the problem that stopped it. */
+  readonly keep: (kept: Kept) => Outcome<undefined, Unkept>;
 };
 
 /** How disconnecting ended: revoked at OpenAI, forgotten here without OpenAI confirming it, or never signed in. */
 export type Disconnection = "revoked" | "not-confirmed" | "not-signed-in";
+
+/** Whether OpenAI confirmed that a refresh token it had issued was revoked. */
+export type Revocation = "revoked" | "not-confirmed";
+
+/** A sign-in OpenAI issued tokens for that was then refused: why, and whether revoking those tokens was confirmed. */
+export type Abandoned = { readonly problem: "abandoned"; readonly why: Problem; readonly revocation: Revocation };
+
+/** What stopped a sign-in. */
+export type SignInProblem = Problem | Abandoned;
 
 /** What a session is given: everything it would otherwise take from the machine, so tests decide all of it. */
 export type Dependencies = {
@@ -54,8 +74,8 @@ export type Dependencies = {
   readonly open: (url: string) => void;
   /** Settles once `ms` milliseconds have passed. */
   readonly wait: (ms: number) => Promise<void>;
-  /** The host's own identifier, which OpenAI asks of every sign-in. */
-  readonly hostId: string;
+  /** A new identifier for this host, which OpenAI asks of every sign-in: asked for only when none is kept. */
+  readonly hostId: () => string;
   readonly keeper: Keeper;
 };
 
@@ -64,41 +84,47 @@ export type Session = {
   /**
    * Signs in: listens on 127.0.0.1, opens OpenAI's sign-in in the browser and waits for it to come back, for five
    * minutes at most or until `signal` aborts while it waits. The credential is kept only when the callback is this
-   * attempt's, the ID token is verified and the plan's use is granted.
+   * attempt's, the ID token is verified and the plan's use is granted; tokens OpenAI issued for a sign-in refused after
+   * that are revoked.
    */
-  readonly connect: (signal: AbortSignal) => Promise<Outcome<undefined, Problem>>;
+  readonly connect: (signal: AbortSignal) => Promise<Outcome<undefined, SignInProblem>>;
   /** The access token for a call, refreshed first when it expires within two minutes. */
   readonly token: () => Promise<Outcome<string, Problem>>;
   /** Refreshes the access token now. Refreshes asked at the same time are one. */
   readonly refresh: () => Promise<Outcome<string, Problem>>;
   /** Forgets the credential and revokes it at OpenAI, after any refresh under way. */
-  readonly disconnect: () => Promise<Disconnection>;
+  readonly disconnect: () => Promise<Outcome<Disconnection, Unkept>>;
 };
+
+/** A credential kept now, with the host and the client it belongs to. */
+type SignedIn = { readonly hostId: string; readonly clientId: string; readonly credential: Credential };
 
 const signInLimit = 5 * 60_000;
 const refreshMargin = 2 * 60_000;
 
-/** A keeper that holds the credential in memory only: nothing is written anywhere. */
+/** A keeper that holds everything in memory only: nothing is written anywhere, and nothing outlives the program. */
 export function inMemory(): Keeper {
-  let held: Credential | undefined;
+  let held: Kept | undefined;
   return {
-    held: () => held,
-    keep: (credential) => {
-      held = credential;
-    },
-    forget: () => {
-      held = undefined;
+    held: () => accepted(held),
+    keep: (kept) => {
+      held = kept;
+      return accepted(undefined);
     },
   };
 }
 
-/** A session over `dependencies`, signed out until `connect` succeeds. */
+/** A session over `dependencies`, signed in when its keeper holds a credential. */
 export function openSession(dependencies: Dependencies): Session {
   const { fetch, now, keeper } = dependencies;
   const keys = createRemoteJWKSet(new URL(openAi.keys), { [customFetch]: fetch });
   let renewing: Promise<Outcome<string, Problem>> | undefined;
 
-  async function connect(signal: AbortSignal): Promise<Outcome<undefined, Problem>> {
+  async function connect(signal: AbortSignal): Promise<Outcome<undefined, SignInProblem>> {
+    const registered = registration();
+    if (!registered.ok) {
+      return registered;
+    }
     const server = createServer();
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
     const { address, port } = server.address() as AddressInfo;
@@ -107,6 +133,7 @@ export function openSession(dependencies: Dependencies): Session {
       nonce: dependencies.random(),
       verifier: dependencies.random(),
       redirectUri: `http://${address}:${port}${callbackPath}`,
+      clientId: registered.value.clientId,
     };
     const ended = Promise.race([
       callback(server, attempt),
@@ -115,17 +142,37 @@ export function openSession(dependencies: Dependencies): Session {
         signal.addEventListener("abort", () => resolve(refused({ problem: "cancelled" })));
       }),
     ]);
-    dependencies.open(authorizationUrl(attempt, dependencies.hostId));
+    dependencies.open(authorizationUrl(attempt, registered.value.hostId));
     const authorized = await ended;
     server.close();
-    return authorized.ok ? signIn(attempt, authorized.value) : authorized;
+    return authorized.ok ? signIn(registered.value.hostId, attempt, authorized.value) : authorized;
+  }
+
+  /** What is kept, after keeping a new host id when there is none, so that every sign-in from here names the same host. */
+  function registration(): Outcome<Kept, Unkept> {
+    const held = keeper.held();
+    if (!held.ok) {
+      return held;
+    }
+    if (held.value !== undefined) {
+      return accepted(held.value);
+    }
+    const kept: Kept = { hostId: dependencies.hostId(), clientId: undefined, credential: undefined };
+    const written = keeper.keep(kept);
+    return written.ok ? accepted(kept) : written;
   }
 
   /**
    * Exchanges the code and keeps the credential when it holds. Once the code is sent it is no longer interrupted: the
-   * credential it brings is kept, so that disconnecting revokes it instead of leaving it valid at OpenAI.
+   * credential it brings is kept, so that disconnecting revokes it instead of leaving it valid at OpenAI. A grant
+   * refused, or one that cannot be kept, is revoked at once. The client is kept once the ID token proves OpenAI issued
+   * it, even when the plan's use is not granted, so that the next sign-in reuses it.
    */
-  async function signIn(attempt: Attempt, authorized: Authorized): Promise<Outcome<undefined, Problem>> {
+  async function signIn(
+    hostId: string,
+    attempt: Attempt,
+    authorized: Authorized,
+  ): Promise<Outcome<undefined, SignInProblem>> {
     const reply = await replied(fetch, openAi.token, { method: "POST", body: exchangeForm(attempt, authorized) });
     if (!reply.ok) {
       return reply;
@@ -137,25 +184,30 @@ export function openSession(dependencies: Dependencies): Session {
     if (!grant.ok) {
       return grant;
     }
-    const problem = await problemOf(grant.value, authorized.clientId, attempt.nonce);
-    if (problem !== undefined) {
-      return refused(problem);
+    const { clientId } = authorized;
+    const issued = { clientId, refreshToken: grant.value.refreshToken };
+    if (!(await verified(grant.value.idToken, clientId, attempt.nonce))) {
+      return abandoned(issued, { problem: "id-token-not-verified" });
     }
-    keeper.keep({
-      clientId: authorized.clientId,
-      accessToken: grant.value.accessToken,
-      refreshToken: grant.value.refreshToken,
-      expiresAt: now() + grant.value.expiresIn * 1000,
-    });
-    return accepted(undefined);
+    const entitled = grant.value.scopes.includes(planScope);
+    const written = keeper.keep({ hostId, clientId, credential: entitled ? credentialOf(grant.value) : undefined });
+    if (!entitled) {
+      return abandoned(issued, unexplained("not-entitled"));
+    }
+    return written.ok ? accepted(undefined) : abandoned(issued, written.refusal);
   }
 
-  /** What is wrong with a grant: an ID token not OpenAI's for this client and attempt, or no plan use granted. */
-  async function problemOf(grant: Grant, clientId: string, nonce: string): Promise<Problem | undefined> {
-    if (!(await verified(grant.idToken, clientId, nonce))) {
-      return { problem: "id-token-not-verified" };
-    }
-    return grant.scopes.includes(planScope) ? undefined : unexplained("not-entitled");
+  function credentialOf(grant: Grant): Credential {
+    return {
+      accessToken: grant.accessToken,
+      refreshToken: grant.refreshToken,
+      expiresAt: now() + grant.expiresIn * 1000,
+    };
+  }
+
+  /** Revokes what OpenAI issued for a sign-in that is refused, and names why with what became of it. */
+  async function abandoned(issued: Renewable, why: Problem): Promise<Outcome<never, Abandoned>> {
+    return refused({ problem: "abandoned", why, revocation: await revoked(issued) });
   }
 
   /** Whether OpenAI's published keys sign the ID token, for this client, unexpired by the session's clock, with the nonce. */
@@ -174,7 +226,11 @@ export function openSession(dependencies: Dependencies): Session {
   }
 
   async function token(): Promise<Outcome<string, Problem>> {
-    const credential = keeper.held();
+    const signedIn = signedInNow();
+    if (!signedIn.ok) {
+      return signedIn;
+    }
+    const credential = signedIn.value?.credential;
     if (credential === undefined) {
       return refused(signedOut());
     }
@@ -188,18 +244,28 @@ export function openSession(dependencies: Dependencies): Session {
     return renewing;
   }
 
+  /**
+   * Refreshes the access token, reading the credential again first, since another program may have changed it, and
+   * keeps what the refresh brings at once: OpenAI may refuse the refresh token it replaced.
+   */
   async function renew(): Promise<Outcome<string, Problem>> {
-    const credential = keeper.held();
-    if (credential === undefined) {
+    const signedIn = signedInNow();
+    if (!signedIn.ok) {
+      return signedIn;
+    }
+    if (signedIn.value === undefined) {
       return refused(signedOut());
     }
-    const reply = await replied(fetch, openAi.token, { method: "POST", body: refreshForm(credential) });
+    const { hostId, clientId, credential } = signedIn.value;
+    const reply = await replied(fetch, openAi.token, {
+      method: "POST",
+      body: refreshForm({ clientId, refreshToken: credential.refreshToken }),
+    });
     if (!reply.ok) {
       return reply;
     }
     if (!reply.value.succeeded) {
-      const refusal = refusalOf(reply.value.status, reply.value.text);
-      return refusal.problem === "signed-out" ? forgotten(refusal) : refused(refusal);
+      return refreshRefused(signedIn.value, refusalOf(reply.value.status, reply.value.text));
     }
     const renewal = renewalOf(reply.value.text);
     if (!renewal.ok) {
@@ -207,32 +273,74 @@ export function openSession(dependencies: Dependencies): Session {
     }
     const { accessToken, expiresIn, refreshToken = credential.refreshToken, scopes = [planScope] } = renewal.value;
     if (!scopes.includes(planScope)) {
-      return forgotten(unexplained("not-entitled"));
+      return forgotten(signedIn.value, unexplained("not-entitled"));
     }
-    keeper.keep({ clientId: credential.clientId, accessToken, refreshToken, expiresAt: now() + expiresIn * 1000 });
-    return accepted(accessToken);
+    const written = keeper.keep({
+      hostId,
+      clientId,
+      credential: { accessToken, refreshToken, expiresAt: now() + expiresIn * 1000 },
+    });
+    return written.ok ? accepted(accessToken) : written;
   }
 
-  /** Forgets a credential that can never work again, and names why. */
-  function forgotten(problem: Problem): Outcome<never, Problem> {
-    keeper.forget();
+  /**
+   * Names a refresh OpenAI refused, forgetting a credential that can never work again. When OpenAI no longer knows the
+   * client, the client is forgotten too, so that the next sign-in registers a new one.
+   */
+  function refreshRefused(signedIn: SignedIn, refusal: Refused): Outcome<never, Problem> {
+    if (refusal.code === "invalid_client") {
+      keeper.keep({ hostId: signedIn.hostId, clientId: undefined, credential: undefined });
+      return refused(refusal);
+    }
+    return refusal.problem === "signed-out" ? forgotten(signedIn, refusal) : refused(refusal);
+  }
+
+  /** The credential kept now, with its client and host, read again each time; nothing when signed out. */
+  function signedInNow(): Outcome<SignedIn | undefined, Unkept> {
+    const held = keeper.held();
+    if (!held.ok) {
+      return held;
+    }
+    const kept = held.value;
+    return accepted(
+      kept?.credential === undefined
+        ? undefined
+        : { hostId: kept.hostId, clientId: kept.clientId, credential: kept.credential },
+    );
+  }
+
+  /** Forgets a credential that can never work again, keeping the host id and the client, and names why. */
+  function forgotten(signedIn: SignedIn, problem: Problem): Outcome<never, Problem> {
+    keeper.keep({ hostId: signedIn.hostId, clientId: signedIn.clientId, credential: undefined });
     return refused(problem);
   }
 
-  async function disconnect(): Promise<Disconnection> {
+  async function disconnect(): Promise<Outcome<Disconnection, Unkept>> {
     await renewing;
-    const credential = keeper.held();
-    if (credential === undefined) {
-      return "not-signed-in";
+    const signedIn = signedInNow();
+    if (!signedIn.ok) {
+      return signedIn;
     }
-    keeper.forget();
+    if (signedIn.value === undefined) {
+      return accepted("not-signed-in");
+    }
+    const { hostId, clientId, credential } = signedIn.value;
+    const forgot = keeper.keep({ hostId, clientId, credential: undefined });
+    if (!forgot.ok) {
+      return forgot;
+    }
+    return accepted(await revoked({ clientId, refreshToken: credential.refreshToken }));
+  }
+
+  /** Revokes the refresh token at the endpoint OpenAI's discovery names, and says whether OpenAI confirmed it. */
+  async function revoked(credential: Renewable): Promise<Revocation> {
     const discovery = await replied(fetch, openAi.discovery, {});
     const endpoint = discovery.ok ? revocationEndpointOf(discovery.value.text) : undefined;
     if (endpoint === undefined) {
       return "not-confirmed";
     }
-    const revoked = await replied(fetch, endpoint, { method: "POST", body: revocationForm(credential) });
-    return revoked.ok && revoked.value.succeeded ? "revoked" : "not-confirmed";
+    const reply = await replied(fetch, endpoint, { method: "POST", body: revocationForm(credential) });
+    return reply.ok && reply.value.succeeded ? "revoked" : "not-confirmed";
   }
 
   return { connect, token, refresh, disconnect };
@@ -245,7 +353,11 @@ export function openSession(dependencies: Dependencies): Session {
 function callback(server: Server, attempt: Attempt): Promise<Outcome<Authorized, Problem>> {
   return new Promise((resolve) => {
     server.on("request", (request, response) => {
-      const outcome = callbackOf(attempt, String(request.url));
+      const outcome = callbackOf(attempt, {
+        method: request.method,
+        host: request.headers.host,
+        target: String(request.url),
+      });
       response
         .writeHead(outcome === undefined ? 400 : 200, { "content-type": "text/plain; charset=utf-8" })
         .end(
