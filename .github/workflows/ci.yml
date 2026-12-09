@@ -17,7 +17,7 @@ jobs:
   check:
     name: check
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # Installs the Node version pinned in .mise.toml and mise.lock, the same one `./saytw setup` installs.
@@ -26,4 +26,26 @@ jobs:
       - run: npm run lint
       - run: npm test
       - run: npm run build
-      - run: npm run mutate
+
+  # Mutation testing, the same `npm run mutate` with the same 100% threshold, split in parts that run side by side so the
+  # wait stays short as the code grows. Each part mutates some of the files and runs the whole test suite against them.
+  # The last part takes every file the others do not name, so a new folder is covered without touching this list.
+  mutate:
+    name: mutate (${{ matrix.part }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: core
+            files: "src/core/**/*.ts"
+          - part: connectors
+            files: "src/connectors/**/*.ts"
+          - part: rest
+            files: "src/**/*.ts,scripts/acceptance.ts,!src/core/**/*.ts,!src/connectors/**/*.ts"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+      - run: npm ci
+      - run: npm run mutate -- --mutate "${{ matrix.files }}"
