@@ -48,8 +48,10 @@ jobs:
             files: "src/core/**/*.ts,!src/core/conversation.ts,!src/core/kept-readings.ts,!src/core/reading.ts,!src/core/shape.ts,!src/core/bank.ts,!src/core/days.ts,!src/core/fields.ts,!src/core/ledger.ts,!src/core/proposals.ts,!src/core/item-proposals.ts,!src/core/evidence.ts,!src/core/relink.ts"
           - part: connectors
             files: "src/connectors/**/*.ts"
+          - part: model access
+            files: "src/extraction/chatgpt/**/*.ts"
           - part: extraction
-            files: "src/extraction/**/*.ts"
+            files: "src/extraction/*.ts"
           - part: rest
             files: "src/**/*.ts,scripts/acceptance.ts,!src/core/**/*.ts,!src/connectors/**/*.ts,!src/extraction/**/*.ts"
     steps:

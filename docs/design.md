@@ -774,7 +774,15 @@ gives the operator two commands to make one on a database that lasts. No screen 
 - *Known limits.* Nothing ties the conversation to the job: the operator names both at each run. Runs are not guarded
   as a whole: each step refuses one of its own kind already running, so a second run at the same time stops at its
   first busy step. What a run reports is counts; which items were proposed, and from which documents, waits for the
-  review screen. The first real run is the owner's.
+  review screen.
+- *A first real run*, on 9 December 2026, of the conversation the audit used, for 45 days, on `gpt-6.2-sol`: 114
+  messages imported, 48 of 48 attachments fetched, all 46 photos and PDFs read, and 9 items proposed from the 9
+  readings that were receipts. Run again at once, it fetched and read nothing and proposed nothing twice. The database,
+  its folder and the 48 files were private to their owner. Between this run and the two before it on the same files,
+  the model's kind moved on a few documents that sit between a quote and a receipt: 2, 4 and 6 of the 46 came back with
+  a kind it would not name, and so 10, 10 and 9 were receipts. Such a document is not proposed and waits for a person,
+  which is the cautious side; the review screen is where its kind gets decided. The run kept nothing: the database and
+  the files were deleted after it.
 
 **Matching.** The system narrows candidates by job, owner, parties, direction and dates. The agent may suggest that a
 description such as "sand and gravel from that delivery" corresponds to two receipts. The core checks the arithmetic in
