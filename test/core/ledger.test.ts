@@ -5,8 +5,10 @@ import {
   assignJob,
   available,
   emptyLedger,
+  type Item,
   netAmount,
   openBalance,
+  recordItem,
   recordObligation,
   recordPayment,
   recordRefund,
@@ -15,7 +17,8 @@ import {
 } from "../../src/core/ledger.ts";
 import { centavos } from "../../src/core/money.ts";
 import { perTest } from "../per-test.ts";
-import { accepted, allocation, ledgerOf, owed, paid, reais } from "./support.ts";
+import { hashOf } from "./conversation-support.ts";
+import { accepted, allocation, bought, gravelReceipt, ledgerOf, owed, paid, reais, sandReceipt } from "./support.ts";
 
 describe("accept-allocation-within-payment: a payment is never allocated beyond what it has available", () => {
   const transfer = perTest(() => paid("transfer", 800));
@@ -178,8 +181,10 @@ describe("accept-split-payment: one payment can settle several obligations", () 
   const reimbursed = perTest(() => paid("reimbursed", 800));
   const instalment = perTest(() => paid("instalment", 5000));
 
+  const receipts = perTest(() => [gravelReceipt(), sandReceipt()]);
+
   it("settles a R$ 480 and a R$ 320 obligation with one R$ 800 payment, with nothing left available", () => {
-    const start = ledgerOf([reimbursed()], [gravel(), sand()]);
+    const start = ledgerOf([reimbursed()], [gravel(), sand()], [], receipts());
     const ledger = [allocation(reimbursed(), gravel(), 480), allocation(reimbursed(), sand(), 320)].reduce(
       (current, each) => accepted(allocate(current, each)),
       start,
@@ -191,7 +196,7 @@ describe("accept-split-payment: one payment can settle several obligations", () 
   });
 
   it("settles the invented Friday: two receipts reimbursed by one transfer, and a contract stage by another", () => {
-    const start = ledgerOf([reimbursed(), instalment()], [gravel(), sand(), stage()]);
+    const start = ledgerOf([reimbursed(), instalment()], [gravel(), sand(), stage()], [], receipts());
     const ledger = [
       allocation(reimbursed(), gravel(), 480),
       allocation(reimbursed(), sand(), 320),
@@ -301,6 +306,7 @@ describe("recording payments and obligations", () => {
     const extra = owed("extra", 40);
 
     expect(ledgerOf([first, second], [stage, extra])).toEqual({
+      items: [],
       payments: [first, second],
       obligations: [stage, extra],
       allocations: [],
@@ -354,9 +360,11 @@ describe("recording payments and obligations", () => {
     accepted(recordPayment(ledger, paid("another", 5)));
     accepted(recordObligation(ledger, owed("more", 5)));
     accepted(allocate(ledger, allocation(transfer, stage, 10)));
+    accepted(recordItem(ledger, bought("tiles-receipt", 5)));
 
     expect(ledger).toEqual({ ...emptyLedger, payments: [transfer], obligations: [stage] });
     expect(emptyLedger).toEqual({
+      items: [],
       payments: [],
       obligations: [],
       allocations: [],
@@ -538,5 +546,160 @@ describe("accept-refund-adjusts-payment: a refund lowers what the original payme
       ok: false,
       refusal: { reason: "duplicate-id", id: "returned" },
     });
+  });
+});
+
+describe("accept-item-recorded: an item records a purchase for a job, and is refused by name when malformed or taken", () => {
+  it("keeps each purchase with its job, amount, description, day, supplier and evidence, in the order recorded", () => {
+    const gravel = { ...gravelReceipt(), evidence: [hashOf(1), hashOf(3)] };
+    const ledger = ledgerOf([], [], [], [gravel, sandReceipt()]);
+
+    expect(ledger).toEqual({ ...emptyLedger, items: [gravel, sandReceipt()] });
+    expect(ledger.items[0]).toEqual({
+      id: "gravel-receipt",
+      job: "kitchen",
+      amount: reais(480),
+      description: "Brita 2 m³",
+      day: "2026-01-08",
+      supplierName: "Depósito Exemplo Ltda",
+      supplierTaxNumber: "00000000000000",
+      evidence: [hashOf(1), hashOf(3)],
+    });
+  });
+
+  it("admits a purchase of which only the amount and what was bought are known", () => {
+    const tiles = bought("tiles-receipt", 60, { job: "bathroom" });
+
+    expect(recordItem(emptyLedger, tiles)).toEqual({ ok: true, value: { ...emptyLedger, items: [tiles] } });
+  });
+
+  it.each<[string, number, Partial<Item>]>([
+    ["one centavo", 0.01, {}],
+    ["a description of 200 characters", 1, { description: "d".repeat(200) }],
+    ["a leap day", 1, { day: "2024-02-29" }],
+    ["the first day there is", 1, { day: "0000-01-01" }],
+    ["the last day there is", 1, { day: "9999-12-31" }],
+    ["a supplier's name of 200 characters", 1, { supplierName: "n".repeat(200) }],
+    ["a supplier's tax number of 11 digits", 1, { supplierTaxNumber: "00000000000" }],
+    ["a supplier's tax number of 14 digits", 1, { supplierTaxNumber: "98765432109876" }],
+    ["one reading as evidence", 1, { evidence: [hashOf(9)] }],
+    ["several readings as evidence", 1, { evidence: [hashOf(1), "ab".repeat(32), hashOf(2)] }],
+  ])("admits a purchase with %s", (_what, amount, fields) => {
+    const item = bought("receipt", amount, fields);
+
+    expect(recordItem(emptyLedger, item)).toEqual({ ok: true, value: { ...emptyLedger, items: [item] } });
+  });
+
+  it.each<[string, Partial<Item>, string]>([
+    ["an empty description", { description: "" }, "description"],
+    ["a blank description", { description: " \t\n" }, "description"],
+    ["a description of 201 characters", { description: "d".repeat(201) }, "description"],
+    ["a day that does not exist", { day: "2026-02-29" }, "day"],
+    ["a day of a month that does not exist", { day: "2026-13-01" }, "day"],
+    ["a day written another way", { day: "08/01/2026" }, "day"],
+    ["a day with a time", { day: "2026-01-08T00:00:00.000Z" }, "day"],
+    ["an empty supplier's name", { supplierName: "" }, "supplierName"],
+    ["a blank supplier's name", { supplierName: "  " }, "supplierName"],
+    ["a supplier's name of 201 characters", { supplierName: "n".repeat(201) }, "supplierName"],
+    ["a tax number of 10 digits", { supplierTaxNumber: "0".repeat(10) }, "supplierTaxNumber"],
+    ["a tax number of 12 digits", { supplierTaxNumber: "0".repeat(12) }, "supplierTaxNumber"],
+    ["a tax number of 13 digits", { supplierTaxNumber: "0".repeat(13) }, "supplierTaxNumber"],
+    ["a tax number of 15 digits", { supplierTaxNumber: "0".repeat(15) }, "supplierTaxNumber"],
+    ["a tax number as it is printed", { supplierTaxNumber: "000.000.000-00" }, "supplierTaxNumber"],
+    ["a tax number with a letter before its digits", { supplierTaxNumber: `x${"0".repeat(11)}` }, "supplierTaxNumber"],
+    ["a tax number with a letter after its digits", { supplierTaxNumber: `${"0".repeat(14)}x` }, "supplierTaxNumber"],
+    ["a tax number with a letter among 11", { supplierTaxNumber: "0000000000x" }, "supplierTaxNumber"],
+    ["an empty tax number", { supplierTaxNumber: "" }, "supplierTaxNumber"],
+    ["evidence that is not a hash", { evidence: ["receipt.jpg"] }, "evidence"],
+    ["evidence whose hash is in capitals", { evidence: ["AB".repeat(32)] }, "evidence"],
+    ["evidence whose hash is a character short", { evidence: [hashOf(1).slice(1)] }, "evidence"],
+    ["evidence whose hash is a character long", { evidence: [`${hashOf(1)}0`] }, "evidence"],
+    ["evidence that is not a hash after one that is", { evidence: [hashOf(1), "receipt.jpg"] }, "evidence"],
+    ["the same reading twice as evidence", { evidence: [hashOf(1), hashOf(2), hashOf(1)] }, "evidence"],
+  ])("refuses a purchase with %s, naming the field", (_what, fields, field) => {
+    expect(recordItem(emptyLedger, bought("receipt", 10, fields))).toEqual({
+      ok: false,
+      refusal: { reason: "malformed", field },
+    });
+  });
+
+  it("names the first field at fault, in the order of the item's fields", () => {
+    const item = bought("receipt", 10, { day: "2026-02-30", supplierName: " ", evidence: ["x"] });
+
+    expect(recordItem(emptyLedger, item)).toEqual({ ok: false, refusal: { reason: "malformed", field: "day" } });
+  });
+
+  it.each([0, -1])("refuses a purchase of %s centavos", (amount) => {
+    expect(recordItem(emptyLedger, { ...bought("receipt", 1), amount: centavos(amount) })).toEqual({
+      ok: false,
+      refusal: { reason: "amount-not-positive" },
+    });
+  });
+
+  it("refuses a second item under an identifier already used, even for another job, and changes nothing", () => {
+    const ledger = ledgerOf([], [], [], [gravelReceipt()]);
+    const again = bought("gravel-receipt", 15, { job: "bathroom" });
+
+    expect(recordItem(ledger, again)).toEqual({ ok: false, refusal: { reason: "duplicate-id", id: "gravel-receipt" } });
+    expect(ledger.items).toEqual([gravelReceipt()]);
+  });
+
+  it("lets an item share its identifier with a payment or an obligation", () => {
+    const ledger = ledgerOf([paid("same", 10)], [owed("same", 10)]);
+
+    expect(recordItem(ledger, bought("same", 10)).ok).toBe(true);
+  });
+});
+
+describe("accept-reimbursement-item-exists: a reimbursement is recorded only for an item of its job the ledger holds", () => {
+  const gravel = perTest(() => owed("gravel", 480, { purpose: { kind: "reimbursement", item: "gravel-receipt" } }));
+
+  it("records a reimbursement for an item of its job", () => {
+    const ledger = ledgerOf([], [], [], [sandReceipt(), gravelReceipt()]);
+
+    expect(recordObligation(ledger, gravel())).toEqual({ ok: true, value: { ...ledger, obligations: [gravel()] } });
+  });
+
+  it("records the reimbursement a complete request makes, once its item is held", () => {
+    const request = {
+      id: "gravel",
+      amount: reais(480),
+      paidUpFrontBy: "contractor",
+      repaidBy: "client",
+      item: "gravel-receipt",
+      job: "kitchen",
+    };
+    const obligation = accepted(reimbursement(request));
+
+    expect(recordObligation(emptyLedger, obligation)).toEqual({
+      ok: false,
+      refusal: { reason: "unknown-item", id: "gravel-receipt" },
+    });
+    expect(recordObligation(ledgerOf([], [], [], [gravelReceipt()]), obligation).ok).toBe(true);
+  });
+
+  it("refuses one whose item the ledger does not hold, naming the item, while it holds others", () => {
+    const ledger = ledgerOf([paid("gravel-receipt", 480)], [owed("gravel-receipt", 480)], [], [sandReceipt()]);
+
+    expect(recordObligation(ledger, gravel())).toEqual({
+      ok: false,
+      refusal: { reason: "unknown-item", id: "gravel-receipt" },
+    });
+  });
+
+  it("refuses one whose item is of another job, naming that job", () => {
+    const ledger = ledgerOf([], [], [], [{ ...gravelReceipt(), job: "bathroom" }]);
+
+    expect(recordObligation(ledger, gravel())).toEqual({
+      ok: false,
+      refusal: { reason: "item-of-another-job", job: "bathroom" },
+    });
+  });
+
+  it("asks no item of a contract instalment or a service", () => {
+    const contract = owed("stage", 5000);
+    const service = owed("visit", 250, { purpose: { kind: "service" } });
+
+    expect(ledgerOf([], [contract, service]).obligations).toEqual([contract, service]);
   });
 });

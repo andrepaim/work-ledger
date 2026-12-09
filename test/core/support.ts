@@ -4,9 +4,11 @@ import {
   type Allocation,
   allocate,
   emptyLedger,
+  type Item,
   type Ledger,
   type Obligation,
   type Payment,
+  recordItem,
   recordObligation,
   recordPayment,
 } from "../../src/core/ledger.ts";
@@ -55,12 +57,53 @@ export function allocation(
   return { id, payment: payment.id, obligation: obligation.id, amount: reais(amount) };
 }
 
+/**
+ * A purchase of `amount` reais for the kitchen job, described after its identifier, with nothing known of its day, its
+ * supplier or the readings behind it, unless `fields` says otherwise.
+ */
+export function bought(id: string, amount: number, fields: Partial<Item> = {}): Item {
+  return {
+    id,
+    job: "kitchen",
+    amount: reais(amount),
+    description: `Invented ${id}`,
+    day: undefined,
+    supplierName: undefined,
+    supplierTaxNumber: undefined,
+    evidence: [],
+    ...fields,
+  };
+}
+
+/**
+ * The receipts of the invented Friday, posted in the kitchen group: R$ 480 of gravel and R$ 320 of sand, bought on the
+ * Thursday from an invented depot, which the two reimbursements point at.
+ */
+export const gravelReceipt = perTest(() =>
+  bought("gravel-receipt", 480, {
+    description: "Brita 2 m³",
+    day: "2026-01-08",
+    supplierName: "Depósito Exemplo Ltda",
+    supplierTaxNumber: "00000000000000",
+  }),
+);
+export const sandReceipt = perTest(() =>
+  bought("sand-receipt", 320, {
+    description: "Areia média 2 m³",
+    day: "2026-01-08",
+    supplierName: "Depósito Exemplo Ltda",
+  }),
+);
+
+/** A ledger holding the items, then the payments, the obligations and the allocations, each recorded in turn. */
 export function ledgerOf(
   payments: readonly Payment[],
   obligations: readonly Obligation[],
   allocations: readonly Allocation[] = [],
+  items: readonly Item[] = [],
 ): Ledger {
-  const withPayments = payments.reduce((ledger, payment) => accepted(recordPayment(ledger, payment)), emptyLedger);
+  const withItems = items.reduce((ledger, item) => accepted(recordItem(ledger, item)), emptyLedger);
+  const withPayments = payments.reduce((ledger, payment) => accepted(recordPayment(ledger, payment)), withItems);
   const withObligations = obligations.reduce(
     (ledger, obligation) => accepted(recordObligation(ledger, obligation)),
     withPayments,

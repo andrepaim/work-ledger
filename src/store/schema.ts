@@ -239,4 +239,59 @@ export const migrations: readonly string[] = [
     CHECK ((field IS NOT NULL) = (problem IS NOT NULL AND problem IN ('answer-of-another-shape', 'not-well-formed')))
   ) STRICT;
   `,
+  // An item says nothing of who paid, so nothing ties it to a payment. A reimbursement points at an item of its own job
+  // through a foreign key over the item and the job, which needs `obligations` built again; allocations refer to it
+  // meanwhile, so the keys are checked when the migration commits. No earlier version kept items, so a reimbursement it
+  // holds names an item that is nowhere: the step refuses to run, naming each, rather than invent the item. The reading
+  // an item's evidence names is not tied to a row of `readings`, as the core does not check it either.
+  `
+  CREATE TABLE items (
+    position            INTEGER PRIMARY KEY,
+    id                  TEXT NOT NULL UNIQUE,
+    job                 TEXT NOT NULL,
+    amount              INTEGER NOT NULL CHECK (amount > 0),
+    description         TEXT NOT NULL CHECK (length(description) <= 200 AND trim(description) <> ''),
+    day                 TEXT CHECK (day GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]' AND date(day) IS day),
+    supplier_name       TEXT CHECK (length(supplier_name) <= 200 AND trim(supplier_name) <> ''),
+    supplier_tax_number TEXT CHECK (length(supplier_tax_number) IN (11, 14) AND supplier_tax_number NOT GLOB '*[^0-9]*'),
+    UNIQUE (id, job)
+  ) STRICT;
+
+  CREATE TABLE item_evidence (
+    position INTEGER PRIMARY KEY,
+    item     TEXT NOT NULL REFERENCES items (id),
+    hash     TEXT NOT NULL CHECK (length(hash) = 64 AND hash NOT GLOB '*[^0-9a-f]*'),
+    UNIQUE (item, hash)
+  ) STRICT;
+
+  CREATE TEMP TABLE reimbursements_without_items (obligations TEXT NOT NULL);
+  CREATE TEMP TRIGGER refuse_reimbursements_without_items BEFORE INSERT ON reimbursements_without_items
+  BEGIN
+    SELECT RAISE(ABORT, 'cannot add the items: the reimbursement obligations ' || NEW.obligations
+                        || ' name items this database does not keep');
+  END;
+  INSERT INTO reimbursements_without_items
+    SELECT group_concat(id, ', ' ORDER BY position) FROM obligations WHERE purpose = 'reimbursement'
+    HAVING count(*) > 0;
+  DROP TRIGGER refuse_reimbursements_without_items;
+  DROP TABLE reimbursements_without_items;
+
+  PRAGMA defer_foreign_keys = ON;
+  CREATE TEMP TABLE obligations_before_items AS SELECT * FROM obligations;
+  DROP TABLE obligations;
+  CREATE TABLE obligations (
+    position INTEGER PRIMARY KEY,
+    id       TEXT NOT NULL UNIQUE,
+    debtor   TEXT NOT NULL,
+    creditor TEXT NOT NULL CHECK (creditor <> debtor),
+    amount   INTEGER NOT NULL CHECK (amount > 0),
+    job      TEXT NOT NULL,
+    purpose  TEXT NOT NULL CHECK (purpose IN ('reimbursement', 'contract', 'service')),
+    item     TEXT,
+    CHECK ((purpose = 'reimbursement') = (item IS NOT NULL)),
+    FOREIGN KEY (item, job) REFERENCES items (id, job)
+  ) STRICT;
+  INSERT INTO obligations SELECT * FROM obligations_before_items;
+  DROP TABLE obligations_before_items;
+  `,
 ];

@@ -1,6 +1,29 @@
 import type { Movement } from "./bank.ts";
+import { sha256 } from "./conversation.ts";
+import { isDay } from "./days.ts";
 import { type Centavos, centavos, sum } from "./money.ts";
 import { accepted, type Outcome, refused } from "./outcome.ts";
+import { longestDescription, longestName } from "./reading.ts";
+
+/**
+ * A purchase made for a job: what it cost, what was bought, the day it was bought when that is known, the supplier's
+ * name and tax number (CPF or CNPJ, as its 11 or 14 digits) when they are known, and its evidence, the readings that
+ * support it, each by the SHA-256 in hex of the content that was read. An item says nothing about who paid for it: the
+ * existence of a receipt does not prove that anyone paid, so a payment or an obligation is a record of its own.
+ */
+export type Item = {
+  readonly id: string;
+  readonly job: string;
+  readonly amount: Centavos;
+  readonly description: string;
+  readonly day: string | undefined;
+  readonly supplierName: string | undefined;
+  readonly supplierTaxNumber: string | undefined;
+  readonly evidence: readonly string[];
+};
+
+/** A field of an item that may be malformed. */
+export type ItemField = "description" | "day" | "supplierName" | "supplierTaxNumber" | "evidence";
 
 /** Why an amount is owed. A reimbursement always points at the item that was paid for up front. */
 export type Purpose =
@@ -59,6 +82,7 @@ export type BankEvidence = {
 
 /** Everything recorded so far. A change returns a new ledger and leaves the one it was given as it was. */
 export type Ledger = {
+  readonly items: readonly Item[];
   readonly payments: readonly Payment[];
   readonly obligations: readonly Obligation[];
   /** Every allocation ever made. One whose identifier is in `withdrawals` is no longer in force. */
@@ -83,7 +107,10 @@ export type Refusal =
   | { readonly reason: "job-already-confirmed"; readonly job: string }
   | { readonly reason: "exceeds-available"; readonly available: Centavos }
   | { readonly reason: "exceeds-open-balance"; readonly open: Centavos }
-  | { readonly reason: "reimbursement-incomplete"; readonly missing: readonly ReimbursementFact[] };
+  | { readonly reason: "reimbursement-incomplete"; readonly missing: readonly ReimbursementFact[] }
+  | { readonly reason: "malformed"; readonly field: ItemField }
+  | { readonly reason: "unknown-item"; readonly id: string }
+  | { readonly reason: "item-of-another-job"; readonly job: string };
 
 /** A request to be repaid, as far as it is known. A receipt alone does not say who paid or who repays. */
 export type ReimbursementRequest = {
@@ -96,6 +123,7 @@ export type ReimbursementRequest = {
 };
 
 export const emptyLedger: Ledger = {
+  items: [],
   payments: [],
   obligations: [],
   allocations: [],
@@ -132,9 +160,31 @@ export function recordPayment(ledger: Ledger, payment: Payment): Outcome<Ledger,
   return refusal ? refused(refusal) : accepted({ ...ledger, payments: [...ledger.payments, payment] });
 }
 
+/** Records an obligation. A reimbursement is recorded only for an item of its own job that the ledger holds. */
 export function recordObligation(ledger: Ledger, obligation: Obligation): Outcome<Ledger, Refusal> {
-  const refusal = refusalToRecord(ledger.obligations, obligation, obligation.debtor, obligation.creditor);
+  const refusal =
+    refusalToRecord(ledger.obligations, obligation, obligation.debtor, obligation.creditor) ??
+    refusalOfItem(ledger.items, obligation);
   return refusal ? refused(refusal) : accepted({ ...ledger, obligations: [...ledger.obligations, obligation] });
+}
+
+/**
+ * Records a purchase made for a job, with each field well formed: a description and a supplier's name not blank and at
+ * most as long as a reading's, a day that is a real one, a tax number of 11 or 14 digits, and evidence of SHA-256
+ * hashes, none twice. It records no payment and no obligation.
+ */
+export function recordItem(ledger: Ledger, item: Item): Outcome<Ledger, Refusal> {
+  if (item.amount <= 0) {
+    return refused({ reason: "amount-not-positive" });
+  }
+  const field = malformedField(item);
+  if (field !== undefined) {
+    return refused({ reason: "malformed", field });
+  }
+  if (ledger.items.some((each) => each.id === item.id)) {
+    return refused({ reason: "duplicate-id", id: item.id });
+  }
+  return accepted({ ...ledger, items: [...ledger.items, item] });
 }
 
 /** Confirms the job of a payment that had none. A payment already confirmed to a job keeps it. */
@@ -247,6 +297,36 @@ function refusalToRecord(recorded: readonly Entry[], entry: Entry, from: string,
   return undefined;
 }
 
+/** Why a reimbursement cannot be recorded for the item it points at: the ledger holds none, or one of another job. */
+function refusalOfItem(items: readonly Item[], obligation: Obligation): Refusal | undefined {
+  const { purpose, job } = obligation;
+  if (purpose.kind !== "reimbursement") {
+    return undefined;
+  }
+  const item = items.find((each) => each.id === purpose.item);
+  if (item === undefined) {
+    return { reason: "unknown-item", id: purpose.item };
+  }
+  return item.job === job ? undefined : { reason: "item-of-another-job", job: item.job };
+}
+
+/** The first field of an item that is not well formed, in the order of the item's fields, if any. */
+function malformedField(item: Item): ItemField | undefined {
+  const { description, day, supplierName, supplierTaxNumber, evidence } = item;
+  const rules: readonly (readonly [ItemField, boolean])[] = [
+    ["description", isBounded(description, longestDescription)],
+    ["day", day === undefined || isDay(day)],
+    ["supplierName", supplierName === undefined || isBounded(supplierName, longestName)],
+    ["supplierTaxNumber", supplierTaxNumber === undefined || /^(\d{11}|\d{14})$/.test(supplierTaxNumber)],
+    ["evidence", evidence.every((hash, index) => sha256.test(hash) && evidence.indexOf(hash) === index)],
+  ];
+  return rules.find(([, holds]) => !holds)?.[0];
+}
+
 function isNamed(value: string | undefined): value is string {
   return value !== undefined && value.trim() !== "";
+}
+
+function isBounded(text: string, longest: number): boolean {
+  return text.trim() !== "" && text.length <= longest;
 }

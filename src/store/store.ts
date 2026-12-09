@@ -20,105 +20,112 @@ type Connection = InstanceType<typeof Database>;
 
 type Row = Readonly<Record<string, string | number | null>>;
 
+type Columns = { readonly key: readonly string[]; readonly rest: readonly string[] };
+
 /**
  * Each table with the columns that identify a row and the rest of its columns, in the order rows must be written
  * for a row to exist before another refers to it.
  */
-const tables: Readonly<Record<keyof Rows, { readonly key: readonly string[]; readonly rest: readonly string[] }>> = {
-  payments: { key: ["id"], rest: ["payer", "receiver", "amount", "job", "origin"] },
-  obligations: { key: ["id"], rest: ["debtor", "creditor", "amount", "job", "purpose", "item"] },
-  allocations: { key: ["id"], rest: ["payment", "obligation", "amount"] },
-  withdrawals: { key: ["allocation"], rest: [] },
-  refunds: { key: ["id"], rest: ["payment", "amount"] },
-  proposals: { key: ["id"], rest: ["state", "version", "changes"] },
-  decisions: { key: ["proposal", "id"], rest: ["expected_version", "author", "at", "action", "changes"] },
-  settlements: { key: ["id"], rest: ["job", "state", "revision", "reason"] },
-  closed_revisions: { key: ["settlement", "number"], rest: ["reason", "lines"] },
-  bank_imports: {
-    key: ["id"],
-    rest: [
-      "source",
-      "from_day",
-      "to_day",
-      "accounts",
-      "at",
-      "available_up_to",
-      "rows_read",
-      "left_out_forecast",
-      "left_out_pending",
-      "left_out_other_currency",
-      "added",
-      "changed",
-      "missing",
-      "returned",
-    ],
-  },
-  bank_observations: {
-    key: ["source", "transaction_id"],
-    rest: [
-      "account",
-      "date",
-      "amount",
-      "direction",
-      "description",
-      "bank_description",
-      "counterparty",
-      "first_import",
-      "missing_since",
-      "previous",
-    ],
-  },
-  bank_evidence: { key: ["id"], rest: ["payment", "source", "transaction_id"] },
-  conversation_imports: {
-    key: ["id"],
-    rest: [
-      "source",
-      "conversation",
-      "from_instant",
-      "to_instant",
-      "at",
-      "synced_at",
-      "rows_read",
-      "left_out_reaction",
-      "left_out_revoked",
-      "left_out_deleted_for_me",
-      "left_out_sticker",
-      "left_out_empty",
-      "added",
-      "changed",
-      "missing",
-      "returned",
-    ],
-  },
-  message_observations: {
-    key: ["source", "conversation", "message_id"],
-    rest: [
-      "at",
-      "from_owner",
-      "sender",
-      "sender_name",
-      "text",
-      "quotes",
-      "forwarded",
-      "edited",
-      "attachment_kind",
-      "attachment_mime_type",
-      "attachment_file_name",
-      "attachment_caption",
-      "attachment_on_machine",
-      "first_import",
-      "missing_since",
-      "previous",
-    ],
-  },
-  attachments: {
-    key: ["source", "conversation", "message_id"],
-    rest: ["state", "hash", "bytes", "mime_type", "status", "at"],
-  },
-  readings: { key: ["hash"], rest: ["state", "reading", "model", "problem", "field", "at"] },
-};
-
-const names = Object.keys(tables) as readonly (keyof Rows)[];
+function tables(): Readonly<Record<keyof Rows, Columns>> {
+  return {
+    payments: { key: ["id"], rest: ["payer", "receiver", "amount", "job", "origin"] },
+    items: {
+      key: ["id"],
+      rest: ["job", "amount", "description", "day", "supplier_name", "supplier_tax_number"],
+    },
+    item_evidence: { key: ["item", "hash"], rest: [] },
+    obligations: { key: ["id"], rest: ["debtor", "creditor", "amount", "job", "purpose", "item"] },
+    allocations: { key: ["id"], rest: ["payment", "obligation", "amount"] },
+    withdrawals: { key: ["allocation"], rest: [] },
+    refunds: { key: ["id"], rest: ["payment", "amount"] },
+    proposals: { key: ["id"], rest: ["state", "version", "changes"] },
+    decisions: { key: ["proposal", "id"], rest: ["expected_version", "author", "at", "action", "changes"] },
+    settlements: { key: ["id"], rest: ["job", "state", "revision", "reason"] },
+    closed_revisions: { key: ["settlement", "number"], rest: ["reason", "lines"] },
+    bank_imports: {
+      key: ["id"],
+      rest: [
+        "source",
+        "from_day",
+        "to_day",
+        "accounts",
+        "at",
+        "available_up_to",
+        "rows_read",
+        "left_out_forecast",
+        "left_out_pending",
+        "left_out_other_currency",
+        "added",
+        "changed",
+        "missing",
+        "returned",
+      ],
+    },
+    bank_observations: {
+      key: ["source", "transaction_id"],
+      rest: [
+        "account",
+        "date",
+        "amount",
+        "direction",
+        "description",
+        "bank_description",
+        "counterparty",
+        "first_import",
+        "missing_since",
+        "previous",
+      ],
+    },
+    bank_evidence: { key: ["id"], rest: ["payment", "source", "transaction_id"] },
+    conversation_imports: {
+      key: ["id"],
+      rest: [
+        "source",
+        "conversation",
+        "from_instant",
+        "to_instant",
+        "at",
+        "synced_at",
+        "rows_read",
+        "left_out_reaction",
+        "left_out_revoked",
+        "left_out_deleted_for_me",
+        "left_out_sticker",
+        "left_out_empty",
+        "added",
+        "changed",
+        "missing",
+        "returned",
+      ],
+    },
+    message_observations: {
+      key: ["source", "conversation", "message_id"],
+      rest: [
+        "at",
+        "from_owner",
+        "sender",
+        "sender_name",
+        "text",
+        "quotes",
+        "forwarded",
+        "edited",
+        "attachment_kind",
+        "attachment_mime_type",
+        "attachment_file_name",
+        "attachment_caption",
+        "attachment_on_machine",
+        "first_import",
+        "missing_since",
+        "previous",
+      ],
+    },
+    attachments: {
+      key: ["source", "conversation", "message_id"],
+      rest: ["state", "hash", "bytes", "mime_type", "status", "at"],
+    },
+    readings: { key: ["hash"], rest: ["state", "reading", "model", "problem", "field", "at"] },
+  };
+}
 
 /** Opens the database at `path`, creating it or bringing its schema up to date. `:memory:` gives a temporary one. */
 export function openStore(path: string): Store {
@@ -160,13 +167,16 @@ function migrate(connection: Connection): void {
 }
 
 function read(connection: Connection): Records {
+  const layout = tables();
   const select = <Name extends keyof Rows>(name: Name) => {
-    const { key, rest } = tables[name];
+    const { key, rest } = layout[name];
     const rows = connection.prepare(`SELECT ${[...key, ...rest].join(", ")} FROM ${name} ORDER BY position`).all();
     return rows as Rows[Name];
   };
   return fromRows({
     payments: select("payments"),
+    items: select("items"),
+    item_evidence: select("item_evidence"),
     obligations: select("obligations"),
     allocations: select("allocations"),
     withdrawals: select("withdrawals"),
@@ -190,8 +200,9 @@ function read(connection: Connection): Records {
  * so `after` must still hold every row of `before`.
  */
 function write(connection: Connection, before: Rows, after: Rows): void {
-  for (const name of names) {
-    const { key, rest } = tables[name];
+  const layout = tables();
+  for (const name of Object.keys(layout) as readonly (keyof Rows)[]) {
+    const { key, rest } = layout[name];
     const keyOf = (row: Row) => JSON.stringify(key.map((column) => row[column]));
     const kept = new Set(after[name].map(keyOf));
     if (before[name].some((row) => !kept.has(keyOf(row)))) {

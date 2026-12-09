@@ -1,10 +1,19 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { allocate, type Ledger, type Obligation, type Payment, recordRefund, withdraw } from "../../src/core/ledger.ts";
+import {
+  allocate,
+  type Ledger,
+  type Obligation,
+  type Payment,
+  recordItem,
+  recordRefund,
+  withdraw,
+} from "../../src/core/ledger.ts";
 import { centavos, sum } from "../../src/core/money.ts";
 import { type Flow, jobs, jobTotals } from "../../src/core/totals.ts";
 import { perTest } from "../per-test.ts";
-import { accepted, allocation, ledgerOf, owed, paid, reais } from "./support.ts";
+import { hashOf } from "./conversation-support.ts";
+import { accepted, allocation, bought, gravelReceipt, ledgerOf, owed, paid, reais, sandReceipt } from "./support.ts";
 
 // The invented Friday of the design document, seen by the contractor.
 
@@ -14,7 +23,8 @@ const stage = perTest(() => owed("stage", 5000));
 const reimbursed = perTest(() => paid("reimbursed", 800));
 const instalment = perTest(() => paid("instalment", 5000));
 
-const requested = perTest(() => ledgerOf([], [gravel(), sand(), stage()]));
+const receipts = perTest(() => [gravelReceipt(), sandReceipt()]);
+const requested = perTest(() => ledgerOf([], [gravel(), sand(), stage()], [], receipts()));
 const friday = perTest(() =>
   ledgerOf(
     [reimbursed(), instalment()],
@@ -24,6 +34,7 @@ const friday = perTest(() =>
       allocation(reimbursed(), sand(), 320),
       allocation(instalment(), stage(), 5000),
     ],
+    receipts(),
   ),
 );
 
@@ -55,6 +66,7 @@ describe("accept-received-by-kind: what the business received for a job, split b
       [reimbursed()],
       [gravel(), sand()],
       [allocation(reimbursed(), gravel(), 480), allocation(reimbursed(), sand(), 320)],
+      receipts(),
     );
 
     expect(kitchen(split).received.total).toBe(reais(800));
@@ -123,7 +135,12 @@ describe("accept-advance-to-recover: material paid up front is an advance until 
   });
 
   it("keeps to recover what a partial reimbursement did not cover", () => {
-    const partly = ledgerOf([paid("part", 480)], [gravel(), sand()], [allocation(paid("part", 480), gravel(), 480)]);
+    const partly = ledgerOf(
+      [paid("part", 480)],
+      [gravel(), sand()],
+      [allocation(paid("part", 480), gravel(), 480)],
+      receipts(),
+    );
 
     expect(kitchen(partly).advancesToRecover).toBe(reais(320));
   });
@@ -143,7 +160,11 @@ describe("accept-advance-to-recover: material paid up front is an advance until 
       purpose: { kind: "reimbursement", item: "tiles-receipt" },
     });
 
-    expect(kitchen(ledgerOf([], [gravel(), owedByTheBusiness, anotherJob])).advancesToRecover).toBe(reais(480));
+    const items = [gravelReceipt(), bought("screws-receipt", 90), bought("tiles-receipt", 60, { job: "bathroom" })];
+
+    expect(kitchen(ledgerOf([], [gravel(), owedByTheBusiness, anotherJob], [], items)).advancesToRecover).toBe(
+      reais(480),
+    );
   });
 });
 
@@ -157,6 +178,7 @@ describe("accept-declared-cost-separate: what the business paid is shown beside 
       [...friday().payments, cash()],
       [...friday().obligations, work()],
       [...friday().allocations, allocation(cash(), work(), 1200)],
+      friday().items,
     ),
   );
 
@@ -243,6 +265,7 @@ describe("the totals of any ledger", () => {
   const obligation = fc.record({ amount, pair, job: fc.constantFrom(...jobs), kind: fc.constantFrom(...kinds) });
   const attempt = fc.record({ payment: fc.nat(4), obligation: fc.nat(4), amount });
   const undo = fc.record({ withdraw: fc.nat(8), refund: fc.nat(4), amount });
+  const purchase = fc.record({ amount, job: fc.constantFrom(...jobs) });
 
   const ledgers = fc
     .tuple(
@@ -250,8 +273,9 @@ describe("the totals of any ledger", () => {
       fc.array(obligation, { maxLength: 5 }),
       fc.array(attempt, { maxLength: 25 }),
       fc.array(undo, { maxLength: 6 }),
+      fc.array(purchase, { maxLength: 3 }),
     )
-    .map(([payments, obligations, attempts, undone]) => {
+    .map(([payments, obligations, attempts, undone, purchases]) => {
       const paidList = payments.map(
         ({ amount, pair: [payer, receiver], job, origin }, index): Payment => ({
           id: `p${index}`,
@@ -272,6 +296,13 @@ describe("the totals of any ledger", () => {
           purpose: kind === "reimbursement" ? { kind, item: `item${index}` } : { kind },
         }),
       );
+      // The item each reimbursement points at, of the job and the amount it repays, and items no obligation points at.
+      const items = [
+        ...obligations.flatMap(({ amount, job, kind }, index) =>
+          kind === "reimbursement" ? [bought(`item${index}`, amount / 100, { job })] : [],
+        ),
+        ...purchases.map(({ amount, job }, index) => bought(`extra${index}`, amount / 100, { job })),
+      ];
       const allocated = attempts.reduce(
         (ledger, each) => {
           const outcome = allocate(ledger, {
@@ -282,7 +313,7 @@ describe("the totals of any ledger", () => {
           });
           return outcome.ok ? outcome.value : ledger;
         },
-        ledgerOf(paidList, owedList),
+        ledgerOf(paidList, owedList, [], items),
       );
       return undone.reduce((ledger, each, index) => {
         const withdrawn = withdraw(ledger, `a${each.withdraw}`);
@@ -346,6 +377,48 @@ describe("the totals of any ledger", () => {
       }),
     );
   });
+
+  it("accept-item-proves-no-payment: stay as they were when any item is recorded, which adds nothing but the item", () => {
+    const item = fc
+      .record({ purchase, evidence: fc.uniqueArray(fc.nat(9)) })
+      .map(({ purchase: { amount: cost, job }, evidence }) =>
+        bought("new-item", cost / 100, { job, evidence: evidence.map(hashOf) }),
+      );
+
+    fc.assert(
+      fc.property(ledgers, item, fc.constantFrom(...jobs), (ledger, each, job) => {
+        const recorded = accepted(recordItem(ledger, each));
+
+        expect(recorded).toEqual({ ...ledger, items: [...ledger.items, each] });
+        expect(jobTotals(recorded, "contractor", job)).toEqual(jobTotals(ledger, "contractor", job));
+      }),
+    );
+  });
+});
+
+describe("accept-item-proves-no-payment: a receipt recorded as an item is no payment and nothing owed", () => {
+  it("records the Friday's two receipts with no payment, no obligation, nothing received or paid and nothing to recover", () => {
+    const ledger = ledgerOf([], [], [], receipts());
+
+    expect(ledger.payments).toEqual([]);
+    expect(ledger.obligations).toEqual([]);
+    expect(ledger.allocations).toEqual([]);
+    expect(kitchen(ledger)).toEqual({ received: nothing(), paid: nothing(), advancesToRecover: reais(0) });
+  });
+
+  it("leaves the totals of the invented Friday as they were when a further receipt is recorded", () => {
+    const cement = bought("cement-receipt", 150, { description: "Cimento 50 kg", day: "2026-01-08" });
+
+    expect(kitchen(accepted(recordItem(friday(), cement)))).toEqual(kitchen(friday()));
+    expect(kitchen(friday()).advancesToRecover).toBe(0);
+  });
+
+  it("shows a receipt as an advance to recover only once a reimbursement for it is recorded", () => {
+    const withReceipts = ledgerOf([], [stage()], [], receipts());
+
+    expect(kitchen(withReceipts).advancesToRecover).toBe(0);
+    expect(kitchen(requested()).advancesToRecover).toBe(reais(800));
+  });
 });
 
 describe("the jobs of a ledger", () => {
@@ -360,5 +433,11 @@ describe("the jobs of a ledger", () => {
 
   it("lists none for an empty ledger", () => {
     expect(jobs(ledgerOf([], []))).toEqual([]);
+  });
+
+  it("lists no job that only an item names", () => {
+    expect(jobs(ledgerOf([paid("a", 1)], [], [], [bought("tiles-receipt", 60, { job: "bathroom" })]))).toEqual([
+      "kitchen",
+    ]);
   });
 });

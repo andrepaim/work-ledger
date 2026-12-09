@@ -21,7 +21,18 @@ import {
 import { centavos } from "../../src/core/money.ts";
 import { jobTotals } from "../../src/core/totals.ts";
 import { perTest } from "../per-test.ts";
-import { accepted, allocation, fridayMovements, ledgerOf, owed, paid, reading, reais } from "./support.ts";
+import {
+  accepted,
+  allocation,
+  fridayMovements,
+  gravelReceipt,
+  ledgerOf,
+  owed,
+  paid,
+  reading,
+  reais,
+  sandReceipt,
+} from "./support.ts";
 
 // The invented Friday: the R$ 800,00 transfer received, recorded as one payment allocated R$ 480,00 and R$ 320,00 to
 // two reimbursements, and linked to the bank's observation of that transfer. Monday's re-read of the week no longer
@@ -42,6 +53,7 @@ const friday = perTest(() =>
     [reimbursed()],
     [gravel(), sand()],
     [allocation(reimbursed(), gravel(), 480), allocation(reimbursed(), sand(), 320)],
+    [gravelReceipt(), sandReceipt()],
   ),
 );
 

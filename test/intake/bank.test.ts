@@ -24,7 +24,17 @@ import {
   status,
   unanswered,
 } from "../connectors/support.ts";
-import { accepted, allocation, fridayMovements, fridayTransactions, owed, paid, reading } from "../core/support.ts";
+import {
+  accepted,
+  allocation,
+  fridayMovements,
+  fridayTransactions,
+  gravelReceipt,
+  owed,
+  paid,
+  reading,
+  sandReceipt,
+} from "../core/support.ts";
 import { perTest } from "../per-test.ts";
 import { temporaryFolder } from "../temp.ts";
 import { type Answering, heldBack, refusingRows } from "./support.ts";
@@ -336,8 +346,8 @@ describe("accept-bank-intake-one-at-a-time: one import runs at a time, and the n
   });
 });
 
-// The invented Friday in the books: the R$ 800,00 transfer recorded as one payment, allocated R$ 480,00 and R$ 320,00
-// to two reimbursements, and linked to the bank's observation of the transfer, all through one proposal the operator
+// The invented Friday in the books: the two receipts, and the R$ 800,00 transfer recorded as one payment, allocated
+// R$ 480,00 and R$ 320,00 to the two reimbursements of those receipts, and linked to the bank's observation of the transfer, all through one proposal the operator
 // confirmed. Monday's read of the same week no longer brings the transfer.
 
 const gravel = perTest(() => owed("gravel", 480, { purpose: { kind: "reimbursement", item: "gravel-receipt" } }));
@@ -347,6 +357,8 @@ const first = perTest(
   (): BankEvidence => ({ id: "first", payment: reimbursed().id, source: "saldo", transaction: transfer().transaction }),
 );
 const fridayChanges = perTest((): readonly Change[] => [
+  { kind: "record-item", item: gravelReceipt() },
+  { kind: "record-item", item: sandReceipt() },
   { kind: "record-payment", payment: reimbursed() },
   { kind: "record-obligation", obligation: gravel() },
   { kind: "record-obligation", obligation: sand() },

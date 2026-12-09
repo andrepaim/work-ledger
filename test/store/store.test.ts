@@ -17,7 +17,9 @@ import { type FailedProblem, type ReadingRecord, recordReading } from "../../src
 import {
   allocate,
   assignJob,
+  type Item,
   type Ledger,
+  recordItem,
   recordObligation,
   recordPayment,
   recordRefund,
@@ -43,13 +45,16 @@ import {
 import { failedFile, printed, readAt, readFile, receipt, someDraft, unsupportedFile } from "../core/reading-support.ts";
 import {
   allocation,
+  bought,
   fridayMovements,
   fridayTransactions,
+  gravelReceipt,
   ledgerOf,
   owed,
   paid,
   reading,
   reais,
+  sandReceipt,
   someReading,
 } from "../core/support.ts";
 import { perTest } from "../per-test.ts";
@@ -123,9 +128,9 @@ const openSettlement =
       ? refused("settlement exists")
       : accepted({ ...records, settlements: [...records.settlements, newSettlement(id, job)] });
 
-// The invented Friday, built through a proposal a person confirmed and closed as a settlement that was then reopened,
-// and its week as the bank brought it: read on Saturday, re-read on Monday without the R$ 800,00 and with the
-// R$ 5.000,00 renamed, and re-read on Tuesday with the R$ 800,00 again.
+// The invented Friday, with its two receipts as items, built through a proposal a person confirmed and closed as a
+// settlement that was then reopened, and its week as the bank brought it: read on Saturday, re-read on Monday without
+// the R$ 800,00 and with the R$ 5.000,00 renamed, and re-read on Tuesday with the R$ 800,00 again.
 
 const gravel = perTest(() => owed("gravel", 480, { purpose: { kind: "reimbursement", item: "gravel-receipt" } }));
 const sand = perTest(() => owed("sand", 320, { purpose: { kind: "reimbursement", item: "sand-receipt" } }));
@@ -159,7 +164,9 @@ const tuesdayRead = perTest(() =>
 );
 
 const fridaySteps: readonly Step[] = [
-  onLedger(() => accepted(ledgerOf([reimbursed(), instalment()], [gravel(), sand(), stage()]))),
+  onLedger(() =>
+    accepted(ledgerOf([reimbursed(), instalment()], [gravel(), sand(), stage()], [], [gravelReceipt(), sandReceipt()])),
+  ),
   onBooks((books) =>
     suggest(books, {
       id: "covers-both",
@@ -323,7 +330,15 @@ describe("accept-store-round-trip: what is written to the database is read back 
 
     expect(store.read()).toEqual(emptyRecords);
     expect(emptyRecords).toEqual({
-      ledger: { payments: [], obligations: [], allocations: [], withdrawals: [], refunds: [], bankEvidence: [] },
+      ledger: {
+        items: [],
+        payments: [],
+        obligations: [],
+        allocations: [],
+        withdrawals: [],
+        refunds: [],
+        bankEvidence: [],
+      },
       proposals: [],
       settlements: [],
       bank: { imports: [], observations: [] },
@@ -535,6 +550,56 @@ describe("accept-store-round-trip: what is written to the database is read back 
     reopened.close();
   });
 
+  it("reads back each item with its evidence in order, and what is not known of it as absent, after a reopening", () => {
+    const file = newFile();
+    const store = openStore(file);
+    const cement = bought("cement-receipt", 150, { evidence: [hashOf(4), hashOf(2), hashOf(9)] });
+    const tiles = bought("tiles-receipt", 60, {
+      job: "bathroom",
+      day: "2026-01-07",
+      supplierTaxNumber: "12345678901",
+      evidence: [hashOf(2)],
+    });
+    const steps = [
+      ...fridaySteps,
+      onLedger((ledger) => recordItem(ledger, cement)),
+      onLedger((ledger) => recordItem(ledger, tiles)),
+    ];
+    for (const step of steps) {
+      expect(store.change(step).ok).toBe(true);
+    }
+    store.close();
+    const reopened = openStore(file);
+
+    expect(reopened.read()).toEqual(run(steps));
+    expect(reopened.read().ledger.items).toStrictEqual([gravelReceipt(), sandReceipt(), cement, tiles]);
+    reopened.close();
+  });
+
+  it("reads back a proposal that records an item and its reimbursement, and applies it after a reopening", () => {
+    const file = newFile();
+    const store = openStore(file);
+    const cement = bought("cement-receipt", 150, { day: "2026-01-08", evidence: [hashOf(4)] });
+    const forCement = owed("cement", 150, { purpose: { kind: "reimbursement", item: "cement-receipt" } });
+    const changes: readonly Change[] = [
+      { kind: "record-item", item: cement },
+      { kind: "record-obligation", obligation: forCement },
+    ];
+    const propose = onBooks((books) => suggest(books, { id: "cement", changes }));
+    const confirm = onBooks((books) => decide(books, click("click-1", "cement", "confirm") as Command));
+
+    expect(store.change(propose).ok).toBe(true);
+    store.close();
+    const reopened = openStore(file);
+
+    expect(reopened.read().proposals).toEqual([
+      { id: "cement", state: "suggested", version: 1, changes, decisions: [] },
+    ]);
+    expect(reopened.change(confirm)).toEqual({ ok: true, value: run([propose, confirm]) });
+    expect(reopened.read().ledger).toEqual({ ...emptyRecords.ledger, items: [cement], obligations: [forCement] });
+    reopened.close();
+  });
+
   it("reads back the record of reading each file after every step, and after a reopening", () => {
     const file = newFile();
     const store = openStore(file);
@@ -723,6 +788,16 @@ describe("accept-store-round-trip: what is written to the database is read back 
       obligation: index.map((n) => `o${n}`),
       amount,
     });
+    const item: fc.Arbitrary<Item> = fc.record({
+      id: index.map((n) => `item${n}`),
+      job,
+      amount,
+      description: fc.constantFrom("Brita 2 m³", "Areia média 2 m³", " "),
+      day: fc.option(fc.constantFrom("2026-01-08", "2024-02-29"), { nil: undefined }),
+      supplierName: fc.option(fc.constant("Depósito Exemplo Ltda"), { nil: undefined }),
+      supplierTaxNumber: fc.option(fc.constantFrom("00000000000", "00000000000000"), { nil: undefined }),
+      evidence: fc.uniqueArray(fc.nat(3).map(hashOf), { maxLength: 3 }),
+    });
     const refund = fc.record({ id: index.map((n) => `r${n}`), payment: index.map((n) => `p${n}`), amount });
     const withdrawn = fc.nat(7).map((n) => `a${n}`);
     const assigned = fc.record({ payment: index.map((n) => `p${n}`), job });
@@ -735,6 +810,7 @@ describe("accept-store-round-trip: what is written to the database is read back 
     const replaced = fc.record({ evidence, replaces: fc.nat(5).map((n) => `e${n}`) });
     const change: fc.Arbitrary<Change> = fc.oneof(
       payment.map((each) => ({ kind: "record-payment" as const, payment: each })),
+      item.map((each) => ({ kind: "record-item" as const, item: each })),
       obligation.map((each) => ({ kind: "record-obligation" as const, obligation: each })),
       allocated.map((each) => ({ kind: "allocate" as const, allocation: each })),
       withdrawn.map((each) => ({ kind: "withdraw" as const, allocation: each })),
@@ -763,6 +839,7 @@ describe("accept-store-round-trip: what is written to the database is read back 
       );
     const step: fc.Arbitrary<Step> = fc.oneof(
       payment.map((each) => onLedger((ledger) => recordPayment(ledger, each))),
+      item.map((each) => onLedger((ledger) => recordItem(ledger, each))),
       obligation.map((each) => onLedger((ledger) => recordObligation(ledger, each))),
       allocated.map((each) => onLedger((ledger) => allocate(ledger, each))),
       withdrawn.map((each) => onLedger((ledger) => withdraw(ledger, each))),
@@ -989,6 +1066,16 @@ describe("accept-store-refuses-invalid-rows: the database refuses rows that brea
 
   const valid: Readonly<Record<string, Row>> = {
     payments: { id: "p", payer: "client", receiver: "contractor", amount: 100, job: "kitchen", origin: "bank" },
+    items: {
+      id: "i",
+      job: "kitchen",
+      amount: 100,
+      description: "Brita 2 m³",
+      day: "2026-01-08",
+      supplier_name: "Depósito Exemplo Ltda",
+      supplier_tax_number: "00000000000000",
+    },
+    item_evidence: { item: "gravel-receipt", hash: hashOf(7) },
     obligations: {
       id: "o",
       debtor: "client",
@@ -996,7 +1083,7 @@ describe("accept-store-refuses-invalid-rows: the database refuses rows that brea
       amount: 100,
       job: "kitchen",
       purpose: "reimbursement",
-      item: "receipt",
+      item: "gravel-receipt",
     },
     allocations: { id: "a", payment: "reimbursed", obligation: "gravel", amount: 100 },
     withdrawals: { allocation: "reimbursed-to-gravel" },
@@ -1171,6 +1258,45 @@ describe("accept-store-refuses-invalid-rows: the database refuses rows that brea
   });
 
   it.each<[string, Row]>([
+    [
+      "of which only the amount and what was bought are known",
+      { day: null, supplier_name: null, supplier_tax_number: null },
+    ],
+    ["bought on a leap day", { day: "2024-02-29" }],
+    ["described in 200 characters", { description: "d".repeat(200) }],
+    ["from a supplier whose name has 200 characters", { supplier_name: "n".repeat(200) }],
+    ["from a supplier whose tax number has 11 digits", { supplier_tax_number: "00000000000" }],
+    ["for another job", { job: "bathroom" }],
+  ])("admits an item %s", (_what, changed) => {
+    const database = direct();
+
+    expect(() => insert(database, "items", changed)).not.toThrow();
+    database.close();
+  });
+
+  it("admits the same reading as the evidence of two items, and refuses it twice for one", () => {
+    const database = direct();
+    insert(database, "item_evidence");
+
+    expect(() => insert(database, "item_evidence", { item: "sand-receipt" })).not.toThrow();
+    expect(refusalOf(() => insert(database, "item_evidence"))).toMatch(/^SQLITE_CONSTRAINT/);
+    database.close();
+  });
+
+  it("refuses to change the job of an item a reimbursement names, or to remove the item, and keeps it", () => {
+    const database = direct();
+
+    expect(
+      refusalOf(() => database.prepare("UPDATE items SET job = 'bathroom' WHERE id = 'gravel-receipt'").run()),
+    ).toMatch(/^SQLITE_CONSTRAINT/);
+    expect(refusalOf(() => database.prepare("DELETE FROM items WHERE id = 'gravel-receipt'").run())).toMatch(
+      /^SQLITE_CONSTRAINT/,
+    );
+    expect(database.prepare("SELECT job FROM items WHERE id = 'gravel-receipt'").pluck().get()).toBe("kitchen");
+    database.close();
+  });
+
+  it.each<[string, Row]>([
     ["a file of no bytes and with no mime type", { bytes: 0, mime_type: null }],
     ["an attachment the source no longer serves", unavailableRow],
     ["the lowest status", { ...unavailableRow, status: 100 }],
@@ -1216,8 +1342,39 @@ describe("accept-store-refuses-invalid-rows: the database refuses rows that brea
     ["an obligation with no job", "obligations", { job: null }],
     ["an obligation of an unknown purpose", "obligations", { purpose: "gift", item: null }],
     ["a reimbursement without an item", "obligations", { item: null }],
+    ["a reimbursement of an item not kept", "obligations", { item: "missing" }],
+    ["a reimbursement of an item of another job", "obligations", { job: "bathroom" }],
     ["an item on what is not a reimbursement", "obligations", { purpose: "contract" }],
     ["a second obligation under the same identifier", "obligations", { id: "gravel" }],
+    ["an item of zero", "items", { amount: 0 }],
+    ["an item of a fraction of a centavo", "items", { amount: 0.5 }],
+    ["a second item under the same identifier", "items", { id: "gravel-receipt" }],
+    ["a second item under the same identifier, for another job", "items", { id: "gravel-receipt", job: "bathroom" }],
+    ["an item with no job", "items", { job: null }],
+    ["an item with no description", "items", { description: null }],
+    ["an item with an empty description", "items", { description: "" }],
+    ["an item with a blank description", "items", { description: "   " }],
+    ["an item with a description of 201 characters", "items", { description: "d".repeat(201) }],
+    ["an item whose day is written another way", "items", { day: "08/01/2026" }],
+    ["an item whose day carries a time", "items", { day: "2026-01-08T00:00" }],
+    ["an item whose day does not exist", "items", { day: "2026-02-29" }],
+    ["an item whose day is of a month that does not exist", "items", { day: "2026-13-01" }],
+    ["an item whose supplier's name is empty", "items", { supplier_name: "" }],
+    ["an item whose supplier's name is blank", "items", { supplier_name: "  " }],
+    ["an item whose supplier's name has 201 characters", "items", { supplier_name: "n".repeat(201) }],
+    ["an item whose supplier's tax number has 10 digits", "items", { supplier_tax_number: "0".repeat(10) }],
+    ["an item whose supplier's tax number has 12 digits", "items", { supplier_tax_number: "0".repeat(12) }],
+    ["an item whose supplier's tax number has 13 digits", "items", { supplier_tax_number: "0".repeat(13) }],
+    ["an item whose supplier's tax number has 15 digits", "items", { supplier_tax_number: "0".repeat(15) }],
+    ["an item whose supplier's tax number is printed", "items", { supplier_tax_number: "000.000.000-00" }],
+    ["an item whose supplier's tax number has a letter", "items", { supplier_tax_number: "0000000000x" }],
+    ["an item whose supplier's tax number is empty", "items", { supplier_tax_number: "" }],
+    ["the evidence of an item that does not exist", "item_evidence", { item: "missing" }],
+    ["the evidence of an item without its hash", "item_evidence", { hash: null }],
+    ["the evidence of an item whose hash is a character short", "item_evidence", { hash: hashOf(7).slice(1) }],
+    ["the evidence of an item whose hash is a character long", "item_evidence", { hash: `${hashOf(7)}0` }],
+    ["the evidence of an item whose hash is in capitals", "item_evidence", { hash: `${"A".repeat(63)}7` }],
+    ["the evidence of an item whose hash has a letter beyond f", "item_evidence", { hash: `g${hashOf(7).slice(1)}` }],
     ["an allocation of zero", "allocations", { amount: 0 }],
     ["an allocation from a payment that does not exist", "allocations", { payment: "missing" }],
     ["an allocation to an obligation that does not exist", "allocations", { obligation: "missing" }],
@@ -1471,22 +1628,38 @@ describe("accept-store-migrates: a database made by an earlier version opens int
     return file;
   }
 
-  /** A database as the first version of the schema made it, holding part of the invented Friday. */
+  /** A database as the first version of the schema made it, holding the contract stage of the invented Friday, paid. */
   function versionOne(): string {
     const rows: Inserts = [
       [
         "payments (id, payer, receiver, amount, job, origin)",
-        ["reimbursed", "client", "contractor", 800_00, "kitchen", "bank"],
+        ["instalment", "client", "contractor", 5_000_00, "kitchen", "bank"],
       ],
       [
         "obligations (id, debtor, creditor, amount, job, purpose, item)",
-        ["gravel", "client", "contractor", 480_00, "kitchen", "reimbursement", "gravel-receipt"],
+        ["stage", "client", "contractor", 5_000_00, "kitchen", "contract", null],
       ],
-      ["allocations (id, payment, obligation, amount)", ["reimbursed-to-gravel", "reimbursed", "gravel", 480_00]],
+      ["allocations (id, payment, obligation, amount)", ["instalment-to-stage", "instalment", "stage", 5_000_00]],
       ["proposals (id, state, version, changes)", ["covers-both", "suggested", 1, "[]"]],
     ];
     return made(1, rows);
   }
+
+  /** The two reimbursements of the invented Friday, as any version before the seventh could hold them, and its stage. */
+  const reimbursementRows: Inserts = [
+    [
+      "obligations (id, debtor, creditor, amount, job, purpose, item)",
+      ["gravel", "client", "contractor", 480_00, "kitchen", "reimbursement", "gravel-receipt"],
+    ],
+    [
+      "obligations (id, debtor, creditor, amount, job, purpose, item)",
+      ["stage", "client", "contractor", 5_000_00, "kitchen", "contract", null],
+    ],
+    [
+      "obligations (id, debtor, creditor, amount, job, purpose, item)",
+      ["sand", "client", "contractor", 320_00, "kitchen", "reimbursement", "sand-receipt"],
+    ],
+  ];
 
   /** A database as the second version of the schema made it, holding a payment and Saturday's read of the bank. */
   function versionTwo(): string {
@@ -1669,6 +1842,46 @@ describe("accept-store-migrates: a database made by an earlier version opens int
     return file;
   }
 
+  /**
+   * A database as the sixth version of the schema made it, holding the gravel receipt's photo, fetched and read, and
+   * the invented Friday's payments with the contract stage, one allocation to it withdrawn and the money refunded.
+   */
+  function versionSix(): string {
+    const file = versionFive();
+    const database = new Database(file);
+    for (const step of migrations.slice(5, 6)) {
+      database.exec(step);
+    }
+    database.pragma("user_version = 6");
+    const rows: Inserts = [
+      [
+        "readings (hash, state, reading, model, problem, field, at)",
+        [hashOf(1), "read", JSON.stringify(receipt), "invented-model-a", null, null, readAt],
+      ],
+      [
+        "payments (id, payer, receiver, amount, job, origin)",
+        ["reimbursed", "client", "contractor", 800_00, "kitchen", "bank"],
+      ],
+      [
+        "payments (id, payer, receiver, amount, job, origin)",
+        ["instalment", "client", "contractor", 5_000_00, "kitchen", "bank"],
+      ],
+      [
+        "obligations (id, debtor, creditor, amount, job, purpose, item)",
+        ["stage", "client", "contractor", 5_000_00, "kitchen", "contract", null],
+      ],
+      ["allocations (id, payment, obligation, amount)", ["reimbursed-to-stage", "reimbursed", "stage", 100_00]],
+      ["allocations (id, payment, obligation, amount)", ["instalment-to-stage", "instalment", "stage", 4_900_00]],
+      ["withdrawals (allocation)", ["reimbursed-to-stage"]],
+      ["refunds (id, payment, amount)", ["returned", "reimbursed", 800_00]],
+    ];
+    for (const [table, values] of rows) {
+      database.prepare(`INSERT INTO ${table} VALUES (${values.map(() => "?").join(", ")})`).run(...values);
+    }
+    database.close();
+    return file;
+  }
+
   const schemaOf = (file: string) => {
     const database = new Database(file);
     const schema = database.prepare("SELECT type, name, tbl_name, sql FROM sqlite_schema ORDER BY name").all();
@@ -1683,9 +1896,9 @@ describe("accept-store-migrates: a database made by an earlier version opens int
       ...emptyRecords,
       ledger: {
         ...emptyRecords.ledger,
-        payments: [reimbursed()],
-        obligations: [gravel()],
-        allocations: [allocation(reimbursed(), gravel(), 480)],
+        payments: [paid("instalment", 5000)],
+        obligations: [stage()],
+        allocations: [allocation(paid("instalment", 5000), stage(), 5000)],
       },
       proposals: [{ id: "covers-both", state: "suggested", version: 1, changes: [], decisions: [] }],
     });
@@ -1705,7 +1918,7 @@ describe("accept-store-migrates: a database made by an earlier version opens int
     reopened.close();
     const database = new Database(file);
 
-    expect(database.pragma("user_version", { simple: true })).toBe(6);
+    expect(database.pragma("user_version", { simple: true })).toBe(7);
     database.close();
   });
 
@@ -1758,7 +1971,7 @@ describe("accept-store-migrates: a database made by an earlier version opens int
     reopened.close();
     const database = new Database(file);
 
-    expect(database.pragma("user_version", { simple: true })).toBe(6);
+    expect(database.pragma("user_version", { simple: true })).toBe(7);
     database.close();
   });
 
@@ -1805,7 +2018,7 @@ describe("accept-store-migrates: a database made by an earlier version opens int
     reopened.close();
     const database = new Database(file);
 
-    expect(database.pragma("user_version", { simple: true })).toBe(6);
+    expect(database.pragma("user_version", { simple: true })).toBe(7);
     database.close();
   });
 
@@ -1855,7 +2068,7 @@ describe("accept-store-migrates: a database made by an earlier version opens int
     reopened.close();
     const database = new Database(file);
 
-    expect(database.pragma("user_version", { simple: true })).toBe(6);
+    expect(database.pragma("user_version", { simple: true })).toBe(7);
     database.close();
   });
 
@@ -1888,12 +2101,84 @@ describe("accept-store-migrates: a database made by an earlier version opens int
     reopened.close();
     const database = new Database(file);
 
-    expect(database.pragma("user_version", { simple: true })).toBe(6);
+    expect(database.pragma("user_version", { simple: true })).toBe(7);
     database.close();
   });
 
+  it("opens a database of the sixth version with its ledger and readings intact, and no item", () => {
+    const store = openStore(versionSix());
+    const records = store.read();
+    const instalment = paid("instalment", 5000);
+
+    expect(records.ledger).toEqual({
+      ...emptyRecords.ledger,
+      payments: [reimbursed(), instalment],
+      obligations: [stage()],
+      allocations: [
+        allocation(reimbursed(), stage(), 100, "reimbursed-to-stage"),
+        allocation(instalment, stage(), 4900, "instalment-to-stage"),
+      ],
+      withdrawals: ["reimbursed-to-stage"],
+      refunds: [{ id: "returned", payment: "reimbursed", amount: reais(800) }],
+    });
+    expect(records.readings).toEqual([readFile(hashOf(1), readingOf(receipt))]);
+    expect(records.conversations.attachments).toEqual([fetchedFile(gravelPhoto, hashOf(1))]);
+    store.close();
+  });
+
+  it("brings it to the latest version, which keeps an item and the reimbursement that points at it across a reopening", () => {
+    const file = versionSix();
+    const read = { ...gravelReceipt(), evidence: [hashOf(1)] };
+    const steps = [
+      onLedger((ledger) => recordItem(ledger, read)),
+      onLedger((ledger) => recordObligation(ledger, gravel())),
+      onLedger((ledger) => allocate(ledger, allocation(paid("instalment", 5000), gravel(), 100))),
+    ];
+    const store = openStore(file);
+    const before = store.read();
+    for (const step of steps) {
+      expect(store.change(step).ok).toBe(true);
+    }
+    store.close();
+    const reopened = openStore(file);
+
+    expect(reopened.read()).toEqual(run(steps, before));
+    expect(reopened.read().ledger.items).toEqual([read]);
+    expect(reopened.read().ledger.obligations).toEqual([stage(), gravel()]);
+    reopened.close();
+    const database = new Database(file);
+
+    expect(database.pragma("user_version", { simple: true })).toBe(7);
+    database.close();
+  });
+
+  it.each([1, 6])(
+    "refuses to bring a database of version %i holding reimbursements to the latest, naming them, and leaves it as it was",
+    (version) => {
+      const file = made(version, reimbursementRows);
+      const contents = () => {
+        const database = new Database(file);
+        const kept = {
+          version: database.pragma("user_version", { simple: true }),
+          obligations: database.prepare("SELECT * FROM obligations ORDER BY position").all(),
+          schema: database.prepare("SELECT type, name, sql FROM sqlite_schema ORDER BY name").all(),
+        };
+        database.close();
+        return kept;
+      };
+      const before = contents();
+
+      expect(() => openStore(file)).toThrow(
+        "cannot add the items: the reimbursement obligations gravel, sand name items this database does not keep",
+      );
+      expect(contents()).toEqual(before);
+      expect(before.version).toBe(version);
+      expect(before.obligations).toHaveLength(3);
+    },
+  );
+
   it("gives a migrated database the same schema as a new one", () => {
-    const migrated = [versionOne(), versionTwo(), versionThree(), versionFour(), versionFive()];
+    const migrated = [versionOne(), versionTwo(), versionThree(), versionFour(), versionFive(), versionSix()];
     for (const file of migrated) {
       openStore(file).close();
     }
@@ -1911,6 +2196,9 @@ describe("accept-store-migrates: a database made by an earlier version opens int
         "message_observations",
         "attachments",
         "readings",
+        "items",
+        "item_evidence",
+        "obligations",
       ]),
     );
   });
@@ -1924,7 +2212,7 @@ describe("opening a database", () => {
     database.pragma("user_version = 99");
     database.close();
 
-    expect(() => openStore(file)).toThrow("the database is at schema version 99; this program knows up to version 6");
+    expect(() => openStore(file)).toThrow("the database is at schema version 99; this program knows up to version 7");
   });
 
   it("cannot be used once it is closed", () => {

@@ -4,7 +4,8 @@ import { centavos } from "../core/money.ts";
 import type { Records } from "../store/rows.ts";
 
 // Invented data for the demonstration: the Friday of the design document, seen by the contractor, plus one receipt
-// still to be reimbursed. No name, item or amount here is real.
+// still to be reimbursed. Each reimbursement points at the receipt it repays, recorded as an item; none was read from a
+// photo here, so none has evidence. No name, item, supplier or amount here is real.
 
 export const demoBusiness = "Empreiteiro";
 
@@ -13,8 +14,33 @@ export const demoJob = "Reforma da cozinha";
 const fromClient = { payer: "Cliente", receiver: demoBusiness, job: demoJob, origin: "bank" } as const;
 const owedByClient = { debtor: "Cliente", creditor: demoBusiness, job: demoJob } as const;
 
+const bought = { job: demoJob, day: "2026-01-08", supplierTaxNumber: undefined, evidence: [] } as const;
+
 export const friday: Records = {
   ledger: {
+    items: [
+      {
+        id: "nota-brita",
+        ...bought,
+        amount: centavos(480_00),
+        description: "Brita 2 m³",
+        supplierName: "Depósito Exemplo",
+      },
+      {
+        id: "nota-areia",
+        ...bought,
+        amount: centavos(320_00),
+        description: "Areia média 2 m³",
+        supplierName: "Depósito Exemplo",
+      },
+      {
+        id: "nota-cimento",
+        ...bought,
+        amount: centavos(150_00),
+        description: "Cimento 50 kg",
+        supplierName: undefined,
+      },
+    ],
     payments: [
       { id: "pix-reembolso", ...fromClient, amount: centavos(800_00) },
       { id: "pix-etapa-1", ...fromClient, amount: centavos(5_000_00) },

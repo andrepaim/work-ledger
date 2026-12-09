@@ -11,7 +11,7 @@ import {
   settlementChart,
 } from "../../src/core/settlements.ts";
 import { perTest } from "../per-test.ts";
-import { accepted, allocation, ledgerOf, owed, paid, reais } from "./support.ts";
+import { accepted, allocation, gravelReceipt, ledgerOf, owed, paid, reais, sandReceipt } from "./support.ts";
 
 // The invented Friday, closed as one settlement. Every name, reason and amount is invented.
 
@@ -24,8 +24,9 @@ const toGravel = perTest(() => allocation(reimbursed(), gravel(), 480));
 const toSand = perTest(() => allocation(reimbursed(), sand(), 320));
 const toStage = perTest(() => allocation(instalment(), stage(), 5000));
 
+const receipts = perTest(() => [gravelReceipt(), sandReceipt()]);
 const friday = perTest(() =>
-  ledgerOf([reimbursed(), instalment()], [gravel(), sand(), stage()], [toGravel(), toSand(), toStage()]),
+  ledgerOf([reimbursed(), instalment()], [gravel(), sand(), stage()], [toGravel(), toSand(), toStage()], receipts()),
 );
 const everything = ["gravel", "sand", "stage"];
 const lines = perTest(() => [
@@ -95,9 +96,12 @@ describe("closing a settlement", () => {
     const refusal = (id: string) => ({ ok: false, refusal: { reason: "not-in-job", id } });
 
     expect(close(friday(), opened(), { revision: 1, obligations: ["gravel", "missing"] })).toEqual(refusal("missing"));
-    expect(close(ledgerOf([], [gravel(), tiles]), opened(), { revision: 1, obligations: ["gravel", "tiles"] })).toEqual(
-      refusal("tiles"),
-    );
+    expect(
+      close(ledgerOf([], [gravel(), tiles], [], [gravelReceipt()]), opened(), {
+        revision: 1,
+        obligations: ["gravel", "tiles"],
+      }),
+    ).toEqual(refusal("tiles"));
   });
 });
 
@@ -152,6 +156,7 @@ describe("accept-reopen-is-revision: reopening a closed settlement creates a rev
       [reimbursed(), instalment(), extra],
       [gravel(), sand(), stage()],
       [toGravel(), toSand(), toStage()],
+      receipts(),
     );
     const refunded = accepted(recordRefund(ledger, { id: "returned", payment: "extra", amount: reais(50) }));
 

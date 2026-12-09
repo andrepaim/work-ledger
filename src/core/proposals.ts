@@ -5,11 +5,13 @@ import {
   allocate,
   assignJob,
   type BankEvidence,
+  type Item,
   type Ledger,
   type Obligation,
   type Payment,
   type Refund,
   type Refusal,
+  recordItem,
   recordObligation,
   recordPayment,
   recordRefund,
@@ -19,6 +21,7 @@ import { accepted, type Outcome, refused } from "./outcome.ts";
 
 /** One change to the ledger that a proposal asks for. */
 export type Change =
+  | { readonly kind: "record-item"; readonly item: Item }
   | { readonly kind: "record-payment"; readonly payment: Payment }
   | { readonly kind: "record-obligation"; readonly obligation: Obligation }
   | { readonly kind: "allocate"; readonly allocation: Allocation }
@@ -170,6 +173,8 @@ function apply(ledger: Ledger, bank: Bank, changes: readonly Change[] | undefine
 
 function applyOne(ledger: Ledger, bank: Bank, change: Change): Outcome<Ledger, Refusal | EvidenceRefusal> {
   switch (change.kind) {
+    case "record-item":
+      return recordItem(ledger, change.item);
     case "record-payment":
       return recordPayment(ledger, change.payment);
     case "record-obligation":

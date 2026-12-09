@@ -13,6 +13,7 @@ import {
   type Allocation,
   type BankEvidence,
   emptyLedger,
+  type Item,
   type Ledger,
   type Purpose,
   type Refund,
@@ -52,6 +53,19 @@ type PaymentRow = {
   readonly job: string | null;
   readonly origin: "bank" | "statement";
 };
+
+type ItemRow = {
+  readonly id: string;
+  readonly job: string;
+  readonly amount: number;
+  readonly description: string;
+  readonly day: string | null;
+  readonly supplier_name: string | null;
+  readonly supplier_tax_number: string | null;
+};
+
+/** One reading that supports an item, by the SHA-256 of the content read. */
+type ItemEvidenceRow = { readonly item: string; readonly hash: string };
 
 type ObligationRow = {
   readonly id: string;
@@ -226,6 +240,8 @@ type ReadingRow = { readonly hash: string; readonly at: string } & (
 /** The records as rows, one list per table. The names are the tables' and the fields are their columns. */
 export type Rows = {
   readonly payments: readonly PaymentRow[];
+  readonly items: readonly ItemRow[];
+  readonly item_evidence: readonly ItemEvidenceRow[];
   readonly obligations: readonly ObligationRow[];
   readonly allocations: readonly Allocation[];
   readonly withdrawals: readonly { readonly allocation: string }[];
@@ -246,6 +262,8 @@ export type Rows = {
 export function toRows({ ledger, proposals, settlements, bank, conversations, readings }: Records): Rows {
   return {
     payments: ledger.payments.map(({ job, ...payment }) => ({ ...payment, job: job ?? null })),
+    items: ledger.items.map(itemRow),
+    item_evidence: ledger.items.flatMap(({ id, evidence }) => evidence.map((hash) => ({ item: id, hash }))),
     obligations: ledger.obligations.map(({ purpose, ...obligation }) =>
       purpose.kind === "reimbursement"
         ? { ...obligation, purpose: purpose.kind, item: purpose.item }
@@ -300,6 +318,7 @@ export function toRows({ ledger, proposals, settlements, bank, conversations, re
 export function fromRows(rows: Rows): Records {
   return {
     ledger: {
+      items: rows.items.map((row) => item(row, rows.item_evidence)),
       payments: rows.payments.map(({ job, amount, ...payment }) => ({
         ...payment,
         amount: centavos(amount),
@@ -349,6 +368,33 @@ export function fromRows(rows: Rows): Records {
       attachments: rows.attachments.map(attachmentRecord),
     },
     readings: rows.readings.map(readingRecord),
+  };
+}
+
+function itemRow({ id, job, amount, description, day, supplierName, supplierTaxNumber }: Item): ItemRow {
+  return {
+    id,
+    job,
+    amount,
+    description,
+    day: day ?? null,
+    supplier_name: supplierName ?? null,
+    supplier_tax_number: supplierTaxNumber ?? null,
+  };
+}
+
+/** The item a row holds, with the readings `evidence` names for it, in the order they were written. */
+function item(row: ItemRow, evidence: readonly ItemEvidenceRow[]): Item {
+  const { id, job, description } = row;
+  return {
+    id,
+    job,
+    amount: centavos(row.amount),
+    description,
+    day: row.day ?? undefined,
+    supplierName: row.supplier_name ?? undefined,
+    supplierTaxNumber: row.supplier_tax_number ?? undefined,
+    evidence: evidence.filter((each) => each.item === id).map((each) => each.hash),
   };
 }
 

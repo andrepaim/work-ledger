@@ -2,7 +2,7 @@ import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { emptyBank, type Movement, recordImport } from "../../src/core/bank.ts";
 import { bankConfirmation } from "../../src/core/evidence.ts";
-import { available, type BankEvidence, openBalance } from "../../src/core/ledger.ts";
+import { available, type BankEvidence, emptyLedger, openBalance } from "../../src/core/ledger.ts";
 import {
   type Action,
   type Books,
@@ -15,7 +15,20 @@ import {
 } from "../../src/core/proposals.ts";
 import { jobTotals } from "../../src/core/totals.ts";
 import { perTest } from "../per-test.ts";
-import { accepted, allocation, fridayMovements, ledgerOf, owed, paid, reading, reais } from "./support.ts";
+import { hashOf } from "./conversation-support.ts";
+import {
+  accepted,
+  allocation,
+  bought,
+  fridayMovements,
+  gravelReceipt,
+  ledgerOf,
+  owed,
+  paid,
+  reading,
+  reais,
+  sandReceipt,
+} from "./support.ts";
 
 // The invented Friday: one R$ 800 transfer that may cover two receipts. Every name, time and amount is invented.
 
@@ -32,7 +45,11 @@ const coversGravelOnly = perTest((): readonly Change[] => [
 ]);
 
 const start = perTest(
-  (): Books => ({ ledger: ledgerOf([transfer()], [gravel(), sand()]), bank: emptyBank, proposals: [] }),
+  (): Books => ({
+    ledger: ledgerOf([transfer()], [gravel(), sand()], [], [gravelReceipt(), sandReceipt()]),
+    bank: emptyBank,
+    proposals: [],
+  }),
 );
 const suggested = perTest(() => accepted(suggest(start(), { id: "covers-both", changes: coversBoth() })));
 
@@ -452,5 +469,87 @@ describe("accept-relink-by-decision: bank evidence is linked or replaced by a pr
       ok: false,
       refusal: { reason: "change-refused", index: 0, refusal: { reason: "transaction-missing", since: "monday" } },
     });
+  });
+});
+
+describe("accept-item-by-proposal: a proposal records an item, alone or with what points at it, all or nothing", () => {
+  // The cement receipt of the invented Friday, read from a photo in the kitchen group, and the reimbursement the
+  // contractor asked for it. Every name, hash and amount is invented.
+  const cement = perTest(() =>
+    bought("cement-receipt", 150, { description: "Cimento 50 kg", day: "2026-01-08", evidence: [hashOf(4)] }),
+  );
+  const forCement = perTest(() => owed("cement", 150, { purpose: { kind: "reimbursement", item: "cement-receipt" } }));
+  const empty = perTest((): Books => ({ ledger: emptyLedger, bank: emptyBank, proposals: [] }));
+  const proposing = (books: Books, changes: readonly Change[]) =>
+    accepted(suggest(books, { id: "covers-both", changes }));
+  const confirmed = (books: Books) => decide(books, command("click-1", "confirm"));
+
+  it("records nothing while the item is only suggested, and records it once the operator confirms", () => {
+    const suggestion = proposing(empty(), [{ kind: "record-item", item: cement() }]);
+    const books = accepted(confirmed(suggestion));
+
+    expect(suggestion.ledger).toBe(emptyLedger);
+    expect(books.ledger).toEqual({ ...emptyLedger, items: [cement()] });
+    expect(only(books).state).toBe("confirmed");
+  });
+
+  it("records an item, the reimbursement that points at it and the allocation that repays it, in one decision", () => {
+    const books = accepted(
+      confirmed(
+        proposing(start(), [
+          { kind: "record-item", item: cement() },
+          { kind: "record-obligation", obligation: forCement() },
+          { kind: "record-payment", payment: paid("pix-cement", 150) },
+          { kind: "allocate", allocation: allocation(paid("pix-cement", 150), forCement(), 150) },
+        ]),
+      ),
+    );
+
+    expect(books.ledger.items).toEqual([gravelReceipt(), sandReceipt(), cement()]);
+    expect(books.ledger.obligations).toEqual([gravel(), sand(), forCement()]);
+    expect(openBalance(books.ledger, forCement())).toBe(0);
+  });
+
+  it("refuses the reimbursement before its item whole, and records neither", () => {
+    const books = proposing(start(), [
+      { kind: "record-obligation", obligation: forCement() },
+      { kind: "record-item", item: cement() },
+    ]);
+
+    expect(confirmed(books)).toEqual({
+      ok: false,
+      refusal: { reason: "change-refused", index: 0, refusal: { reason: "unknown-item", id: "cement-receipt" } },
+    });
+  });
+
+  it("refuses a malformed item by its place among the changes and its field, and applies none of the others", () => {
+    const books = proposing(empty(), [
+      { kind: "record-payment", payment: paid("pix-cement", 150) },
+      { kind: "record-item", item: { ...cement(), evidence: [hashOf(4), hashOf(4)] } },
+    ]);
+
+    expect(confirmed(books)).toEqual({
+      ok: false,
+      refusal: { reason: "change-refused", index: 1, refusal: { reason: "malformed", field: "evidence" } },
+    });
+  });
+
+  it("refuses an item under an identifier the ledger already holds", () => {
+    const books = proposing(start(), [{ kind: "record-item", item: { ...cement(), id: "sand-receipt" } }]);
+
+    expect(confirmed(books)).toEqual({
+      ok: false,
+      refusal: { reason: "change-refused", index: 0, refusal: { reason: "duplicate-id", id: "sand-receipt" } },
+    });
+  });
+
+  it("records an item a correction puts in place of the suggested one", () => {
+    const suggestion = proposing(empty(), [{ kind: "record-item", item: cement() }]);
+    const fixed = { ...cement(), amount: reais(155) };
+    const books = accepted(
+      decide(suggestion, command("click-1", "correct", 1, [{ kind: "record-item", item: fixed }])),
+    );
+
+    expect(books.ledger.items).toEqual([fixed]);
   });
 });

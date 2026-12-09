@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { demoBusiness, friday } from "../../src/demo/friday.ts";
 import { emptyRecords, type Records } from "../../src/store/store.ts";
 import { respond } from "../../src/web/respond.ts";
-import { ledgerOf, owed, paid } from "../core/support.ts";
+import { bought, ledgerOf, owed, paid } from "../core/support.ts";
 
 const get = (path: string, records: Records = friday, business = demoBusiness) =>
   respond(records, business, { method: "GET", path });
@@ -79,6 +79,7 @@ describe("accept-summary-shows-friday: the summary page shows the invented Frida
         { id: "a", payment: "to-refund", obligation: "refund", amount: refund.amount },
         { id: "b", payment: "to-stage", obligation: "stage", amount: stage.amount },
       ],
+      [bought("screws", 70)],
     );
 
     expect(get("/obras/kitchen", of(ledger), "contractor").body).toContain(
