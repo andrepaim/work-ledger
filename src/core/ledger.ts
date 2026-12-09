@@ -1,3 +1,4 @@
+import type { Movement } from "./bank.ts";
 import { type Centavos, centavos, sum } from "./money.ts";
 import { accepted, type Outcome, refused } from "./outcome.ts";
 
@@ -44,6 +45,18 @@ export type Refund = {
   readonly amount: Centavos;
 };
 
+/**
+ * A bank transaction given as evidence of a payment: the payment, and the source and transaction id under which the
+ * transaction is kept as an observation. The latest of a payment's is its current evidence; the earlier ones are its
+ * history.
+ */
+export type BankEvidence = {
+  readonly id: string;
+  readonly payment: string;
+  readonly source: Movement["source"];
+  readonly transaction: string;
+};
+
 /** Everything recorded so far. A change returns a new ledger and leaves the one it was given as it was. */
 export type Ledger = {
   readonly payments: readonly Payment[];
@@ -52,6 +65,8 @@ export type Ledger = {
   readonly allocations: readonly Allocation[];
   readonly withdrawals: readonly string[];
   readonly refunds: readonly Refund[];
+  /** Every bank evidence ever given to a payment, oldest first. A replacement is added; nothing is removed. */
+  readonly bankEvidence: readonly BankEvidence[];
 };
 
 /** A fact a reimbursement cannot be recognised without. */
@@ -80,7 +95,14 @@ export type ReimbursementRequest = {
   readonly job: string;
 };
 
-export const emptyLedger: Ledger = { payments: [], obligations: [], allocations: [], withdrawals: [], refunds: [] };
+export const emptyLedger: Ledger = {
+  payments: [],
+  obligations: [],
+  allocations: [],
+  withdrawals: [],
+  refunds: [],
+  bankEvidence: [],
+};
 
 /** The allocations in force: those made and not withdrawn. */
 export function activeAllocations(ledger: Ledger): readonly Allocation[] {

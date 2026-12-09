@@ -295,6 +295,7 @@ describe("recording payments and obligations", () => {
       allocations: [],
       withdrawals: [],
       refunds: [],
+      bankEvidence: [],
     });
   });
 
@@ -344,7 +345,14 @@ describe("recording payments and obligations", () => {
     accepted(allocate(ledger, allocation(transfer, stage, 10)));
 
     expect(ledger).toEqual({ ...emptyLedger, payments: [transfer], obligations: [stage] });
-    expect(emptyLedger).toEqual({ payments: [], obligations: [], allocations: [], withdrawals: [], refunds: [] });
+    expect(emptyLedger).toEqual({
+      payments: [],
+      obligations: [],
+      allocations: [],
+      withdrawals: [],
+      refunds: [],
+      bankEvidence: [],
+    });
   });
 });
 

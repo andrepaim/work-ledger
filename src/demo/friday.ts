@@ -68,6 +68,7 @@ export const friday: Records = {
     ],
     withdrawals: [],
     refunds: [],
+    bankEvidence: [],
   },
   proposals: [],
   settlements: [],

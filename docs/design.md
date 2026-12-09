@@ -160,7 +160,7 @@ client and the contractor is one payment, even when both later supply their own 
 | Evidence | Source, external key, version, date, minimal fields, reference to the attachment, and whether it is private or assigned to the job. A message, a document and a statement line can all support the same fact. A bank transaction is kept as an observation under its source and transaction id, with the import that first brought it, the import that first found it gone while it is, and in place of a version the earlier contents it had under the same id. |
 | Economic item | A purchase, a service or a contract instalment: amount, category, stage, date of the fact, who bears the cost, supplier and evidence. A purchase may have several lines when categories differ. |
 | Obligation | Debtor, creditor, purpose, recognised amount and originating item. Every obligation comes from a proposal the operator confirms, never straight from extraction. The pilot's three triggers are a reimbursement request tied to an item, the charging of a stage instalment, and the recording of a service performed. The stage's agreed amount is a ceiling for reference and becomes an obligation only as instalments are charged. |
-| Payment | Payer, receiver, amount, currency, date, origin of the confirmation and evidence. A declared cash payment fits here too. The payment has its own identity in the application; the bank transaction is evidence for it and can be replaced by another without losing the allocations. |
+| Payment | Payer, receiver, amount, currency, date, origin of the confirmation and evidence. A declared cash payment fits here too. The payment has its own identity in the application; the bank transaction is evidence for it and can be replaced by another without losing the allocations. Each link between a payment and a bank observation has its own identity and is never removed: the latest is the payment's current bank evidence, a replacement is a new link, and the earlier ones stay as its history. |
 | Allocation | Links a payment and an obligation for an amount in centavos. Many to many: a partial payment, or one transfer mixing contract price and reimbursement. |
 | Settlement | Job, parties, reference period, and the obligations and allocations included. Closing keeps a version of the composition. Reopening creates a revision with a reason. |
 | Proposal and decision | Proposed fields, evidence, justification, version, state, and the operator's decision with author, time and previous value. |
@@ -188,20 +188,24 @@ this Friday" are both answerable. The interface uses the job's time zone, initia
 6. Confirming a proposal, its allocations and the history are written in one transaction. Every change checks the version
    it expects. Repeating the click or reprocessing the batch keeps the earlier decision.
 7. When a re-read of the bank source no longer brings the transaction supporting a confirmed payment, the payment and its
-   allocations stay, and the payment is shown as "bank confirmation to re-link". If the same range brings a new transaction
-   on the same account, with the same amount, direction and bank's own description (not the one its owner or Saldo may
-   have renamed), dated within five days of the earlier one, the system proposes replacing the evidence. With more than
-   one candidate the operator decides. Nothing is re-linked automatically and nothing is re-linked on amount alone.
+   allocations stay, and the payment is shown as "bank confirmation to re-link". Its evidence can then be replaced by a
+   transaction the bank still brings, of the payment's amount, in the same direction, and supporting no other payment;
+   evidence the bank still brings is not replaced, and evidence that comes back restores the confirmation it had. If the
+   same range brings a new transaction on the same account, with the same amount, direction and bank's own description
+   (not the one its owner or Saldo may have renamed), dated within five days of the earlier one, the system proposes
+   replacing the evidence. With more than one candidate the operator decides. Nothing is re-linked automatically and
+   nothing is re-linked on amount alone.
 8. A confirmed payment with no matching obligation stays as the party's advance, with an available amount. When the
    obligation is created, the system proposes the allocation. This is the deposit in the second example.
 
-**Lifecycles.** Three records move through named states, and each move is explicit:
+**Lifecycles.** Three records move through named states, and each move is explicit. A payment's bank confirmation is
+not stored: it follows from the payment's bank evidence and from what the bank last brought.
 
 | Record | States |
 |---|---|
 | Proposal | suggested → confirmed, corrected, rejected, or left pending |
 | Settlement | open → closed → reopened as a new revision |
-| Payment's bank confirmation | none → confirmed → to re-link → re-linked |
+| Payment's bank confirmation | none → confirmed → to re-link → re-linked → to re-link; from to re-link, back to confirmed or re-linked, as it was, when the bank brings the transaction again |
 
 **Outside the first version.** A view for the customer, per-participant permissions, visibility beyond private or released, conversations shared
 between jobs, one payment allocated across jobs, and general business expenses. The model describes how they will behave;
@@ -341,7 +345,7 @@ way, a new review item is opened.
 | One R$ 900 transfer, confirmed documents of R$ 850 | Show the whole transfer and R$ 50 to identify. The split by category adds only what was assigned to each. |
 | Proof in the group, statement not yet updated | Show the documentary evidence and the bank coverage. When the movement arrives, propose linking it to the payment already recorded. |
 | The contractor paid in cash | Accept a statement with date, participant and amount. Mark it as entered by hand. |
-| A confirmed R$ 800 transfer disappears from the bank source and reappears under another id | Keep the payment and both allocations. Propose swapping the bank evidence. The job's total does not change while the proposal waits. |
+| A confirmed R$ 800 transfer disappears from the bank source and reappears under another id | Keep the payment and both allocations, and show its bank confirmation as to re-link. Propose swapping the bank evidence. The job's total does not change while the proposal waits, nor when it is confirmed. |
 | A reimbursement request explained in an audio message | Show the audio as evidence to listen to. The operator records the request by hand and ties it to the message. |
 | The transfer goes to another person's account at the contractor's request | Show the receiver from the statement and ask whether they receive on the contractor's behalf. Confirming adds the identifier to the party. |
 
@@ -396,8 +400,9 @@ nothing reaches. Rules a database can state are constraints as well as code.
 | 6a. Reading the bank (done) | The Saldo connector, read only: a runner that starts the tool without a shell, a preflight of the installed Saldo, and the read of a period page by page into posted movements in BRL, developed against recorded answers with invented content. `npm run check:saldo` tries it on the real installation and prints only counts. Nothing is stored yet. | `accept-bank-read-only`, `accept-bank-preflight`, `accept-bank-read-posted-brl`, `accept-bank-read-complete`, `accept-bank-contract-pinned` |
 | 6b. Keeping what a bank read brings (done) | Bank movements in the core and the store: each import of a range is recorded with its result, each transaction is kept once as an observation under its source and id, an absence in the range is marked and never deleted, a change keeps the earlier content, and an import that does not hold together is refused. The connector also reads the bank's own description. A second migration step adds the two tables. Nothing yet calls the connector and the store together, and no payment is linked to an observation. | `accept-bank-import-idempotent`, `accept-bank-absence-is-marked`, `accept-bank-change-keeps-history`, `accept-bank-import-consistent`, `accept-store-migrates` |
 | 6c. Importing the bank (done) | The operation that joins the connector and the store: it reads a period from Saldo and records the import with what it brought in one transaction, returns an import already recorded without asking Saldo, says at which step a refused import stopped, and runs one import at a time. `npm run check:saldo` also imports the real period twice into a database in memory and prints the counts. No screen calls it yet, and no payment is linked to an observation. | `accept-bank-intake-whole`, `accept-bank-intake-repeatable`, `accept-bank-intake-one-at-a-time` |
+| 7a. A payment's bank evidence (done) | Rule 7 without its suggestions. A payment is linked to a bank observation as its evidence, and missing evidence is replaced by another transaction, each only through a proposal the operator confirms; the earlier link stays as history. The payment's bank confirmation (none, confirmed, to re-link, re-linked) is derived from its evidence and the bank, never stored, and its moves are an explicit chart. A third migration step adds the table of links. Nothing finds candidates or proposes a replacement yet, no payment is created from an observation, no screen shows the confirmation, and a payment's origin and the job's declared total do not yet follow its evidence. | `accept-bank-link-needs-evidence`, `accept-missing-evidence-keeps-payment`, `accept-relink-replaces-evidence`, `accept-bank-confirmation-lifecycle`, `accept-relink-by-decision` |
 
-After the summary screen the order is coarse and is settled at each review: rule 7, linking a confirmed payment to its bank observation and proposing a re-link; the conversation connector; extraction behind its interface; matching suggestions;
+After the summary screen the order is coarse and is settled at each review: what remains of rule 7, suggesting the replacement of a payment's missing evidence after an import; the conversation connector; extraction behind its interface; matching suggestions;
 the rest of the API and one screen at a time; and the pilot run on a real closed period, with its data kept outside the
 repository.
 

@@ -68,6 +68,7 @@ const tables: Readonly<Record<keyof Rows, { readonly key: readonly string[]; rea
       "previous",
     ],
   },
+  bank_evidence: { key: ["id"], rest: ["payment", "source", "transaction_id"] },
 };
 
 const names = Object.keys(tables) as readonly (keyof Rows)[];
@@ -129,6 +130,7 @@ function read(connection: Connection): Records {
     closed_revisions: select("closed_revisions"),
     bank_imports: select("bank_imports"),
     bank_observations: select("bank_observations"),
+    bank_evidence: select("bank_evidence"),
   });
 }
 

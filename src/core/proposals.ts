@@ -1,7 +1,10 @@
+import type { Bank } from "./bank.ts";
+import { type EvidenceRefusal, linkBankEvidence, relinkBankEvidence } from "./evidence.ts";
 import {
   type Allocation,
   allocate,
   assignJob,
+  type BankEvidence,
   type Ledger,
   type Obligation,
   type Payment,
@@ -21,7 +24,9 @@ export type Change =
   | { readonly kind: "allocate"; readonly allocation: Allocation }
   | { readonly kind: "assign-job"; readonly payment: string; readonly job: string }
   | { readonly kind: "withdraw"; readonly allocation: string }
-  | { readonly kind: "refund"; readonly refund: Refund };
+  | { readonly kind: "refund"; readonly refund: Refund }
+  | { readonly kind: "link-bank-evidence"; readonly evidence: BankEvidence }
+  | { readonly kind: "relink-bank-evidence"; readonly evidence: BankEvidence; readonly replaces: string };
 
 export type ProposalState = "suggested" | "pending" | "confirmed" | "corrected" | "rejected";
 
@@ -66,9 +71,13 @@ export type Proposal = {
   readonly decisions: readonly Command[];
 };
 
-/** The ledger together with the proposals about it. Only a confirmed or corrected proposal changes the ledger. */
+/**
+ * The ledger together with the proposals about it, and the bank that a change linking evidence is checked against.
+ * Only a confirmed or corrected proposal changes the ledger, and no decision changes the bank.
+ */
 export type Books = {
   readonly ledger: Ledger;
+  readonly bank: Bank;
   readonly proposals: readonly Proposal[];
 };
 
@@ -78,7 +87,7 @@ export type ProposalRefusal =
   | { readonly reason: "unknown-proposal"; readonly id: string }
   | { readonly reason: "stale-version"; readonly current: number }
   | { readonly reason: "not-allowed"; readonly state: ProposalState; readonly action: Action }
-  | { readonly reason: "change-refused"; readonly index: number; readonly refusal: Refusal };
+  | { readonly reason: "change-refused"; readonly index: number; readonly refusal: Refusal | EvidenceRefusal };
 
 /** Adds a proposal for someone to decide on. The ledger stays as it is. */
 export function suggest(
@@ -116,7 +125,7 @@ export function decide(books: Books, command: Command): Outcome<Books, ProposalR
   if (state === undefined) {
     return refused({ reason: "not-allowed", state: proposal.state, action: command.action });
   }
-  const applied = apply(books.ledger, changesToApply(proposal, command));
+  const applied = apply(books.ledger, books.bank, changesToApply(proposal, command));
   if (!applied.ok) {
     return applied;
   }
@@ -127,6 +136,7 @@ export function decide(books: Books, command: Command): Outcome<Books, ProposalR
     decisions: [...proposal.decisions, command],
   };
   return accepted({
+    ...books,
     ledger: applied.value,
     proposals: books.proposals.map((each) => (each === proposal ? decided : each)),
   });
@@ -143,13 +153,13 @@ function changesToApply(proposal: Proposal, command: Command): readonly Change[]
   return [];
 }
 
-function apply(ledger: Ledger, changes: readonly Change[] | undefined): Outcome<Ledger, ProposalRefusal> {
+function apply(ledger: Ledger, bank: Bank, changes: readonly Change[] | undefined): Outcome<Ledger, ProposalRefusal> {
   if (changes === undefined) {
     return refused({ reason: "no-changes" });
   }
   let current = ledger;
   for (const [index, change] of changes.entries()) {
-    const outcome = applyOne(current, change);
+    const outcome = applyOne(current, bank, change);
     if (!outcome.ok) {
       return refused({ reason: "change-refused", index, refusal: outcome.refusal });
     }
@@ -158,7 +168,7 @@ function apply(ledger: Ledger, changes: readonly Change[] | undefined): Outcome<
   return accepted(current);
 }
 
-function applyOne(ledger: Ledger, change: Change): Outcome<Ledger, Refusal> {
+function applyOne(ledger: Ledger, bank: Bank, change: Change): Outcome<Ledger, Refusal | EvidenceRefusal> {
   switch (change.kind) {
     case "record-payment":
       return recordPayment(ledger, change.payment);
@@ -172,5 +182,9 @@ function applyOne(ledger: Ledger, change: Change): Outcome<Ledger, Refusal> {
       return withdraw(ledger, change.allocation);
     case "refund":
       return recordRefund(ledger, change.refund);
+    case "link-bank-evidence":
+      return linkBankEvidence(ledger, bank, change.evidence);
+    case "relink-bank-evidence":
+      return relinkBankEvidence(ledger, bank, change.evidence, change.replaces);
   }
 }

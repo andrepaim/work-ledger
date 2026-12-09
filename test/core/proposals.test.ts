@@ -1,6 +1,8 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { available, openBalance } from "../../src/core/ledger.ts";
+import { emptyBank, type Movement, recordImport } from "../../src/core/bank.ts";
+import { bankConfirmation } from "../../src/core/evidence.ts";
+import { available, type BankEvidence, openBalance } from "../../src/core/ledger.ts";
 import {
   type Action,
   type Books,
@@ -12,7 +14,7 @@ import {
   suggest,
 } from "../../src/core/proposals.ts";
 import { jobTotals } from "../../src/core/totals.ts";
-import { accepted, allocation, ledgerOf, owed, paid, reais } from "./support.ts";
+import { accepted, allocation, fridayMovements, ledgerOf, owed, paid, reading, reais } from "./support.ts";
 
 // The invented Friday: one R$ 800 transfer that may cover two receipts. Every name, time and amount is invented.
 
@@ -26,7 +28,7 @@ const coversBoth: readonly Change[] = [
 ];
 const coversGravelOnly: readonly Change[] = [{ kind: "allocate", allocation: allocation(transfer, gravel, 480) }];
 
-const start: Books = { ledger: ledgerOf([transfer], [gravel, sand]), proposals: [] };
+const start: Books = { ledger: ledgerOf([transfer], [gravel, sand]), bank: emptyBank, proposals: [] };
 const suggested = accepted(suggest(start, { id: "covers-both", changes: coversBoth }));
 
 function command(id: string, action: Action, expectedVersion = 1, changes = coversGravelOnly): Command {
@@ -353,4 +355,89 @@ describe("the lifecycle of a proposal", () => {
       }
     },
   );
+});
+
+describe("accept-relink-by-decision: bank evidence is linked or replaced by a proposal the operator confirms", () => {
+  // The bank's side of the invented Friday: read on Saturday with the R$ 800,00 transfer, and re-read on Monday
+  // without it and with two transactions of the same content under other ids. Every identifier is invented.
+  const [received, stage, bill] = fridayMovements as [Movement, Movement, Movement];
+  const reissued = { ...received, transaction: "00000000-0000-4000-8000-000000000106" };
+  const alsoReissued = { ...received, transaction: "00000000-0000-4000-8000-000000000107" };
+  const saturday = accepted(recordImport(emptyBank, reading("saturday", fridayMovements)));
+  const monday = accepted(recordImport(saturday, reading("monday", [reissued, alsoReissued, stage, bill])));
+  const tuesday = accepted(recordImport(monday, reading("tuesday", [received, reissued, alsoReissued, stage, bill])));
+
+  const evidence = (id: string, movement: Movement): BankEvidence => ({
+    id,
+    payment: transfer.id,
+    source: movement.source,
+    transaction: movement.transaction,
+  });
+  const first = evidence("first", received);
+  const confirm = (books: Books, proposal: string, id = `confirm-${proposal}`) =>
+    decide(books, { ...command(id, "confirm"), proposal });
+  const proposed = (books: Books, id: string, changes: readonly Change[]) => accepted(suggest(books, { id, changes }));
+
+  const linking = proposed({ ...start, bank: saturday }, "link", [{ kind: "link-bank-evidence", evidence: first }]);
+  const linked = accepted(confirm(linking, "link"));
+  const relink = (id: string, movement: Movement): Change => ({
+    kind: "relink-bank-evidence",
+    evidence: evidence(id, movement),
+    replaces: first.id,
+  });
+  const onMonday = proposed({ ...linked, bank: monday }, "relink", [relink("second", reissued)]);
+
+  it("links nothing while the link is only suggested, and links it once the operator confirms it", () => {
+    expect(linking.ledger).toBe(start.ledger);
+    expect(linked.ledger.bankEvidence).toEqual([first]);
+    expect(bankConfirmation(linked.ledger, linked.bank, transfer.id)).toBe("confirmed");
+  });
+
+  it("replaces the evidence the bank no longer brings once the operator confirms the re-link", () => {
+    const books = accepted(confirm(onMonday, "relink"));
+
+    expect(books.ledger.bankEvidence).toEqual([first, evidence("second", reissued)]);
+    expect(bankConfirmation(books.ledger, books.bank, transfer.id)).toBe("re-linked");
+    expect(books.ledger.allocations).toEqual(onMonday.ledger.allocations);
+  });
+
+  it("never changes the bank", () => {
+    expect(linked.bank).toBe(saturday);
+    expect(accepted(confirm(onMonday, "relink")).bank).toBe(monday);
+    expect(accepted(decide(onMonday, { ...command("reject", "reject"), proposal: "relink" })).bank).toBe(monday);
+  });
+
+  it("refuses a re-link confirmed after the bank brought the evidence back, and changes nothing", () => {
+    const books = { ...onMonday, bank: tuesday };
+
+    expect(confirm(books, "relink")).toEqual({
+      ok: false,
+      refusal: { reason: "change-refused", index: 0, refusal: { reason: "evidence-still-present" } },
+    });
+    const rejected = accepted(decide(books, { ...command("reject", "reject"), proposal: "relink" }));
+
+    expect(rejected.proposals.map((each) => [each.id, each.state, each.version])).toEqual([
+      ["link", "confirmed", 2],
+      ["relink", "rejected", 2],
+    ]);
+    expect(rejected.ledger).toBe(books.ledger);
+  });
+
+  it("refuses a second re-link of the same evidence once another was confirmed, and changes nothing", () => {
+    const both = proposed(onMonday, "relink-again", [relink("third", alsoReissued)]);
+    const books = accepted(confirm(both, "relink"));
+
+    expect(confirm(books, "relink-again")).toEqual({
+      ok: false,
+      refusal: { reason: "change-refused", index: 0, refusal: { reason: "stale-evidence", current: "second" } },
+    });
+    expect(books.ledger.bankEvidence).toEqual([first, evidence("second", reissued)]);
+  });
+
+  it("refuses a link confirmed after the bank stopped bringing the transaction", () => {
+    expect(confirm({ ...linking, bank: monday }, "link")).toEqual({
+      ok: false,
+      refusal: { reason: "change-refused", index: 0, refusal: { reason: "transaction-missing", since: "monday" } },
+    });
+  });
 });

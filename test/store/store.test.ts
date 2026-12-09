@@ -4,6 +4,7 @@ import Database from "better-sqlite3";
 import fc from "fast-check";
 import { afterAll, describe, expect, it } from "vitest";
 import { type Bank, type Movement, recordImport } from "../../src/core/bank.ts";
+import { bankConfirmation, bankEvidenceOf, linkBankEvidence, relinkBankEvidence } from "../../src/core/evidence.ts";
 import {
   allocate,
   assignJob,
@@ -60,6 +61,13 @@ const onSettlement =
           settlements: records.settlements.map((each) => (each === settlement ? outcome.value : each)),
         })
       : outcome;
+  };
+
+const onLedgerAndBank =
+  (change: (ledger: Ledger, bank: Bank) => Outcome<Ledger, unknown>): Step =>
+  (records) => {
+    const outcome = change(records.ledger, records.bank);
+    return outcome.ok ? accepted({ ...records, ledger: outcome.value }) : outcome;
   };
 
 const onBank =
@@ -150,13 +158,41 @@ function run(steps: readonly Step[], records = emptyRecords): Records {
 
 const friday = run(fridaySteps);
 
+// Then the R$ 800,00 payment is linked to the bank's observation of the transfer through a proposal; Wednesday's
+// re-read no longer brings the transfer and brings it under another id; and a second proposal replaces the evidence.
+
+const reissued = { ...transfer, transaction: "00000000-0000-4000-8000-000000000107" };
+const firstEvidence = {
+  id: "reimbursed-evidence",
+  payment: "reimbursed",
+  source: "saldo",
+  transaction: transfer.transaction,
+} as const;
+const secondEvidence = { ...firstEvidence, id: "reimbursed-evidence-2", transaction: reissued.transaction };
+const wednesdayRead = reading("wednesday", [reissued, renamed, bill], { at: "2026-01-14T12:00:00.000Z" });
+
+const evidenceSteps: readonly Step[] = [
+  onBooks((books) =>
+    suggest(books, { id: "evidence", changes: [{ kind: "link-bank-evidence", evidence: firstEvidence }] }),
+  ),
+  onBooks((books) => decide(books, click("click-4", "evidence", "confirm") as Command)),
+  onBank((bank) => recordImport(bank, wednesdayRead)),
+  onBooks((books) =>
+    suggest(books, {
+      id: "re-link",
+      changes: [{ kind: "relink-bank-evidence", evidence: secondEvidence, replaces: firstEvidence.id }],
+    }),
+  ),
+  onBooks((books) => decide(books, click("click-5", "re-link", "confirm") as Command)),
+];
+
 describe("accept-store-round-trip: what is written to the database is read back the same", () => {
   it("starts with nothing", () => {
     const store = openStore(":memory:");
 
     expect(store.read()).toEqual(emptyRecords);
     expect(emptyRecords).toEqual({
-      ledger: { payments: [], obligations: [], allocations: [], withdrawals: [], refunds: [] },
+      ledger: { payments: [], obligations: [], allocations: [], withdrawals: [], refunds: [], bankEvidence: [] },
       proposals: [],
       settlements: [],
       bank: { imports: [], observations: [] },
@@ -254,6 +290,24 @@ describe("accept-store-round-trip: what is written to the database is read back 
     store.close();
   });
 
+  it("reads back each payment's bank evidence, the current one and the earlier, after the database is opened again", () => {
+    const file = newFile();
+    const store = openStore(file);
+    const steps = [...fridaySteps, ...evidenceSteps];
+    for (const step of steps) {
+      expect(store.change(step).ok).toBe(true);
+    }
+    store.close();
+    const reopened = openStore(file);
+    const records = reopened.read();
+
+    expect(records).toEqual(run(steps));
+    expect(records.ledger.bankEvidence).toEqual([firstEvidence, secondEvidence]);
+    expect(records.proposals.map((each) => each.state)).toEqual(["confirmed", "corrected", "confirmed", "confirmed"]);
+    expect(bankConfirmation(records.ledger, records.bank, "reimbursed")).toBe("re-linked");
+    reopened.close();
+  });
+
   it("reads back the same as a plain run of any sequence of changes", () => {
     const party = fc.constantFrom("contractor", "client", "supplier");
     const job = fc.constantFrom("kitchen", "bathroom");
@@ -263,7 +317,7 @@ describe("accept-store-round-trip: what is written to the database is read back 
       id: index.map((n) => `p${n}`),
       payer: party,
       receiver: party,
-      amount,
+      amount: fc.oneof(amount, fc.constantFrom(800_00, 5_000_00).map(centavos)),
       job: fc.option(job, { nil: undefined }),
       origin: fc.constantFrom("bank" as const, "statement" as const),
     });
@@ -287,6 +341,13 @@ describe("accept-store-round-trip: what is written to the database is read back 
     const refund = fc.record({ id: index.map((n) => `r${n}`), payment: index.map((n) => `p${n}`), amount });
     const withdrawn = fc.nat(7).map((n) => `a${n}`);
     const assigned = fc.record({ payment: index.map((n) => `p${n}`), job });
+    const evidence = fc.record({
+      id: fc.nat(5).map((n) => `e${n}`),
+      payment: index.map((n) => `p${n}`),
+      source: fc.constant("saldo" as const),
+      transaction: fc.nat(5).map((n) => `t${n}`),
+    });
+    const replaced = fc.record({ evidence, replaces: fc.nat(5).map((n) => `e${n}`) });
     const change: fc.Arbitrary<Change> = fc.oneof(
       payment.map((each) => ({ kind: "record-payment" as const, payment: each })),
       obligation.map((each) => ({ kind: "record-obligation" as const, obligation: each })),
@@ -294,6 +355,8 @@ describe("accept-store-round-trip: what is written to the database is read back 
       withdrawn.map((each) => ({ kind: "withdraw" as const, allocation: each })),
       refund.map((each) => ({ kind: "refund" as const, refund: each })),
       assigned.map((each) => ({ kind: "assign-job" as const, ...each })),
+      evidence.map((each) => ({ kind: "link-bank-evidence" as const, evidence: each })),
+      replaced.map((each) => ({ kind: "relink-bank-evidence" as const, ...each })),
     );
     const changes = fc.array(change, { minLength: 1, maxLength: 3 });
     const proposal = fc.nat(2).map((n) => `q${n}`);
@@ -334,12 +397,80 @@ describe("accept-store-round-trip: what is written to the database is read back 
       fc
         .tuple(fc.nat(5), someReading)
         .map(([n, request]) => onBank((bank) => recordImport(bank, { ...request, id: `b${n}` }))),
+      evidence.map((each) => onLedgerAndBank((ledger, bank) => linkBankEvidence(ledger, bank, each))),
+      replaced.map((each) =>
+        onLedgerAndBank((ledger, bank) => relinkBankEvidence(ledger, bank, each.evidence, each.replaces)),
+      ),
     );
 
     fc.assert(
       fc.property(fc.array(step, { maxLength: 40 }), (steps) => {
         const store = openStore(":memory:");
         let expected = emptyRecords;
+
+        for (const each of steps) {
+          expected = run([each], expected);
+          store.change(each);
+
+          expect(store.read()).toEqual(expected);
+        }
+        store.close();
+      }),
+    );
+  });
+  it("reads back the same as a plain run of any sequence of imports, links and re-links", () => {
+    const payments = [paid("p0", 800), paid("p1", 800), paid("p2", 5000), paid("p3", 5000)];
+    const start = { ...emptyRecords, ledger: ledgerOf(payments, []) };
+    type Pick = { readonly id: number; readonly payment: number; readonly transaction: number };
+    const picks: fc.Arbitrary<Pick> = fc.record({ id: fc.nat(9), payment: fc.nat(19), transaction: fc.nat(19) });
+    const at = <Item>(items: readonly Item[], position: number) => items[position % Math.max(items.length, 1)];
+
+    /**
+     * Evidence for a payment and a kept transaction, each picked by position among those the records hold; for a
+     * replacement, the payment is one that has evidence and the evidence replaced is its current one.
+     */
+    function evidenceFor({ ledger, bank }: Records, pick: Pick, relink: boolean) {
+      const transaction = at(bank.observations, pick.transaction)?.movement.transaction ?? "none";
+      const linked = at(ledger.bankEvidence, pick.payment)?.payment ?? "p0";
+      const payment = relink ? linked : `p${pick.payment % payments.length}`;
+      const replaces = bankEvidenceOf(ledger, payment).at(-1)?.id ?? "none";
+      return { evidence: { id: `e${pick.id}`, payment, source: "saldo" as const, transaction }, replaces };
+    }
+
+    const direct = (pick: Pick, relink: boolean): Step =>
+      onLedgerAndBank((ledger, bank) => {
+        const { evidence, replaces } = evidenceFor({ ...start, ledger, bank }, pick, relink);
+        return relink ? relinkBankEvidence(ledger, bank, evidence, replaces) : linkBankEvidence(ledger, bank, evidence);
+      });
+    const confirmed =
+      (pick: Pick, relink: boolean): Step =>
+      (records) => {
+        const { evidence, replaces } = evidenceFor(records, pick, relink);
+        const change: Change = relink
+          ? { kind: "relink-bank-evidence", evidence, replaces }
+          : { kind: "link-bank-evidence", evidence };
+        const id = `q${records.proposals.length}`;
+        return onBooks((books) => {
+          const suggested = suggest(books, { id, changes: [change] });
+          return suggested.ok ? decide(suggested.value, click(`c-${id}`, id, "confirm") as Command) : suggested;
+        })(records);
+      };
+    const step: fc.Arbitrary<Step> = fc.oneof(
+      {
+        arbitrary: fc
+          .tuple(fc.nat(9), someReading)
+          .map(([n, request]) => onBank((bank) => recordImport(bank, { ...request, id: `b${n}` }))),
+        weight: 2,
+      },
+      fc.tuple(picks, fc.boolean()).map(([pick, relink]) => direct(pick, relink)),
+      fc.tuple(picks, fc.boolean()).map(([pick, relink]) => confirmed(pick, relink)),
+    );
+
+    fc.assert(
+      fc.property(fc.array(step, { minLength: 20, maxLength: 40 }), (steps) => {
+        const store = openStore(":memory:");
+        store.change(() => accepted(start));
+        let expected = start;
 
         for (const each of steps) {
           expected = run([each], expected);
@@ -480,13 +611,19 @@ describe("accept-store-refuses-invalid-rows: the database refuses rows that brea
       missing_since: "monday",
       previous: "[]",
     },
+    bank_evidence: {
+      id: "e",
+      payment: "instalment",
+      source: "saldo",
+      transaction_id: stageTransfer.transaction,
+    },
   };
 
   /** A database holding the invented Friday, opened directly, the way another program or a person could. */
   function direct(): InstanceType<typeof Database> {
     const file = newFile();
     const store = openStore(file);
-    for (const step of fridaySteps) {
+    for (const step of [...fridaySteps, ...evidenceSteps]) {
       store.change(step);
     }
     store.close();
@@ -582,6 +719,10 @@ describe("accept-store-refuses-invalid-rows: the database refuses rows that brea
     ["an observation first brought by an import that does not exist", "bank_observations", { first_import: "missing" }],
     ["an observation missing since an import that does not exist", "bank_observations", { missing_since: "missing" }],
     ["an observation whose earlier contents are not valid JSON", "bank_observations", { previous: "[" }],
+    ["a second link under the same identifier", "bank_evidence", { id: "reimbursed-evidence" }],
+    ["a link of a payment that does not exist", "bank_evidence", { payment: "missing" }],
+    ["a link to a transaction that is not kept", "bank_evidence", { transaction_id: "missing" }],
+    ["a link to a transaction kept only under another source", "bank_evidence", { source: "elsewhere" }],
   ])("refuses %s", (_what, table, changed) => {
     const database = direct();
 
@@ -591,13 +732,26 @@ describe("accept-store-refuses-invalid-rows: the database refuses rows that brea
 });
 
 describe("accept-store-migrates: a database made by an earlier version opens intact and gains what is new", () => {
-  /** A database as the first version of the schema made it, holding part of the invented Friday. */
-  function versionOne(): string {
+  type Inserts = readonly (readonly [string, readonly (string | number | null)[]])[];
+
+  /** A database as the first `version` steps of the schema made it, holding `rows`. */
+  function made(version: number, rows: Inserts): string {
     const file = newFile();
     const database = new Database(file);
-    database.exec(migrations[0] ?? "");
-    database.pragma("user_version = 1");
-    const rows: readonly (readonly [string, readonly (string | number | null)[]])[] = [
+    for (const step of migrations.slice(0, version)) {
+      database.exec(step);
+    }
+    database.pragma(`user_version = ${version}`);
+    for (const [table, values] of rows) {
+      database.prepare(`INSERT INTO ${table} VALUES (${values.map(() => "?").join(", ")})`).run(...values);
+    }
+    database.close();
+    return file;
+  }
+
+  /** A database as the first version of the schema made it, holding part of the invented Friday. */
+  function versionOne(): string {
+    const rows: Inserts = [
       [
         "payments (id, payer, receiver, amount, job, origin)",
         ["reimbursed", "client", "contractor", 800_00, "kitchen", "bank"],
@@ -609,11 +763,57 @@ describe("accept-store-migrates: a database made by an earlier version opens int
       ["allocations (id, payment, obligation, amount)", ["reimbursed-to-gravel", "reimbursed", "gravel", 480_00]],
       ["proposals (id, state, version, changes)", ["covers-both", "suggested", 1, "[]"]],
     ];
-    for (const [table, values] of rows) {
-      database.prepare(`INSERT INTO ${table} VALUES (${values.map(() => "?").join(", ")})`).run(...values);
-    }
-    database.close();
-    return file;
+    return made(1, rows);
+  }
+
+  /** A database as the second version of the schema made it, holding a payment and Saturday's read of the bank. */
+  function versionTwo(): string {
+    const rows: Inserts = [
+      [
+        "payments (id, payer, receiver, amount, job, origin)",
+        ["reimbursed", "client", "contractor", 800_00, "kitchen", "bank"],
+      ],
+      [
+        `bank_imports (id, source, from_day, to_day, accounts, at, available_up_to, rows_read, left_out_forecast,
+          left_out_pending, left_out_other_currency, added, changed, missing, returned)`,
+        [
+          "saturday",
+          "saldo",
+          "2026-01-05",
+          "2026-01-11",
+          "[]",
+          "2026-01-10T12:00:00.000Z",
+          null,
+          1,
+          0,
+          0,
+          0,
+          1,
+          0,
+          0,
+          0,
+        ],
+      ],
+      [
+        `bank_observations (source, transaction_id, account, date, amount, direction, description, bank_description,
+          counterparty, first_import, missing_since, previous)`,
+        [
+          "saldo",
+          transfer.transaction,
+          transfer.account,
+          transfer.date,
+          transfer.amount,
+          transfer.direction,
+          transfer.description,
+          transfer.bankDescription,
+          null,
+          "saturday",
+          null,
+          "[]",
+        ],
+      ],
+    ];
+    return made(2, rows);
   }
 
   const schemaOf = (file: string) => {
@@ -652,18 +852,77 @@ describe("accept-store-migrates: a database made by an earlier version opens int
     reopened.close();
     const database = new Database(file);
 
-    expect(database.pragma("user_version", { simple: true })).toBe(2);
+    expect(database.pragma("user_version", { simple: true })).toBe(3);
+    database.close();
+  });
+
+  it("opens a database of the second version with its records intact, and no payment linked to the bank", () => {
+    const store = openStore(versionTwo());
+
+    expect(store.read()).toEqual({
+      ...emptyRecords,
+      ledger: { ...emptyRecords.ledger, payments: [reimbursed] },
+      bank: {
+        imports: [
+          {
+            id: "saturday",
+            source: "saldo",
+            from: "2026-01-05",
+            to: "2026-01-11",
+            accounts: [],
+            at: "2026-01-10T12:00:00.000Z",
+            availableUpTo: undefined,
+            rows: 1,
+            leftOut: { forecast: 0, pending: 0, otherCurrency: 0 },
+            result: { added: 1, changed: 0, missing: 0, returned: 0 },
+          },
+        ],
+        observations: [
+          {
+            movement: { ...transfer, counterparty: undefined },
+            firstImport: "saturday",
+            missingSince: undefined,
+            previous: [],
+          },
+        ],
+      },
+    });
+    store.close();
+  });
+
+  it("brings it to the latest version, which links a payment to what the bank brought across a reopening", () => {
+    const file = versionTwo();
+    const link = onLedgerAndBank((ledger, bank) => linkBankEvidence(ledger, bank, firstEvidence));
+    const store = openStore(file);
+    const before = store.read();
+
+    expect(store.change(link).ok).toBe(true);
+    store.close();
+    const reopened = openStore(file);
+
+    expect(reopened.read()).toEqual(run([link], before));
+    expect(reopened.read().ledger.bankEvidence).toEqual([firstEvidence]);
+    reopened.close();
+    const database = new Database(file);
+
+    expect(database.pragma("user_version", { simple: true })).toBe(3);
     database.close();
   });
 
   it("gives a migrated database the same schema as a new one", () => {
-    const migrated = versionOne();
-    openStore(migrated).close();
+    const migrated = [versionOne(), versionTwo()];
+    for (const file of migrated) {
+      openStore(file).close();
+    }
     const created = newFile();
     openStore(created).close();
 
-    expect(schemaOf(migrated)).toEqual(schemaOf(created));
-    expect(schemaOf(created).map((each) => (each as { readonly name: string }).name)).toContain("bank_observations");
+    for (const file of migrated) {
+      expect(schemaOf(file)).toEqual(schemaOf(created));
+    }
+    expect(schemaOf(created).map((each) => (each as { readonly name: string }).name)).toEqual(
+      expect.arrayContaining(["bank_observations", "bank_evidence"]),
+    );
   });
 });
 
@@ -675,7 +934,7 @@ describe("opening a database", () => {
     database.pragma("user_version = 99");
     database.close();
 
-    expect(() => openStore(file)).toThrow("the database is at schema version 99; this program knows up to version 2");
+    expect(() => openStore(file)).toThrow("the database is at schema version 99; this program knows up to version 3");
   });
 
   it("cannot be used once it is closed", () => {

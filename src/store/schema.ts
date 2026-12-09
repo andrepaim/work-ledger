@@ -130,4 +130,14 @@ export const migrations: readonly string[] = [
     UNIQUE (source, transaction_id)
   ) STRICT;
   `,
+  `
+  CREATE TABLE bank_evidence (
+    position       INTEGER PRIMARY KEY,
+    id             TEXT NOT NULL UNIQUE,
+    payment        TEXT NOT NULL REFERENCES payments (id),
+    source         TEXT NOT NULL,
+    transaction_id TEXT NOT NULL,
+    FOREIGN KEY (source, transaction_id) REFERENCES bank_observations (source, transaction_id)
+  ) STRICT;
+  `,
 ];

@@ -1,5 +1,12 @@
 import { type Bank, type BankImport, emptyBank, type Movement, type Observation } from "../core/bank.ts";
-import type { Allocation, Ledger, Purpose, Refund } from "../core/ledger.ts";
+import {
+  type Allocation,
+  type BankEvidence,
+  emptyLedger,
+  type Ledger,
+  type Purpose,
+  type Refund,
+} from "../core/ledger.ts";
 import { centavos } from "../core/money.ts";
 import type { Action, Change, Command, Proposal, ProposalState } from "../core/proposals.ts";
 import type { Line, Settlement, SettlementState } from "../core/settlements.ts";
@@ -13,7 +20,7 @@ export type Records = {
 };
 
 export const emptyRecords: Records = {
-  ledger: { payments: [], obligations: [], allocations: [], withdrawals: [], refunds: [] },
+  ledger: emptyLedger,
   proposals: [],
   settlements: [],
   bank: emptyBank,
@@ -105,6 +112,8 @@ type BankObservationRow = {
   readonly previous: string;
 };
 
+type BankEvidenceRow = Omit<BankEvidence, "transaction"> & { readonly transaction_id: string };
+
 /** The records as rows, one list per table. The names are the tables' and the fields are their columns. */
 export type Rows = {
   readonly payments: readonly PaymentRow[];
@@ -118,6 +127,7 @@ export type Rows = {
   readonly closed_revisions: readonly ClosedRevisionRow[];
   readonly bank_imports: readonly BankImportRow[];
   readonly bank_observations: readonly BankObservationRow[];
+  readonly bank_evidence: readonly BankEvidenceRow[];
 };
 
 export function toRows({ ledger, proposals, settlements, bank }: Records): Rows {
@@ -157,6 +167,10 @@ export function toRows({ ledger, proposals, settlements, bank }: Records): Rows 
     ),
     bank_imports: bank.imports.map(importRow),
     bank_observations: bank.observations.map(observationRow),
+    bank_evidence: ledger.bankEvidence.map(({ transaction, ...evidence }) => ({
+      ...evidence,
+      transaction_id: transaction,
+    })),
   };
 }
 
@@ -183,6 +197,12 @@ export function fromRows(rows: Rows): Records {
       allocations: rows.allocations.map((allocation) => ({ ...allocation, amount: centavos(allocation.amount) })),
       withdrawals: rows.withdrawals.map((withdrawal) => withdrawal.allocation),
       refunds: rows.refunds.map((refund) => ({ ...refund, amount: centavos(refund.amount) })),
+      bankEvidence: rows.bank_evidence.map(({ id, payment, source, transaction_id }) => ({
+        id,
+        payment,
+        source,
+        transaction: transaction_id,
+      })),
     },
     proposals: rows.proposals.map(({ changes, ...proposal }) => ({
       ...proposal,
