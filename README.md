@@ -17,6 +17,13 @@ Every change passes these checks before it lands. Each one exits non-zero when i
 
 The same steps run as `./saytw lint`, `./saytw test`, `./saytw build` and `./saytw mutate`.
 
+Tests call the product code only inside a test, so mutation testing can tell which tests cover a mutant and runs only
+those. Nothing that runs as a test file loads, in a `describe` body, in an `it.each` table or in `beforeAll` calls it: a
+fixture built with the product code is a function, or a value made for each test with `perTest` from
+`test/per-test.ts`. A mutant in code that ran outside every test is "static", and mutation testing runs the whole suite
+for it. `npm run mutate` warns when such mutants would take much of its time, with
+`Detected N static mutants (P% of total)`; the JSON reporter marks each mutant `static: true` or `false`.
+
 ### Rules that `lint` enforces
 
 - **The core is pure.** `src/core/` computes from its arguments: it reads no clock, environment, network or file, takes no

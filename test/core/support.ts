@@ -12,6 +12,7 @@ import {
 } from "../../src/core/ledger.ts";
 import { centavos } from "../../src/core/money.ts";
 import type { Outcome } from "../../src/core/outcome.ts";
+import { perTest } from "../per-test.ts";
 
 // Builders for test data. Every party, job, amount and item they produce is invented.
 
@@ -67,15 +68,22 @@ export function ledgerOf(
   return allocations.reduce((ledger, each) => accepted(allocate(ledger, each)), withObligations);
 }
 
+/** The identifiers Saldo gives the invented Friday's transactions: R$ 800,00 and R$ 5.000,00 received, and a bill paid. */
+export const fridayTransactions = {
+  transfer: "00000000-0000-4000-8000-000000000103",
+  stage: "00000000-0000-4000-8000-000000000104",
+  bill: "00000000-0000-4000-8000-000000000105",
+} as const;
+
 /**
  * The movements the bank connector makes of the invented Friday's recorded answer, in
  * test/connectors/fixtures/saldo/transactions-friday.json: R$ 800,00 and R$ 5.000,00 received, and a bill paid.
  * test/connectors/saldo.test.ts holds the connector to them.
  */
-export const fridayMovements: readonly Movement[] = [
+export const fridayMovements = perTest((): readonly [Movement, Movement, Movement] => [
   {
     source: "saldo",
-    transaction: "00000000-0000-4000-8000-000000000103",
+    transaction: fridayTransactions.transfer,
     account: "00000000-0000-4000-8000-0000000000a1",
     date: "2026-01-09T17:40:01.051Z",
     amount: centavos(800_00),
@@ -86,7 +94,7 @@ export const fridayMovements: readonly Movement[] = [
   },
   {
     source: "saldo",
-    transaction: "00000000-0000-4000-8000-000000000104",
+    transaction: fridayTransactions.stage,
     account: "00000000-0000-4000-8000-0000000000a1",
     date: "2026-01-09T17:52:13.207Z",
     amount: centavos(5_000_00),
@@ -97,7 +105,7 @@ export const fridayMovements: readonly Movement[] = [
   },
   {
     source: "saldo",
-    transaction: "00000000-0000-4000-8000-000000000105",
+    transaction: fridayTransactions.bill,
     account: "00000000-0000-4000-8000-0000000000a1",
     date: "2026-01-09T21:05:30.000Z",
     amount: centavos(89_90),
@@ -106,7 +114,7 @@ export const fridayMovements: readonly Movement[] = [
     bankDescription: "PAGAMENTO DE BOLETO INVENTADO",
     counterparty: undefined,
   },
-];
+]);
 
 /**
  * A request to import `movements` as read from Saldo for the Friday's week, 5 to 11 January 2026, on every account,

@@ -3,7 +3,7 @@ import { join } from "node:path";
 import Database from "better-sqlite3";
 import fc from "fast-check";
 import { afterAll, describe, expect, it } from "vitest";
-import { type Bank, type Movement, recordImport } from "../../src/core/bank.ts";
+import { type Bank, recordImport } from "../../src/core/bank.ts";
 import { bankConfirmation, bankEvidenceOf, linkBankEvidence, relinkBankEvidence } from "../../src/core/evidence.ts";
 import {
   allocate,
@@ -20,7 +20,18 @@ import { type Action, type Books, type Change, type Command, decide, suggest } f
 import { close, newSettlement, reopen, type Settlement } from "../../src/core/settlements.ts";
 import { migrations } from "../../src/store/schema.ts";
 import { emptyRecords, openStore, type Records } from "../../src/store/store.ts";
-import { allocation, fridayMovements, ledgerOf, owed, paid, reading, reais, someReading } from "../core/support.ts";
+import {
+  allocation,
+  fridayMovements,
+  fridayTransactions,
+  ledgerOf,
+  owed,
+  paid,
+  reading,
+  reais,
+  someReading,
+} from "../core/support.ts";
+import { perTest } from "../per-test.ts";
 import { databaseFolder } from "../temp.ts";
 
 // Every database here is created for the test, in memory or in a temporary folder, and holds invented data only.
@@ -88,11 +99,11 @@ const openSettlement =
 // and its week as the bank brought it: read on Saturday, re-read on Monday without the R$ 800,00 and with the
 // R$ 5.000,00 renamed, and re-read on Tuesday with the R$ 800,00 again.
 
-const gravel = owed("gravel", 480, { purpose: { kind: "reimbursement", item: "gravel-receipt" } });
-const sand = owed("sand", 320, { purpose: { kind: "reimbursement", item: "sand-receipt" } });
-const stage = owed("stage", 5000);
-const reimbursed = paid("reimbursed", 800);
-const instalment = paid("instalment", 5000, { job: undefined, origin: "statement" });
+const gravel = perTest(() => owed("gravel", 480, { purpose: { kind: "reimbursement", item: "gravel-receipt" } }));
+const sand = perTest(() => owed("sand", 320, { purpose: { kind: "reimbursement", item: "sand-receipt" } }));
+const stage = perTest(() => owed("stage", 5000));
+const reimbursed = perTest(() => paid("reimbursed", 800));
+const instalment = perTest(() => paid("instalment", 5000, { job: undefined, origin: "statement" }));
 const click = (id: string, proposal: string, action: Action, expectedVersion = 1) => ({
   id,
   proposal,
@@ -102,23 +113,31 @@ const click = (id: string, proposal: string, action: Action, expectedVersion = 1
   action,
 });
 
-const [transfer, stageTransfer, bill] = fridayMovements as [Movement, Movement, Movement];
-const renamed = { ...stageTransfer, description: "Etapa 1 da reforma" };
-const saturdayRead = reading("saturday", fridayMovements, {
-  rows: 5,
-  leftOut: { forecast: 0, pending: 1, otherCurrency: 1 },
-});
-const mondayRead = reading("monday", [renamed, bill], { accounts: [transfer.account], availableUpTo: undefined });
-const tuesdayRead = reading("tuesday", [transfer, renamed, bill], { at: "2026-01-13T12:00:00.000Z" });
+const transfer = () => fridayMovements()[0];
+const stageTransfer = () => fridayMovements()[1];
+const bill = () => fridayMovements()[2];
+const renamed = perTest(() => ({ ...stageTransfer(), description: "Etapa 1 da reforma" }));
+const saturdayRead = perTest(() =>
+  reading("saturday", fridayMovements(), {
+    rows: 5,
+    leftOut: { forecast: 0, pending: 1, otherCurrency: 1 },
+  }),
+);
+const mondayRead = perTest(() =>
+  reading("monday", [renamed(), bill()], { accounts: [transfer().account], availableUpTo: undefined }),
+);
+const tuesdayRead = perTest(() =>
+  reading("tuesday", [transfer(), renamed(), bill()], { at: "2026-01-13T12:00:00.000Z" }),
+);
 
 const fridaySteps: readonly Step[] = [
-  onLedger(() => accepted(ledgerOf([reimbursed, instalment], [gravel, sand, stage]))),
+  onLedger(() => accepted(ledgerOf([reimbursed(), instalment()], [gravel(), sand(), stage()]))),
   onBooks((books) =>
     suggest(books, {
       id: "covers-both",
       changes: [
-        { kind: "allocate", allocation: allocation(reimbursed, gravel, 480) },
-        { kind: "allocate", allocation: allocation(reimbursed, sand, 320) },
+        { kind: "allocate", allocation: allocation(reimbursed(), gravel(), 480) },
+        { kind: "allocate", allocation: allocation(reimbursed(), sand(), 320) },
         { kind: "record-payment", payment: paid("cash", 30, { job: undefined }) },
       ],
     }),
@@ -132,7 +151,7 @@ const fridaySteps: readonly Step[] = [
       action: "correct",
       changes: [
         { kind: "assign-job", payment: "instalment", job: "kitchen" },
-        { kind: "allocate", allocation: allocation(instalment, stage, 5000) },
+        { kind: "allocate", allocation: allocation(instalment(), stage(), 5000) },
       ],
     }),
   ),
@@ -144,9 +163,9 @@ const fridaySteps: readonly Step[] = [
   onLedger((ledger) => recordRefund(ledger, { id: "returned", payment: "reimbursed", amount: reais(320) })),
   onSettlement("friday", (_ledger, settlement) => reopen(settlement, { revision: 1, reason: "sand was returned" })),
   onSettlement("friday", (ledger, settlement) => close(ledger, settlement, { revision: 2, obligations: ["gravel"] })),
-  onBank((bank) => recordImport(bank, saturdayRead)),
-  onBank((bank) => recordImport(bank, mondayRead)),
-  onBank((bank) => recordImport(bank, tuesdayRead)),
+  onBank((bank) => recordImport(bank, saturdayRead())),
+  onBank((bank) => recordImport(bank, mondayRead())),
+  onBank((bank) => recordImport(bank, tuesdayRead())),
 ];
 
 function run(steps: readonly Step[], records = emptyRecords): Records {
@@ -156,31 +175,37 @@ function run(steps: readonly Step[], records = emptyRecords): Records {
   }, records);
 }
 
-const friday = run(fridaySteps);
+const friday = perTest(() => run(fridaySteps));
 
 // Then the R$ 800,00 payment is linked to the bank's observation of the transfer through a proposal; Wednesday's
 // re-read no longer brings the transfer and brings it under another id; and a second proposal replaces the evidence.
 
-const reissued = { ...transfer, transaction: "00000000-0000-4000-8000-000000000107" };
+const reissued = perTest(() => ({ ...transfer(), transaction: "00000000-0000-4000-8000-000000000107" }));
 const firstEvidence = {
   id: "reimbursed-evidence",
   payment: "reimbursed",
   source: "saldo",
-  transaction: transfer.transaction,
+  transaction: fridayTransactions.transfer,
 } as const;
-const secondEvidence = { ...firstEvidence, id: "reimbursed-evidence-2", transaction: reissued.transaction };
-const wednesdayRead = reading("wednesday", [reissued, renamed, bill], { at: "2026-01-14T12:00:00.000Z" });
+const secondEvidence = perTest(() => ({
+  ...firstEvidence,
+  id: "reimbursed-evidence-2",
+  transaction: reissued().transaction,
+}));
+const wednesdayRead = perTest(() =>
+  reading("wednesday", [reissued(), renamed(), bill()], { at: "2026-01-14T12:00:00.000Z" }),
+);
 
 const evidenceSteps: readonly Step[] = [
   onBooks((books) =>
     suggest(books, { id: "evidence", changes: [{ kind: "link-bank-evidence", evidence: firstEvidence }] }),
   ),
   onBooks((books) => decide(books, click("click-4", "evidence", "confirm") as Command)),
-  onBank((bank) => recordImport(bank, wednesdayRead)),
+  onBank((bank) => recordImport(bank, wednesdayRead())),
   onBooks((books) =>
     suggest(books, {
       id: "re-link",
-      changes: [{ kind: "relink-bank-evidence", evidence: secondEvidence, replaces: firstEvidence.id }],
+      changes: [{ kind: "relink-bank-evidence", evidence: secondEvidence(), replaces: firstEvidence.id }],
     }),
   ),
   onBooks((books) => decide(books, click("click-5", "re-link", "confirm") as Command)),
@@ -216,16 +241,16 @@ describe("accept-store-round-trip: what is written to the database is read back 
 
     const reopened = openStore(file);
 
-    expect(expected).toEqual(friday);
-    expect(friday.proposals.map((each) => each.state)).toEqual(["confirmed", "corrected"]);
-    expect(friday.settlements[0]?.closed).toHaveLength(2);
-    expect(friday.bank.imports.map((each) => each.result)).toEqual([
+    expect(expected).toEqual(friday());
+    expect(friday().proposals.map((each) => each.state)).toEqual(["confirmed", "corrected"]);
+    expect(friday().settlements[0]?.closed).toHaveLength(2);
+    expect(friday().bank.imports.map((each) => each.result)).toEqual([
       { added: 3, changed: 0, missing: 0, returned: 0 },
       { added: 0, changed: 1, missing: 1, returned: 0 },
       { added: 0, changed: 0, missing: 0, returned: 1 },
     ]);
-    expect(friday.bank.observations.map((each) => each.previous)).toEqual([[], [stageTransfer], []]);
-    expect(reopened.read()).toEqual(friday);
+    expect(friday().bank.observations.map((each) => each.previous)).toEqual([[], [stageTransfer()], []]);
+    expect(reopened.read()).toEqual(friday());
     reopened.close();
   });
 
@@ -302,7 +327,7 @@ describe("accept-store-round-trip: what is written to the database is read back 
     const records = reopened.read();
 
     expect(records).toEqual(run(steps));
-    expect(records.ledger.bankEvidence).toEqual([firstEvidence, secondEvidence]);
+    expect(records.ledger.bankEvidence).toEqual([firstEvidence, secondEvidence()]);
     expect(records.proposals.map((each) => each.state)).toEqual(["confirmed", "corrected", "confirmed", "confirmed"]);
     expect(bankConfirmation(records.ledger, records.bank, "reimbursed")).toBe("re-linked");
     reopened.close();
@@ -496,7 +521,7 @@ describe("accept-store-all-or-nothing: a change is written whole, or not at all"
 
   it("writes nothing when the change is refused, and returns the refusal", () => {
     const { store, before } = seeded();
-    const refusal = store.change(onLedger((ledger) => recordPayment(ledger, reimbursed)));
+    const refusal = store.change(onLedger((ledger) => recordPayment(ledger, reimbursed())));
 
     expect(refusal).toEqual({ ok: false, refusal: { reason: "duplicate-id", id: "reimbursed" } });
     expect(store.read()).toEqual(before);
@@ -543,7 +568,7 @@ describe("accept-store-all-or-nothing: a change is written whole, or not at all"
 
   it("refuses a change that would drop a bank observation already stored", () => {
     const store = openStore(":memory:");
-    store.change(onBank((bank) => recordImport(bank, saturdayRead)));
+    store.change(onBank((bank) => recordImport(bank, saturdayRead())));
     const before = store.read();
     const dropping: Step = (records) =>
       accepted({ ...records, bank: { ...records.bank, observations: records.bank.observations.slice(1) } });
@@ -618,7 +643,7 @@ describe("accept-store-refuses-invalid-rows: the database refuses rows that brea
       id: "e",
       payment: "instalment",
       source: "saldo",
-      transaction_id: stageTransfer.transaction,
+      transaction_id: fridayTransactions.stage,
     },
   };
 
@@ -714,7 +739,11 @@ describe("accept-store-refuses-invalid-rows: the database refuses rows that brea
     ["an import that changed a negative number", "bank_imports", { changed: -1 }],
     ["an import that found a negative number missing", "bank_imports", { missing: -1 }],
     ["an import that found a negative number returned", "bank_imports", { returned: -1 }],
-    ["a second observation of the same transaction", "bank_observations", { transaction_id: transfer.transaction }],
+    [
+      "a second observation of the same transaction",
+      "bank_observations",
+      { transaction_id: fridayTransactions.transfer },
+    ],
     ["an observation whose date is not an instant", "bank_observations", { date: "2026-01-09" }],
     ["an observation of zero", "bank_observations", { amount: 0 }],
     ["an observation of a fraction of a centavo", "bank_observations", { amount: 0.5 }],
@@ -802,13 +831,13 @@ describe("accept-store-migrates: a database made by an earlier version opens int
           counterparty, first_import, missing_since, previous)`,
         [
           "saldo",
-          transfer.transaction,
-          transfer.account,
-          transfer.date,
-          transfer.amount,
-          transfer.direction,
-          transfer.description,
-          transfer.bankDescription,
+          transfer().transaction,
+          transfer().account,
+          transfer().date,
+          transfer().amount,
+          transfer().direction,
+          transfer().description,
+          transfer().bankDescription,
           null,
           "saturday",
           null,
@@ -833,9 +862,9 @@ describe("accept-store-migrates: a database made by an earlier version opens int
       ...emptyRecords,
       ledger: {
         ...emptyRecords.ledger,
-        payments: [reimbursed],
-        obligations: [gravel],
-        allocations: [allocation(reimbursed, gravel, 480)],
+        payments: [reimbursed()],
+        obligations: [gravel()],
+        allocations: [allocation(reimbursed(), gravel(), 480)],
       },
       proposals: [{ id: "covers-both", state: "suggested", version: 1, changes: [], decisions: [] }],
     });
@@ -844,7 +873,7 @@ describe("accept-store-migrates: a database made by an earlier version opens int
 
   it("brings it to the latest version, which keeps what a bank read brings across a reopening", () => {
     const file = versionOne();
-    const readSaturday = onBank((bank) => recordImport(bank, saturdayRead));
+    const readSaturday = onBank((bank) => recordImport(bank, saturdayRead()));
     const store = openStore(file);
     const before = store.read();
     store.change(readSaturday);
@@ -864,7 +893,7 @@ describe("accept-store-migrates: a database made by an earlier version opens int
 
     expect(store.read()).toEqual({
       ...emptyRecords,
-      ledger: { ...emptyRecords.ledger, payments: [reimbursed] },
+      ledger: { ...emptyRecords.ledger, payments: [reimbursed()] },
       bank: {
         imports: [
           {
@@ -882,7 +911,7 @@ describe("accept-store-migrates: a database made by an earlier version opens int
         ],
         observations: [
           {
-            movement: { ...transfer, counterparty: undefined },
+            movement: { ...transfer(), counterparty: undefined },
             firstImport: "saturday",
             missingSince: undefined,
             previous: [],

@@ -9,30 +9,39 @@ import {
   recordImport,
 } from "../../src/core/bank.ts";
 import { centavos } from "../../src/core/money.ts";
-import { accepted, asksFor, fridayMovements, reading, someReading } from "./support.ts";
+import { perTest } from "../per-test.ts";
+import { accepted, asksFor, fridayMovements, fridayTransactions, reading, someReading } from "./support.ts";
 
 // The invented Friday's week as the bank brings it: read on Saturday, re-read on Monday without the R$ 800,00
 // transfer, and re-read on Tuesday with it again. Every identifier, account, text and amount is invented.
 
-const [transfer, stage, bill] = fridayMovements as [Movement, Movement, Movement];
+const transfer = () => fridayMovements()[0];
+const stage = () => fridayMovements()[1];
+const bill = () => fridayMovements()[2];
 const noRows = { forecast: 0, pending: 0, otherCurrency: 0 };
 
-const saturdayRead = reading("saturday", fridayMovements, {
-  rows: 5,
-  leftOut: { forecast: 0, pending: 1, otherCurrency: 1 },
-});
-const mondayRead = reading("monday", [stage, bill], {
-  at: "2026-01-12T12:00:00.000Z",
-  availableUpTo: "2026-01-12T11:30:00.000000+00:00",
-});
-const tuesdayRead = reading("tuesday", fridayMovements, { at: "2026-01-13T12:00:00.000Z", availableUpTo: undefined });
+const saturdayRead = perTest(() =>
+  reading("saturday", fridayMovements(), {
+    rows: 5,
+    leftOut: { forecast: 0, pending: 1, otherCurrency: 1 },
+  }),
+);
+const mondayRead = perTest(() =>
+  reading("monday", [stage(), bill()], {
+    at: "2026-01-12T12:00:00.000Z",
+    availableUpTo: "2026-01-12T11:30:00.000000+00:00",
+  }),
+);
+const tuesdayRead = perTest(() =>
+  reading("tuesday", fridayMovements(), { at: "2026-01-13T12:00:00.000Z", availableUpTo: undefined }),
+);
 
 const imported = (bank: Bank, request: ImportRequest) => accepted(recordImport(bank, request));
 const run = (requests: readonly ImportRequest[], bank = emptyBank) => requests.reduce(imported, bank);
 
-const saturday = run([saturdayRead]);
-const monday = run([mondayRead], saturday);
-const tuesday = run([tuesdayRead], monday);
+const saturday = perTest(() => run([saturdayRead()]));
+const monday = perTest(() => run([mondayRead()], saturday()));
+const tuesday = perTest(() => run([tuesdayRead()], monday()));
 
 const kept = (movement: Movement, fields: Partial<Observation> = {}): Observation => ({
   movement,
@@ -61,11 +70,11 @@ describe("keeping a bank read", () => {
   });
 
   it("keeps each of the Friday's movements as an observation, in the order read, first brought by the import", () => {
-    expect(saturday.observations).toEqual([kept(transfer), kept(stage), kept(bill)]);
+    expect(saturday().observations).toEqual([kept(transfer()), kept(stage()), kept(bill())]);
   });
 
   it("records the import with its range, accounts, time, availability, rows read and left out, and what it did", () => {
-    expect(saturday.imports).toEqual([
+    expect(saturday().imports).toEqual([
       {
         id: "saturday",
         source: "saldo",
@@ -82,7 +91,7 @@ describe("keeping a bank read", () => {
   });
 
   it("appends each later import, with its own result, and keeps the earlier ones as they were", () => {
-    expect(tuesday.imports.map((each) => [each.id, each.availableUpTo, each.result])).toEqual([
+    expect(tuesday().imports.map((each) => [each.id, each.availableUpTo, each.result])).toEqual([
       ["saturday", "2026-01-10T11:58:41.507112+00:00", counts({ added: 3 })],
       ["monday", "2026-01-12T11:30:00.000000+00:00", counts({ missing: 1 })],
       ["tuesday", undefined, counts({ returned: 1 })],
@@ -90,20 +99,20 @@ describe("keeping a bank read", () => {
   });
 
   it("appends a transaction not seen before after those already kept, first brought by the import that read it", () => {
-    const extra = { ...transfer, transaction: "00000000-0000-4000-8000-000000000106" };
-    const bank = imported(saturday, reading("sunday", [extra, transfer]));
+    const extra = { ...transfer(), transaction: "00000000-0000-4000-8000-000000000106" };
+    const bank = imported(saturday(), reading("sunday", [extra, transfer()]));
 
     expect(bank.observations).toEqual([
-      kept(transfer),
-      kept(stage, { missingSince: "sunday" }),
-      kept(bill, { missingSince: "sunday" }),
+      kept(transfer()),
+      kept(stage(), { missingSince: "sunday" }),
+      kept(bill(), { missingSince: "sunday" }),
       kept(extra, { firstImport: "sunday" }),
     ]);
     expect(resultOf(bank)).toEqual(counts({ added: 1, missing: 2 }));
   });
 
   it("keeps an import that reads nothing, marking what it no longer brings", () => {
-    const bank = imported(saturday, reading("empty", [], { rows: 0, leftOut: noRows }));
+    const bank = imported(saturday(), reading("empty", [], { rows: 0, leftOut: noRows }));
 
     expect(bank.observations.map((each) => each.missingSince)).toEqual(["empty", "empty", "empty"]);
     expect(resultOf(bank)).toEqual(counts({ missing: 3 }));
@@ -112,39 +121,39 @@ describe("keeping a bank read", () => {
 
 describe("accept-bank-import-idempotent: importing a range again brings nothing new", () => {
   it("returns the bank as it was when the same import comes again", () => {
-    expect(recordImport(saturday, saturdayRead)).toEqual({ ok: true, value: saturday });
-    expect(accepted(recordImport(tuesday, mondayRead))).toBe(tuesday);
+    expect(recordImport(saturday(), saturdayRead())).toEqual({ ok: true, value: saturday() });
+    expect(accepted(recordImport(tuesday(), mondayRead()))).toBe(tuesday());
   });
 
   it("returns the bank as it was for an import already recorded, whatever the request now holds", () => {
-    const changed = { ...mondayRead, from: "not a day", movements: [{ ...stage, amount: centavos(0) }] };
+    const changed = { ...mondayRead(), from: "not a day", movements: [{ ...stage(), amount: centavos(0) }] };
 
-    expect(accepted(recordImport(monday, changed))).toBe(monday);
+    expect(accepted(recordImport(monday(), changed))).toBe(monday());
   });
 
   it("leaves every observation as it was when the same reading is imported again, and counts nothing", () => {
-    const again = imported(saturday, { ...saturdayRead, id: "saturday-again" });
+    const again = imported(saturday(), { ...saturdayRead(), id: "saturday-again" });
 
-    expect(again.observations).toEqual(saturday.observations);
+    expect(again.observations).toEqual(saturday().observations);
     expect(again.imports).toHaveLength(2);
     expect(resultOf(again)).toEqual(counts({}));
   });
 
   it("keeps each transaction once under its source and identifier, however often it is read", () => {
-    const bank = run([saturdayRead, mondayRead, tuesdayRead, { ...tuesdayRead, id: "wednesday" }]);
+    const bank = run([saturdayRead(), mondayRead(), tuesdayRead(), { ...tuesdayRead(), id: "wednesday" }]);
 
     expect(bank.observations.map((each) => each.movement.transaction)).toEqual([
-      transfer.transaction,
-      stage.transaction,
-      bill.transaction,
+      transfer().transaction,
+      stage().transaction,
+      bill().transaction,
     ]);
   });
 
   it("keeps the same identifier from another source as another observation", () => {
-    const fromElsewhere = { ...transfer, source: elsewhere };
-    const bank = imported(saturday, reading("other", [fromElsewhere], { source: elsewhere }));
+    const fromElsewhere = { ...transfer(), source: elsewhere };
+    const bank = imported(saturday(), reading("other", [fromElsewhere], { source: elsewhere }));
 
-    expect(bank.observations).toEqual([...saturday.observations, kept(fromElsewhere, { firstImport: "other" })]);
+    expect(bank.observations).toEqual([...saturday().observations, kept(fromElsewhere, { firstImport: "other" })]);
   });
 
   it("leaves a second import of the same reading with nothing to count and the observations as the first left them", () => {
@@ -184,39 +193,39 @@ describe("accept-bank-import-idempotent: importing a range again brings nothing 
 
 describe("accept-bank-absence-is-marked: a transaction a re-read no longer brings is marked, never removed", () => {
   it("marks the R$ 800,00 missing since Monday's re-read of the week, and keeps it", () => {
-    expect(monday.observations).toEqual([kept(transfer, { missingSince: "monday" }), kept(stage), kept(bill)]);
-    expect(resultOf(monday)).toEqual(counts({ missing: 1 }));
+    expect(monday().observations).toEqual([kept(transfer(), { missingSince: "monday" }), kept(stage()), kept(bill())]);
+    expect(resultOf(monday())).toEqual(counts({ missing: 1 }));
   });
 
   it("no longer marks it missing when Tuesday's re-read brings it again, and keeps the import that first brought it", () => {
-    expect(tuesday.observations).toEqual(saturday.observations);
-    expect(resultOf(tuesday)).toEqual(counts({ returned: 1 }));
+    expect(tuesday().observations).toEqual(saturday().observations);
+    expect(resultOf(tuesday())).toEqual(counts({ returned: 1 }));
   });
 
   it("keeps the import that first found it gone, however many later re-reads also miss it", () => {
     const bank = run(
       [
-        { ...mondayRead, id: "monday-again" },
-        { ...mondayRead, id: "monday-once-more" },
+        { ...mondayRead(), id: "monday-again" },
+        { ...mondayRead(), id: "monday-once-more" },
       ],
-      monday,
+      monday(),
     );
 
-    expect(bank.observations[0]).toEqual(kept(transfer, { missingSince: "monday" }));
+    expect(bank.observations[0]).toEqual(kept(transfer(), { missingSince: "monday" }));
     expect(bank.imports.slice(1).map((each) => each.result)).toEqual([counts({ missing: 1 }), counts({}), counts({})]);
   });
 
   it("counts one that returns with different content both as returned and as changed", () => {
-    const renamed = { ...transfer, description: "Reembolso de brita e areia" };
-    const bank = imported(monday, reading("tuesday", [renamed, stage, bill]));
+    const renamed = { ...transfer(), description: "Reembolso de brita e areia" };
+    const bank = imported(monday(), reading("tuesday", [renamed, stage(), bill()]));
 
-    expect(bank.observations[0]).toEqual(kept(renamed, { previous: [transfer] }));
+    expect(bank.observations[0]).toEqual(kept(renamed, { previous: [transfer()] }));
     expect(resultOf(bank)).toEqual(counts({ changed: 1, returned: 1 }));
   });
 
   it("leaves untouched an observation before the range, after it, on an account not asked for, or from another source", () => {
-    const fromElsewhere = { ...transfer, source: elsewhere };
-    const bank = imported(saturday, reading("other", [fromElsewhere], { source: elsewhere }));
+    const fromElsewhere = { ...transfer(), source: elsewhere };
+    const bank = imported(saturday(), reading("other", [fromElsewhere], { source: elsewhere }));
     const untouched = [
       ["before the range", { from: "2026-01-10", to: "2026-01-11" }],
       ["after the range", { from: "2026-01-05", to: "2026-01-08" }],
@@ -235,10 +244,10 @@ describe("accept-bank-absence-is-marked: a transaction a re-read no longer bring
   });
 
   it("marks what is in the range on the first day and on the last, on an account asked for", () => {
-    const first = { ...transfer, transaction: "first-day", date: "2026-01-05T00:00:00.000Z" };
-    const last = { ...transfer, transaction: "last-day", date: "2026-01-11T23:59:59.999Z" };
+    const first = { ...transfer(), transaction: "first-day", date: "2026-01-05T00:00:00.000Z" };
+    const last = { ...transfer(), transaction: "last-day", date: "2026-01-11T23:59:59.999Z" };
     const bank = imported(emptyBank, reading("week", [first, last]));
-    const after = imported(bank, reading("again", [], { accounts: [transfer.account, "another"] }));
+    const after = imported(bank, reading("again", [], { accounts: [transfer().account, "another"] }));
 
     expect(after.observations.map((each) => each.missingSince)).toEqual(["again", "again"]);
   });
@@ -286,133 +295,149 @@ describe("accept-bank-absence-is-marked: a transaction a re-read no longer bring
 });
 
 describe("accept-bank-change-keeps-history: a transaction that comes again with other content keeps the earlier", () => {
-  it.each<[string, Partial<Movement>]>([
-    ["account", { account: "00000000-0000-4000-8000-0000000000a2" }],
-    ["date", { date: "2026-01-09T17:40:02.051Z" }],
-    ["amount", { amount: centavos(800_01) }],
-    ["direction", { direction: "out" }],
-    ["description", { description: "Reembolso de brita e areia" }],
-    ["bank description", { bankDescription: "PIX RECEBIDO" }],
-    ["counterparty", { counterparty: undefined }],
+  it.each<[string, () => Partial<Movement>]>([
+    ["account", () => ({ account: "00000000-0000-4000-8000-0000000000a2" })],
+    ["date", () => ({ date: "2026-01-09T17:40:02.051Z" })],
+    ["amount", () => ({ amount: centavos(800_01) })],
+    ["direction", () => ({ direction: "out" })],
+    ["description", () => ({ description: "Reembolso de brita e areia" })],
+    ["bank description", () => ({ bankDescription: "PIX RECEBIDO" })],
+    ["counterparty", () => ({ counterparty: undefined })],
   ])("takes the new content when the %s differs, and keeps the earlier one", (_field, change) => {
-    const changed = { ...transfer, ...change };
-    const bank = imported(saturday, reading("sunday", [changed, stage, bill]));
+    const changed = { ...transfer(), ...change() };
+    const bank = imported(saturday(), reading("sunday", [changed, stage(), bill()]));
 
-    expect(bank.observations).toEqual([kept(changed, { previous: [transfer] }), kept(stage), kept(bill)]);
+    expect(bank.observations).toEqual([kept(changed, { previous: [transfer()] }), kept(stage()), kept(bill())]);
     expect(resultOf(bank)).toEqual(counts({ changed: 1 }));
   });
 
   it("keeps every earlier content, oldest first, and leaves alone the observations whose content is the same", () => {
-    const renamed = { ...stage, description: "Etapa 1" };
-    const restored = { ...stage, description: "Etapa 1 da cozinha", counterparty: undefined };
+    const renamed = { ...stage(), description: "Etapa 1" };
+    const restored = { ...stage(), description: "Etapa 1 da cozinha", counterparty: undefined };
     const bank = run(
-      [reading("sunday", [transfer, renamed, bill]), reading("monday", [transfer, restored, bill])],
-      saturday,
+      [reading("sunday", [transfer(), renamed, bill()]), reading("monday", [transfer(), restored, bill()])],
+      saturday(),
     );
 
-    expect(bank.observations).toEqual([kept(transfer), kept(restored, { previous: [stage, renamed] }), kept(bill)]);
+    expect(bank.observations).toEqual([
+      kept(transfer()),
+      kept(restored, { previous: [stage(), renamed] }),
+      kept(bill()),
+    ]);
   });
 
   it("keeps the earlier content of one a narrower re-read brings changed, and marks the rest of that range", () => {
-    const moved = { ...transfer, amount: centavos(80_00) };
-    const bank = imported(monday, reading("narrow", [moved], { from: "2026-01-09", to: "2026-01-09" }));
+    const moved = { ...transfer(), amount: centavos(80_00) };
+    const bank = imported(monday(), reading("narrow", [moved], { from: "2026-01-09", to: "2026-01-09" }));
 
-    expect(bank.observations[0]).toEqual(kept(moved, { previous: [transfer] }));
+    expect(bank.observations[0]).toEqual(kept(moved, { previous: [transfer()] }));
     expect(resultOf(bank)).toEqual(counts({ changed: 1, returned: 1, missing: 2 }));
   });
 });
 
 describe("accept-bank-import-consistent: an import that does not hold together is refused and changes nothing", () => {
   const refusal = (request: Partial<ImportRequest>) =>
-    recordImport(saturday, { ...reading("sunday", fridayMovements), ...request });
-  const only = (movement: Partial<Movement>) => ({ movements: [{ ...transfer, ...movement }] });
+    recordImport(saturday(), { ...reading("sunday", fridayMovements()), ...request });
+  const only = (movement: Partial<Movement>) => ({ movements: [{ ...transfer(), ...movement }] });
 
-  it.each<[string, Partial<ImportRequest>, unknown]>([
-    ["a first day that is not a day", { from: "2026-1-05" }, { reason: "malformed-day", field: "from" }],
-    ["a first day with something before it", { from: "x2026-01-05" }, { reason: "malformed-day", field: "from" }],
-    ["a first day with something after it", { from: "2026-01-05x" }, { reason: "malformed-day", field: "from" }],
-    ["a first day with a time", { from: "2026-01-05T00:00:00.000Z" }, { reason: "malformed-day", field: "from" }],
-    ["a last day that is not a day", { to: "11/01/2026" }, { reason: "malformed-day", field: "to" }],
-    ["a last day with something before it", { to: " 2026-01-11" }, { reason: "malformed-day", field: "to" }],
-    ["a last day with something after it", { to: "2026-01-11 " }, { reason: "malformed-day", field: "to" }],
-    ["a range that ends before it starts", { from: "2026-01-12" }, { reason: "range-reversed" }],
+  it.each<[string, () => Partial<ImportRequest>, unknown]>([
+    ["a first day that is not a day", () => ({ from: "2026-1-05" }), { reason: "malformed-day", field: "from" }],
+    [
+      "a first day with something before it",
+      () => ({ from: "x2026-01-05" }),
+      { reason: "malformed-day", field: "from" },
+    ],
+    [
+      "a first day with something after it",
+      () => ({ from: "2026-01-05x" }),
+      { reason: "malformed-day", field: "from" },
+    ],
+    [
+      "a first day with a time",
+      () => ({ from: "2026-01-05T00:00:00.000Z" }),
+      { reason: "malformed-day", field: "from" },
+    ],
+    ["a last day that is not a day", () => ({ to: "11/01/2026" }), { reason: "malformed-day", field: "to" }],
+    ["a last day with something before it", () => ({ to: " 2026-01-11" }), { reason: "malformed-day", field: "to" }],
+    ["a last day with something after it", () => ({ to: "2026-01-11 " }), { reason: "malformed-day", field: "to" }],
+    ["a range that ends before it starts", () => ({ from: "2026-01-12" }), { reason: "range-reversed" }],
     [
       "a date with no time",
-      only({ date: "2026-01-09" }),
-      { reason: "malformed-date", transaction: transfer.transaction },
+      () => only({ date: "2026-01-09" }),
+      { reason: "malformed-date", transaction: fridayTransactions.transfer },
     ],
     [
       "a date in seconds",
-      only({ date: "2026-01-09T17:40:01Z" }),
-      { reason: "malformed-date", transaction: transfer.transaction },
+      () => only({ date: "2026-01-09T17:40:01Z" }),
+      { reason: "malformed-date", transaction: fridayTransactions.transfer },
     ],
     [
       "a date with an offset",
-      only({ date: "2026-01-09T14:40:01.051-03:00" }),
-      { reason: "malformed-date", transaction: transfer.transaction },
+      () => only({ date: "2026-01-09T14:40:01.051-03:00" }),
+      { reason: "malformed-date", transaction: fridayTransactions.transfer },
     ],
     [
       "a date with something before it",
-      only({ date: "x2026-01-09T17:40:01.051Z" }),
-      { reason: "malformed-date", transaction: transfer.transaction },
+      () => only({ date: "x2026-01-09T17:40:01.051Z" }),
+      { reason: "malformed-date", transaction: fridayTransactions.transfer },
     ],
     [
       "a date with something after it",
-      only({ date: "2026-01-09T17:40:01.051Zx" }),
-      { reason: "malformed-date", transaction: transfer.transaction },
+      () => only({ date: "2026-01-09T17:40:01.051Zx" }),
+      { reason: "malformed-date", transaction: fridayTransactions.transfer },
     ],
     [
       "a movement on the day before the range",
-      only({ date: "2026-01-04T23:59:59.999Z" }),
-      { reason: "outside-range", transaction: transfer.transaction },
+      () => only({ date: "2026-01-04T23:59:59.999Z" }),
+      { reason: "outside-range", transaction: fridayTransactions.transfer },
     ],
     [
       "a movement on the day after the range",
-      only({ date: "2026-01-12T00:00:00.000Z" }),
-      { reason: "outside-range", transaction: transfer.transaction },
+      () => only({ date: "2026-01-12T00:00:00.000Z" }),
+      { reason: "outside-range", transaction: fridayTransactions.transfer },
     ],
     [
       "a movement on an account not asked for",
-      { ...only({}), accounts: ["00000000-0000-4000-8000-0000000000a2"] },
-      { reason: "outside-accounts", transaction: transfer.transaction },
+      () => ({ ...only({}), accounts: ["00000000-0000-4000-8000-0000000000a2"] }),
+      { reason: "outside-accounts", transaction: fridayTransactions.transfer },
     ],
     [
       "a movement from another source",
-      only({ source: elsewhere }),
-      { reason: "other-source", transaction: transfer.transaction },
+      () => only({ source: elsewhere }),
+      { reason: "other-source", transaction: fridayTransactions.transfer },
     ],
     [
       "the same transaction twice",
-      { movements: [transfer, stage, { ...transfer, amount: centavos(1) }] },
-      { reason: "repeated-transaction", transaction: transfer.transaction },
+      () => ({ movements: [transfer(), stage(), { ...transfer(), amount: centavos(1) }] }),
+      { reason: "repeated-transaction", transaction: fridayTransactions.transfer },
     ],
     [
       "an amount of zero",
-      only({ amount: centavos(0) }),
-      { reason: "amount-not-positive", transaction: transfer.transaction },
+      () => only({ amount: centavos(0) }),
+      { reason: "amount-not-positive", transaction: fridayTransactions.transfer },
     ],
     [
       "a negative amount",
-      only({ amount: centavos(-800_00) }),
-      { reason: "amount-not-positive", transaction: transfer.transaction },
+      () => only({ amount: centavos(-800_00) }),
+      { reason: "amount-not-positive", transaction: fridayTransactions.transfer },
     ],
   ])("refuses %s", (_what, request, reason) => {
-    expect(refusal(request)).toEqual({ ok: false, refusal: reason });
+    expect(refusal(request())).toEqual({ ok: false, refusal: reason });
   });
 
   it("names the first movement at fault, after the ones that hold", () => {
-    const late = { ...bill, date: "2026-01-12T09:00:00.000Z" };
+    const late = { ...bill(), date: "2026-01-12T09:00:00.000Z" };
 
-    expect(refusal({ movements: [transfer, stage, late] })).toEqual({
+    expect(refusal({ movements: [transfer(), stage(), late] })).toEqual({
       ok: false,
-      refusal: { reason: "outside-range", transaction: bill.transaction },
+      refusal: { reason: "outside-range", transaction: bill().transaction },
     });
   });
 
   it("accepts a range of one day, and movements on the first and last day of a range, on the accounts asked for", () => {
-    const first = { ...transfer, transaction: "first-day", date: "2026-01-05T00:00:00.000Z" };
-    const last = { ...transfer, transaction: "last-day", date: "2026-01-11T23:59:59.999Z" };
-    const accounts = ["00000000-0000-4000-8000-0000000000a2", transfer.account];
+    const first = { ...transfer(), transaction: "first-day", date: "2026-01-05T00:00:00.000Z" };
+    const last = { ...transfer(), transaction: "last-day", date: "2026-01-11T23:59:59.999Z" };
+    const accounts = ["00000000-0000-4000-8000-0000000000a2", transfer().account];
 
     expect(refusal({ from: "2026-01-09", to: "2026-01-09" }).ok).toBe(true);
     expect(refusal({ movements: [first, last], accounts }).ok).toBe(true);
@@ -421,11 +446,11 @@ describe("accept-bank-import-consistent: an import that does not hold together i
   it("refuses a reading with one movement out of place, whatever the rest holds", () => {
     fc.assert(
       fc.property(someReading, fc.nat(), (request, at) => {
-        const misplaced = { ...transfer, transaction: "misplaced", date: "2027-01-01T00:00:00.000Z" };
+        const misplaced = { ...transfer(), transaction: "misplaced", date: "2027-01-01T00:00:00.000Z" };
         const movements = [...request.movements];
         movements.splice(at % (movements.length + 1), 0, misplaced);
 
-        expect(recordImport(saturday, { ...request, id: "bad", movements })).toEqual({
+        expect(recordImport(saturday(), { ...request, id: "bad", movements })).toEqual({
           ok: false,
           refusal: { reason: "outside-range", transaction: "misplaced" },
         });

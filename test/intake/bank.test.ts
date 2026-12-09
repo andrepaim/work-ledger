@@ -25,7 +25,8 @@ import {
   status,
   unanswered,
 } from "../connectors/support.ts";
-import { accepted, allocation, fridayMovements, owed, paid, reading } from "../core/support.ts";
+import { accepted, allocation, fridayMovements, fridayTransactions, owed, paid, reading } from "../core/support.ts";
+import { perTest } from "../per-test.ts";
 import { databaseFolder } from "../temp.ts";
 
 // Every database here is created for the test, in memory or in a temporary folder, and holds invented data only. Every
@@ -72,7 +73,7 @@ const request = (id: string, fields: Partial<IntakeRequest> = {}): IntakeRequest
   ...fields,
 });
 
-const [transfer] = fridayMovements as [Movement, Movement, Movement];
+const transfer = () => fridayMovements()[0];
 const [checking, savings] = ["00000000-0000-4000-8000-0000000000a1", "00000000-0000-4000-8000-0000000000a2"];
 
 /** What the Saturday import of the Friday's week records: three posted movements in BRL, two rows left out. */
@@ -149,7 +150,7 @@ describe("accept-bank-intake-whole: an import reads the range and records it who
     const reopened = openStore(file);
     expect(reopened.read().bank).toEqual({
       imports: [saturday],
-      observations: fridayMovements.map((each) => kept(each)),
+      observations: fridayMovements().map((each) => kept(each)),
     });
     reopened.close();
   });
@@ -229,7 +230,7 @@ describe("accept-bank-intake-whole: an import reads the range and records it who
       "brings a movement on an account not asked for",
       fridaySaldo,
       { accounts: [savings] },
-      { reason: "outside-accounts", transaction: transfer.transaction },
+      { reason: "outside-accounts", transaction: fridayTransactions.transfer },
     ],
     [
       "asks for a range that ends before it starts",
@@ -285,13 +286,13 @@ describe("accept-bank-intake-repeatable: an import is made once, and the same re
 
   it("marks as missing in the database a transaction that a later read of the range no longer brings", async () => {
     const { store } = await afterSaturday();
-    const withoutTransfer = holdingRows(fridayRows.filter((row) => row["id"] !== transfer.transaction));
+    const withoutTransfer = holdingRows(fridayRows.filter((row) => row["id"] !== transfer().transaction));
 
     expect(await bankImporter(store, scripted(withoutTransfer).run)(request("monday"))).toMatchObject({
       ok: true,
       value: { id: "monday", rows: 4, result: { ...nothingDone, missing: 1 } },
     });
-    const [first, ...others] = fridayMovements;
+    const [first, ...others] = fridayMovements();
     expect(store.read().bank.observations).toEqual([
       kept(first as Movement, { missingSince: "monday" }),
       ...others.map((each) => kept(each)),
@@ -340,7 +341,7 @@ describe("accept-bank-intake-one-at-a-time: one import runs at a time, and the n
       { accounts: [savings] },
       {
         ok: false,
-        refusal: { step: "record", refusal: { reason: "outside-accounts", transaction: transfer.transaction } },
+        refusal: { step: "record", refusal: { reason: "outside-accounts", transaction: fridayTransactions.transfer } },
       },
     ],
     ["failed because its runner threw an error", broken, {}, { message: "the runner broke" }],
@@ -371,18 +372,20 @@ describe("accept-bank-intake-one-at-a-time: one import runs at a time, and the n
 // to two reimbursements, and linked to the bank's observation of the transfer, all through one proposal the operator
 // confirmed. Monday's read of the same week no longer brings the transfer.
 
-const gravel = owed("gravel", 480, { purpose: { kind: "reimbursement", item: "gravel-receipt" } });
-const sand = owed("sand", 320, { purpose: { kind: "reimbursement", item: "sand-receipt" } });
-const reimbursed = paid("reimbursed", 800);
-const first: BankEvidence = { id: "first", payment: reimbursed.id, source: "saldo", transaction: transfer.transaction };
-const fridayChanges: readonly Change[] = [
-  { kind: "record-payment", payment: reimbursed },
-  { kind: "record-obligation", obligation: gravel },
-  { kind: "record-obligation", obligation: sand },
-  { kind: "allocate", allocation: allocation(reimbursed, gravel, 480) },
-  { kind: "allocate", allocation: allocation(reimbursed, sand, 320) },
-  { kind: "link-bank-evidence", evidence: first },
-];
+const gravel = perTest(() => owed("gravel", 480, { purpose: { kind: "reimbursement", item: "gravel-receipt" } }));
+const sand = perTest(() => owed("sand", 320, { purpose: { kind: "reimbursement", item: "sand-receipt" } }));
+const reimbursed = perTest(() => paid("reimbursed", 800));
+const first = perTest(
+  (): BankEvidence => ({ id: "first", payment: reimbursed().id, source: "saldo", transaction: transfer().transaction }),
+);
+const fridayChanges = perTest((): readonly Change[] => [
+  { kind: "record-payment", payment: reimbursed() },
+  { kind: "record-obligation", obligation: gravel() },
+  { kind: "record-obligation", obligation: sand() },
+  { kind: "allocate", allocation: allocation(reimbursed(), gravel(), 480) },
+  { kind: "allocate", allocation: allocation(reimbursed(), sand(), 320) },
+  { kind: "link-bank-evidence", evidence: first() },
+]);
 
 /** The operator's decision on the proposal `proposal`, at version 1. */
 const operator = (proposal: string, action: "confirm" | "reject"): Command => ({
@@ -404,7 +407,7 @@ async function fridayInBooks(path = ":memory:") {
   const { store } = await afterSaturday(path);
   changeBooks(store, (records) =>
     accepted(
-      decide(accepted(suggest(records, { id: "friday", changes: fridayChanges })), operator("friday", "confirm")),
+      decide(accepted(suggest(records, { id: "friday", changes: fridayChanges() })), operator("friday", "confirm")),
     ),
   );
   return { store, before: store.read() };
@@ -412,7 +415,7 @@ async function fridayInBooks(path = ":memory:") {
 
 const reissuedId = "00000000-0000-4000-8000-000000000106";
 const alsoReissuedId = "00000000-0000-4000-8000-000000000107";
-const rowsWithoutTransfer = fridayRows.filter((row) => row["id"] !== transfer.transaction);
+const rowsWithoutTransfer = fridayRows.filter((row) => row["id"] !== fridayTransactions.transfer);
 /** The Friday's week as Saldo holds it on Monday: no transfer, and `rows` besides. */
 const mondaySaldo = (...rows: readonly Json[]) => holdingRows([...rowsWithoutTransfer, ...rows]);
 /** A row like the transfer's under another id, a day later, unless `changes` says otherwise. */
@@ -428,7 +431,7 @@ const relinkId = (transaction: string) => `relink:${JSON.stringify(["first", "sa
 /** The link that replaces the transfer's evidence with `transaction`. */
 const relinkEvidence = (transaction: string): BankEvidence => ({
   id: relinkId(transaction),
-  payment: reimbursed.id,
+  payment: reimbursed().id,
   source: "saldo",
   transaction,
 });
@@ -438,12 +441,12 @@ const relinkTo = (transaction: string): Proposal => ({
   id: relinkId(transaction),
   state: "suggested",
   version: 1,
-  changes: [{ kind: "relink-bank-evidence", evidence: relinkEvidence(transaction), replaces: first.id }],
+  changes: [{ kind: "relink-bank-evidence", evidence: relinkEvidence(transaction), replaces: first().id }],
   decisions: [],
 });
 
 const totalsOf = (records: Records) => jobTotals(records.ledger, "contractor", "kitchen");
-const confirmationOf = (records: Records) => bankConfirmation(records.ledger, records.bank, reimbursed.id);
+const confirmationOf = (records: Records) => bankConfirmation(records.ledger, records.bank, reimbursed().id);
 
 describe("accept-relink-proposed-not-applied: an import proposes replacing missing evidence, and re-links nothing", () => {
   it.each([
@@ -478,7 +481,7 @@ describe("accept-relink-proposed-not-applied: an import proposes replacing missi
     const after = store.read();
 
     expect(confirmationOf(after)).toBe("re-linked");
-    expect(after.ledger).toEqual({ ...before.ledger, bankEvidence: [first, relinkEvidence(reissuedId)] });
+    expect(after.ledger).toEqual({ ...before.ledger, bankEvidence: [first(), relinkEvidence(reissuedId)] });
     expect(totalsOf(after)).toEqual(totalsOf(before));
   });
 
@@ -561,7 +564,7 @@ describe("accept-relink-proposed-once: an import does not propose again what was
 
   it("accept-bank-intake-repeatable: returns an import already recorded without proposing anything", async () => {
     const { store } = await fridayInBooks();
-    const movements = [...fridayMovements.slice(1), { ...transfer, transaction: reissuedId }];
+    const movements = [...fridayMovements().slice(1), { ...transfer(), transaction: reissuedId }];
     changeBooks(store, (records) => ({
       ...records,
       bank: accepted(recordImport(records.bank, reading("monday", movements))),

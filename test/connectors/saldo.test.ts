@@ -51,7 +51,7 @@ describe("accept-bank-read-only: every call to Saldo is made in its read-only mo
 
   it("starts every call with --json --read-only and never asks for forecasts, however the read goes", async () => {
     const outcomes = fc.constantFrom("rows", "garbled", "refused", "not-json");
-    fc.assert(
+    await fc.assert(
       fc.asyncProperty(
         fc.integer({ min: 0, max: 1600 }),
         fc.array(fc.string(), { maxLength: 3 }),
@@ -206,7 +206,7 @@ describe("accept-bank-read-posted-brl: only posted movements in reais are kept, 
     expect(await readPeriod(scripted(fridayOnly).run, fridayWeek)).toEqual({
       ok: true,
       value: {
-        movements: fridayMovements,
+        movements: fridayMovements(),
         leftOut: { pending: 1, otherCurrency: 1, forecast: 0 },
         pages: 1,
         rows: 5,
@@ -229,7 +229,7 @@ describe("accept-bank-read-posted-brl: only posted movements in reais are kept, 
 
     expect(outcome).toMatchObject({
       ok: true,
-      value: { movements: [fridayMovements[1]], leftOut: { pending: 0, otherCurrency: 0, forecast: 1 } },
+      value: { movements: [fridayMovements()[1]], leftOut: { pending: 0, otherCurrency: 0, forecast: 1 } },
     });
   });
 
@@ -246,8 +246,8 @@ describe("accept-bank-read-posted-brl: only posted movements in reais are kept, 
     });
   });
 
-  it("converts any amount of whole centavos exactly", () => {
-    fc.assert(
+  it("converts any amount of whole centavos exactly", async () => {
+    await fc.assert(
       fc.asyncProperty(fc.integer({ min: 1, max: 10_000_000_000_000 }), async (cents) => {
         const outcome = await read([fridayRow(2, { amount: cents / 100 })]);
 
@@ -256,9 +256,9 @@ describe("accept-bank-read-posted-brl: only posted movements in reais are kept, 
     );
   });
 
-  it("refuses an amount with a fraction of a centavo rather than rounding it", () => {
+  it("refuses an amount with a fraction of a centavo rather than rounding it", async () => {
     const fraction = fc.tuple(fc.integer({ min: 0, max: 1_000_000_00 }), fc.integer({ min: 1, max: 9 }));
-    fc.assert(
+    await fc.assert(
       fc.asyncProperty(fraction, async ([cents, tenth]) => {
         const amount = Number(`${Math.floor(cents / 100)}.${String(cents % 100).padStart(2, "0")}${tenth}`);
 
@@ -277,7 +277,7 @@ describe("accept-bank-read-posted-brl: only posted movements in reais are kept, 
     });
   });
 
-  it("keeps exactly the posted, non-forecast rows in reais, in the order read, and counts every other row", () => {
+  it("keeps exactly the posted, non-forecast rows in reais, in the order read, and counts every other row", async () => {
     const kind = fc.record({
       status: fc.constantFrom("POSTED", "POSTED", "PENDING"),
       currency: fc.constantFrom("BRL", "BRL", "USD"),
@@ -287,7 +287,7 @@ describe("accept-bank-read-posted-brl: only posted movements in reais are kept, 
       cents: fc.integer({ min: 1, max: 100_000_000_00 }),
     });
     const count = fc.oneof(fc.integer({ min: 0, max: 1600 }), fc.constantFrom(499, 500, 501, 1000, 1001));
-    fc.assert(
+    await fc.assert(
       fc.asyncProperty(fc.array(kind, { minLength: 1, maxLength: 20 }), count, async (kinds, size) => {
         const rows = Array.from({ length: size }, (_, index) => {
           const { cents, ...fields } = kinds[index % kinds.length] as (typeof kinds)[number];
@@ -450,7 +450,7 @@ describe("accept-bank-read-complete: a read is kept only if Saldo stood still wh
     expect(await readSettled(run, fridayWeek)).toEqual({
       ok: true,
       value: {
-        movements: fridayMovements,
+        movements: fridayMovements(),
         leftOut: { forecast: 0, pending: 1, otherCurrency: 1 },
         pages: 1,
         rows: 5,
@@ -606,7 +606,7 @@ describe("accept-bank-contract-pinned: a change in a field the connector reads i
     for (const value of ["drop", null, -1, "anything", { nested: [1] }]) {
       expect(await readPeriod(scripted(() => printed(answer(value))).run, fridayWeek)).toMatchObject({
         ok: true,
-        value: { movements: fridayMovements },
+        value: { movements: fridayMovements() },
       });
     }
   });

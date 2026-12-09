@@ -3,38 +3,47 @@ import { describe, expect, it } from "vitest";
 import { allocate, type Ledger, type Obligation, type Payment, recordRefund, withdraw } from "../../src/core/ledger.ts";
 import { centavos, sum } from "../../src/core/money.ts";
 import { type Flow, jobs, jobTotals } from "../../src/core/totals.ts";
+import { perTest } from "../per-test.ts";
 import { accepted, allocation, ledgerOf, owed, paid, reais } from "./support.ts";
 
 // The invented Friday of the design document, seen by the contractor.
 
-const gravel = owed("gravel", 480, { purpose: { kind: "reimbursement", item: "gravel-receipt" } });
-const sand = owed("sand", 320, { purpose: { kind: "reimbursement", item: "sand-receipt" } });
-const stage = owed("stage", 5000);
-const reimbursed = paid("reimbursed", 800);
-const instalment = paid("instalment", 5000);
+const gravel = perTest(() => owed("gravel", 480, { purpose: { kind: "reimbursement", item: "gravel-receipt" } }));
+const sand = perTest(() => owed("sand", 320, { purpose: { kind: "reimbursement", item: "sand-receipt" } }));
+const stage = perTest(() => owed("stage", 5000));
+const reimbursed = perTest(() => paid("reimbursed", 800));
+const instalment = perTest(() => paid("instalment", 5000));
 
-const requested = ledgerOf([], [gravel, sand, stage]);
-const friday = ledgerOf(
-  [reimbursed, instalment],
-  [gravel, sand, stage],
-  [allocation(reimbursed, gravel, 480), allocation(reimbursed, sand, 320), allocation(instalment, stage, 5000)],
+const requested = perTest(() => ledgerOf([], [gravel(), sand(), stage()]));
+const friday = perTest(() =>
+  ledgerOf(
+    [reimbursed(), instalment()],
+    [gravel(), sand(), stage()],
+    [
+      allocation(reimbursed(), gravel(), 480),
+      allocation(reimbursed(), sand(), 320),
+      allocation(instalment(), stage(), 5000),
+    ],
+  ),
 );
 
-const nothing: Flow = {
-  total: reais(0),
-  contract: reais(0),
-  service: reais(0),
-  reimbursement: reais(0),
-  toIdentify: reais(0),
-  declared: reais(0),
-};
+const nothing = perTest(
+  (): Flow => ({
+    total: reais(0),
+    contract: reais(0),
+    service: reais(0),
+    reimbursement: reais(0),
+    toIdentify: reais(0),
+    declared: reais(0),
+  }),
+);
 
 const kitchen = (ledger: Ledger) => jobTotals(ledger, "contractor", "kitchen");
 
 describe("accept-received-by-kind: what the business received for a job, split by what it was for", () => {
   it("shows R$ 5,800 received on the invented Friday: R$ 5,000 contract price and R$ 800 reimbursed material", () => {
-    expect(kitchen(friday).received).toEqual({
-      ...nothing,
+    expect(kitchen(friday()).received).toEqual({
+      ...nothing(),
       total: reais(5800),
       contract: reais(5000),
       reimbursement: reais(800),
@@ -43,9 +52,9 @@ describe("accept-received-by-kind: what the business received for a job, split b
 
   it("counts a payment once, however many obligations it was split across", () => {
     const split = ledgerOf(
-      [reimbursed],
-      [gravel, sand],
-      [allocation(reimbursed, gravel, 480), allocation(reimbursed, sand, 320)],
+      [reimbursed()],
+      [gravel(), sand()],
+      [allocation(reimbursed(), gravel(), 480), allocation(reimbursed(), sand(), 320)],
     );
 
     expect(kitchen(split).received.total).toBe(reais(800));
@@ -56,7 +65,7 @@ describe("accept-received-by-kind: what the business received for a job, split b
     const fee = paid("fee", 250);
 
     expect(kitchen(ledgerOf([fee], [visit], [allocation(fee, visit, 250)])).received).toEqual({
-      ...nothing,
+      ...nothing(),
       total: reais(250),
       service: reais(250),
     });
@@ -71,7 +80,7 @@ describe("accept-received-by-kind: what the business received for a job, split b
     ].reduce((current, refund) => accepted(recordRefund(current, refund)), ledgerOf([transfer, inCash], []));
 
     expect(kitchen(ledger).received).toEqual({
-      ...nothing,
+      ...nothing(),
       total: reais(880),
       toIdentify: reais(880),
       declared: reais(30),
@@ -79,10 +88,10 @@ describe("accept-received-by-kind: what the business received for a job, split b
   });
 
   it("stops counting an allocation once it is withdrawn", () => {
-    const ledger = accepted(withdraw(friday, "reimbursed-to-gravel"));
+    const ledger = accepted(withdraw(friday(), "reimbursed-to-gravel"));
 
     expect(kitchen(ledger).received).toEqual({
-      ...nothing,
+      ...nothing(),
       total: reais(5800),
       contract: reais(5000),
       reimbursement: reais(320),
@@ -94,33 +103,33 @@ describe("accept-received-by-kind: what the business received for a job, split b
   it("leaves out money the business did not receive", () => {
     const toSomeoneElse = paid("to-someone-else", 70, { receiver: "supplier" });
 
-    expect(kitchen(ledgerOf([toSomeoneElse], [])).received).toEqual(nothing);
+    expect(kitchen(ledgerOf([toSomeoneElse], [])).received).toEqual(nothing());
   });
 
   it("shows nothing received and nothing paid for a job with no payments", () => {
-    expect(kitchen(requested)).toEqual({ received: nothing, paid: nothing, advancesToRecover: reais(800) });
+    expect(kitchen(requested())).toEqual({ received: nothing(), paid: nothing(), advancesToRecover: reais(800) });
   });
 });
 
 describe("accept-advance-to-recover: material paid up front is an advance until it is reimbursed", () => {
   it("shows the R$ 800 of material as an advance to recover while no reimbursement is allocated", () => {
-    expect(kitchen(requested).advancesToRecover).toBe(reais(800));
-    expect(kitchen(requested).received.reimbursement).toBe(0);
+    expect(kitchen(requested()).advancesToRecover).toBe(reais(800));
+    expect(kitchen(requested()).received.reimbursement).toBe(0);
   });
 
   it("shows it as recovered, and no longer to recover, once the reimbursement is allocated", () => {
-    expect(kitchen(friday).advancesToRecover).toBe(0);
-    expect(kitchen(friday).received.reimbursement).toBe(reais(800));
+    expect(kitchen(friday()).advancesToRecover).toBe(0);
+    expect(kitchen(friday()).received.reimbursement).toBe(reais(800));
   });
 
   it("keeps to recover what a partial reimbursement did not cover", () => {
-    const partly = ledgerOf([paid("part", 480)], [gravel, sand], [allocation(paid("part", 480), gravel, 480)]);
+    const partly = ledgerOf([paid("part", 480)], [gravel(), sand()], [allocation(paid("part", 480), gravel(), 480)]);
 
     expect(kitchen(partly).advancesToRecover).toBe(reais(320));
   });
 
   it("does not count contract price still to receive as an advance", () => {
-    expect(kitchen(ledgerOf([], [stage])).advancesToRecover).toBe(0);
+    expect(kitchen(ledgerOf([], [stage()])).advancesToRecover).toBe(0);
   });
 
   it("counts only reimbursements owed to the business, for this job", () => {
@@ -134,22 +143,26 @@ describe("accept-advance-to-recover: material paid up front is an advance until 
       purpose: { kind: "reimbursement", item: "tiles-receipt" },
     });
 
-    expect(kitchen(ledgerOf([], [gravel, owedByTheBusiness, anotherJob])).advancesToRecover).toBe(reais(480));
+    expect(kitchen(ledgerOf([], [gravel(), owedByTheBusiness, anotherJob])).advancesToRecover).toBe(reais(480));
   });
 });
 
 describe("accept-declared-cost-separate: what the business paid is shown beside what it received", () => {
-  const work = owed("wiring", 1200, { debtor: "contractor", creditor: "electrician", purpose: { kind: "service" } });
-  const cash = paid("cash", 1200, { payer: "contractor", receiver: "electrician", origin: "statement" });
-  const withCost = ledgerOf(
-    [...friday.payments, cash],
-    [...friday.obligations, work],
-    [...friday.allocations, allocation(cash, work, 1200)],
+  const work = perTest(() =>
+    owed("wiring", 1200, { debtor: "contractor", creditor: "electrician", purpose: { kind: "service" } }),
+  );
+  const cash = perTest(() => paid("cash", 1200, { payer: "contractor", receiver: "electrician", origin: "statement" }));
+  const withCost = perTest(() =>
+    ledgerOf(
+      [...friday().payments, cash()],
+      [...friday().obligations, work()],
+      [...friday().allocations, allocation(cash(), work(), 1200)],
+    ),
   );
 
   it("shows the R$ 1,200 paid to an electrician under the job's costs, as the contractor's own statement", () => {
-    expect(kitchen(withCost).paid).toEqual({
-      ...nothing,
+    expect(kitchen(withCost()).paid).toEqual({
+      ...nothing(),
       total: reais(1200),
       service: reais(1200),
       declared: reais(1200),
@@ -157,15 +170,15 @@ describe("accept-declared-cost-separate: what the business paid is shown beside 
   });
 
   it("leaves the R$ 5,800 received as it was", () => {
-    expect(kitchen(withCost).received).toEqual(kitchen(friday).received);
-    expect(kitchen(withCost).received.total).toBe(reais(5800));
+    expect(kitchen(withCost()).received).toEqual(kitchen(friday()).received);
+    expect(kitchen(withCost()).received.total).toBe(reais(5800));
   });
 
   it("does not mark a cost the bank confirmed as a statement", () => {
     const transfer = paid("transfer", 300, { payer: "contractor", receiver: "supplier" });
 
     expect(kitchen(ledgerOf([transfer], [])).paid).toEqual({
-      ...nothing,
+      ...nothing(),
       total: reais(300),
       toIdentify: reais(300),
     });
@@ -182,21 +195,21 @@ describe("accept-uncertain-job-excluded: only payments confirmed to the job ente
   it("leaves a payment whose job is not confirmed out of every job's totals", () => {
     const uncertain = ledgerOf([paid("uncertain", 500, { job: undefined })], []);
 
-    expect(kitchen(uncertain).received).toEqual(nothing);
-    expect(jobTotals(uncertain, "contractor", "bathroom").received).toEqual(nothing);
+    expect(kitchen(uncertain).received).toEqual(nothing());
+    expect(jobTotals(uncertain, "contractor", "bathroom").received).toEqual(nothing());
   });
 
   it("leaves a payment assigned to another job out of this one's totals", () => {
     const elsewhere = ledgerOf([paid("elsewhere", 500, { job: "bathroom" })], []);
 
-    expect(kitchen(elsewhere).received).toEqual(nothing);
+    expect(kitchen(elsewhere).received).toEqual(nothing());
     expect(jobTotals(elsewhere, "contractor", "bathroom").received.total).toBe(reais(500));
   });
 
   it('counts a payment confirmed to the job with no known purpose under "to identify"', () => {
     const unexplained = ledgerOf([paid("unexplained", 500)], []);
 
-    expect(kitchen(unexplained).received).toEqual({ ...nothing, total: reais(500), toIdentify: reais(500) });
+    expect(kitchen(unexplained).received).toEqual({ ...nothing(), total: reais(500), toIdentify: reais(500) });
   });
 
   it('counts under "to identify" only the part of a payment that nothing explains', () => {
@@ -205,7 +218,7 @@ describe("accept-uncertain-job-excluded: only payments confirmed to the job ente
     const ledger = ledgerOf([transfer], [documents], [allocation(transfer, documents, 850)]);
 
     expect(kitchen(ledger).received).toEqual({
-      ...nothing,
+      ...nothing(),
       total: reais(900),
       contract: reais(850),
       toIdentify: reais(50),

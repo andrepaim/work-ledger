@@ -14,24 +14,29 @@ import {
   suggest,
 } from "../../src/core/proposals.ts";
 import { jobTotals } from "../../src/core/totals.ts";
+import { perTest } from "../per-test.ts";
 import { accepted, allocation, fridayMovements, ledgerOf, owed, paid, reading, reais } from "./support.ts";
 
 // The invented Friday: one R$ 800 transfer that may cover two receipts. Every name, time and amount is invented.
 
-const gravel = owed("gravel", 480, { purpose: { kind: "reimbursement", item: "gravel-receipt" } });
-const sand = owed("sand", 320, { purpose: { kind: "reimbursement", item: "sand-receipt" } });
-const transfer = paid("transfer", 800);
+const gravel = perTest(() => owed("gravel", 480, { purpose: { kind: "reimbursement", item: "gravel-receipt" } }));
+const sand = perTest(() => owed("sand", 320, { purpose: { kind: "reimbursement", item: "sand-receipt" } }));
+const transfer = perTest(() => paid("transfer", 800));
 
-const coversBoth: readonly Change[] = [
-  { kind: "allocate", allocation: allocation(transfer, gravel, 480) },
-  { kind: "allocate", allocation: allocation(transfer, sand, 320) },
-];
-const coversGravelOnly: readonly Change[] = [{ kind: "allocate", allocation: allocation(transfer, gravel, 480) }];
+const coversBoth = perTest((): readonly Change[] => [
+  { kind: "allocate", allocation: allocation(transfer(), gravel(), 480) },
+  { kind: "allocate", allocation: allocation(transfer(), sand(), 320) },
+]);
+const coversGravelOnly = perTest((): readonly Change[] => [
+  { kind: "allocate", allocation: allocation(transfer(), gravel(), 480) },
+]);
 
-const start: Books = { ledger: ledgerOf([transfer], [gravel, sand]), bank: emptyBank, proposals: [] };
-const suggested = accepted(suggest(start, { id: "covers-both", changes: coversBoth }));
+const start = perTest(
+  (): Books => ({ ledger: ledgerOf([transfer()], [gravel(), sand()]), bank: emptyBank, proposals: [] }),
+);
+const suggested = perTest(() => accepted(suggest(start(), { id: "covers-both", changes: coversBoth() })));
 
-function command(id: string, action: Action, expectedVersion = 1, changes = coversGravelOnly): Command {
+function command(id: string, action: Action, expectedVersion = 1, changes = coversGravelOnly()): Command {
   const base = { id, proposal: "covers-both", expectedVersion, author: "operator", at: "2026-01-09T18:00:00-03:00" };
   return action === "correct" ? { ...base, action, changes } : { ...base, action };
 }
@@ -46,56 +51,56 @@ const only = (books: Books) => {
 
 describe("suggesting a change", () => {
   it("keeps it as a suggestion at version 1, with no decision", () => {
-    expect(suggested.proposals).toEqual([
-      { id: "covers-both", state: "suggested", version: 1, changes: coversBoth, decisions: [] },
+    expect(suggested().proposals).toEqual([
+      { id: "covers-both", state: "suggested", version: 1, changes: coversBoth(), decisions: [] },
     ]);
   });
 
   it("changes nothing in the ledger until someone confirms it", () => {
-    expect(suggested.ledger).toBe(start.ledger);
+    expect(suggested().ledger).toBe(start().ledger);
   });
 
   it("keeps earlier suggestions, in order", () => {
-    const two = accepted(suggest(suggested, { id: "another", changes: coversGravelOnly }));
+    const two = accepted(suggest(suggested(), { id: "another", changes: coversGravelOnly() }));
 
     expect(two.proposals.map((proposal) => proposal.id)).toEqual(["covers-both", "another"]);
   });
 
   it("refuses a second suggestion under an identifier already used", () => {
-    expect(suggest(suggested, { id: "covers-both", changes: coversGravelOnly })).toEqual({
+    expect(suggest(suggested(), { id: "covers-both", changes: coversGravelOnly() })).toEqual({
       ok: false,
       refusal: { reason: "duplicate-id", id: "covers-both" },
     });
   });
 
   it("refuses a suggestion that proposes nothing", () => {
-    expect(suggest(start, { id: "empty", changes: [] })).toEqual({ ok: false, refusal: { reason: "no-changes" } });
+    expect(suggest(start(), { id: "empty", changes: [] })).toEqual({ ok: false, refusal: { reason: "no-changes" } });
   });
 });
 
 describe("accept-confirm-all-or-nothing: confirming applies every change of a proposal, or none", () => {
   it("applies both allocations of the R$ 800 transfer and records who decided, when, and from which version", () => {
     const confirm = command("click-1", "confirm");
-    const books = accepted(decide(suggested, confirm));
+    const books = accepted(decide(suggested(), confirm));
 
     expect(only(books)).toEqual({
       id: "covers-both",
       state: "confirmed",
       version: 2,
-      changes: coversBoth,
+      changes: coversBoth(),
       decisions: [confirm],
     });
-    expect(openBalance(books.ledger, gravel)).toBe(0);
-    expect(openBalance(books.ledger, sand)).toBe(0);
-    expect(available(books.ledger, transfer)).toBe(0);
+    expect(openBalance(books.ledger, gravel())).toBe(0);
+    expect(openBalance(books.ledger, sand())).toBe(0);
+    expect(available(books.ledger, transfer())).toBe(0);
   });
 
   it("applies none when one change is refused, and says which change and why", () => {
     const tooMuch: readonly Change[] = [
-      { kind: "allocate", allocation: allocation(transfer, gravel, 480) },
-      { kind: "allocate", allocation: allocation(transfer, sand, 320.01) },
+      { kind: "allocate", allocation: allocation(transfer(), gravel(), 480) },
+      { kind: "allocate", allocation: allocation(transfer(), sand(), 320.01) },
     ];
-    const books = accepted(suggest(start, { id: "covers-both", changes: tooMuch }));
+    const books = accepted(suggest(start(), { id: "covers-both", changes: tooMuch }));
 
     expect(decide(books, command("click-1", "confirm"))).toEqual({
       ok: false,
@@ -116,15 +121,15 @@ describe("accept-confirm-all-or-nothing: confirming applies every change of a pr
       { kind: "record-obligation", obligation: visit },
       { kind: "allocate", allocation: allocation(cash, visit, 250) },
     ];
-    const books = accepted(suggest(start, { id: "covers-both", changes }));
+    const books = accepted(suggest(start(), { id: "covers-both", changes }));
     const { ledger } = accepted(decide(books, command("click-1", "confirm")));
 
-    expect(ledger.payments).toEqual([transfer, { ...cash, job: "kitchen" }]);
+    expect(ledger.payments).toEqual([transfer(), { ...cash, job: "kitchen" }]);
     expect(openBalance(ledger, visit)).toBe(0);
   });
 
   it("undoes a confirmed allocation and refunds the money in one decision, or does neither", () => {
-    const confirmed = accepted(decide(suggested, command("click-1", "confirm")));
+    const confirmed = accepted(decide(suggested(), command("click-1", "confirm")));
     const undo = (amount: number): readonly Change[] => [
       { kind: "withdraw", allocation: "transfer-to-gravel" },
       { kind: "refund", refund: { id: "returned", payment: "transfer", amount: reais(amount) } },
@@ -142,12 +147,12 @@ describe("accept-confirm-all-or-nothing: confirming applies every change of a pr
 
     const { ledger } = accepted(decideOn(undo(480)));
 
-    expect(openBalance(ledger, gravel)).toBe(reais(480));
-    expect(available(ledger, transfer)).toBe(0);
+    expect(openBalance(ledger, gravel())).toBe(reais(480));
+    expect(available(ledger, transfer())).toBe(0);
   });
 
   it("leaves every other proposal as it was", () => {
-    const two = accepted(suggest(suggested, { id: "another", changes: coversGravelOnly }));
+    const two = accepted(suggest(suggested(), { id: "another", changes: coversGravelOnly() }));
     const books = accepted(decide(two, command("click-1", "reject")));
 
     expect(books.proposals.map((proposal) => proposal.state)).toEqual(["rejected", "suggested"]);
@@ -155,15 +160,15 @@ describe("accept-confirm-all-or-nothing: confirming applies every change of a pr
   });
 
   it("decides the proposal the command names, not the first one", () => {
-    const two = accepted(suggest(suggested, { id: "another", changes: coversGravelOnly }));
+    const two = accepted(suggest(suggested(), { id: "another", changes: coversGravelOnly() }));
     const books = accepted(decide(two, { ...command("click-1", "confirm"), proposal: "another" }));
 
     expect(books.proposals.map((proposal) => proposal.state)).toEqual(["suggested", "confirmed"]);
-    expect(openBalance(books.ledger, sand)).toBe(reais(320));
+    expect(openBalance(books.ledger, sand())).toBe(reais(320));
   });
 
   it("refuses a decision on a proposal that does not exist", () => {
-    expect(decide(start, command("click-1", "confirm"))).toEqual({
+    expect(decide(start(), command("click-1", "confirm"))).toEqual({
       ok: false,
       refusal: { reason: "unknown-proposal", id: "covers-both" },
     });
@@ -173,21 +178,21 @@ describe("accept-confirm-all-or-nothing: confirming applies every change of a pr
 describe("correcting, rejecting and leaving pending", () => {
   it("applies the corrected changes in place of the suggested ones, and keeps the suggestion as it was", () => {
     const correct = command("click-1", "correct");
-    const books = accepted(decide(suggested, correct));
+    const books = accepted(decide(suggested(), correct));
 
     expect(only(books)).toEqual({
       id: "covers-both",
       state: "corrected",
       version: 2,
-      changes: coversBoth,
+      changes: coversBoth(),
       decisions: [correct],
     });
-    expect(openBalance(books.ledger, gravel)).toBe(0);
-    expect(openBalance(books.ledger, sand)).toBe(reais(320));
+    expect(openBalance(books.ledger, gravel())).toBe(0);
+    expect(openBalance(books.ledger, sand())).toBe(reais(320));
   });
 
   it("refuses a correction to nothing", () => {
-    expect(decide(suggested, command("click-1", "correct", 1, []))).toEqual({
+    expect(decide(suggested(), command("click-1", "correct", 1, []))).toEqual({
       ok: false,
       refusal: { reason: "no-changes" },
     });
@@ -196,46 +201,46 @@ describe("correcting, rejecting and leaving pending", () => {
   it("refuses a correction whose changes the ledger refuses", () => {
     const unknown: readonly Change[] = [{ kind: "assign-job", payment: "missing", job: "kitchen" }];
 
-    expect(decide(suggested, command("click-1", "correct", 1, unknown))).toEqual({
+    expect(decide(suggested(), command("click-1", "correct", 1, unknown))).toEqual({
       ok: false,
       refusal: { reason: "change-refused", index: 0, refusal: { reason: "unknown-payment", id: "missing" } },
     });
   });
 
   it.each(["reject", "defer"] as const)("records a decision to %s without touching the ledger", (action) => {
-    const books = accepted(decide(suggested, command("click-1", action)));
+    const books = accepted(decide(suggested(), command("click-1", action)));
 
-    expect(books.ledger).toBe(suggested.ledger);
+    expect(books.ledger).toBe(suggested().ledger);
     expect(only(books).decisions).toEqual([command("click-1", action)]);
   });
 
   it("lets a proposal left pending be confirmed later, from its new version", () => {
-    const pending = accepted(decide(suggested, command("click-1", "defer")));
+    const pending = accepted(decide(suggested(), command("click-1", "defer")));
     const books = accepted(decide(pending, command("click-2", "confirm", 2)));
 
     expect(only(books).state).toBe("confirmed");
     expect(only(books).version).toBe(3);
-    expect(available(books.ledger, transfer)).toBe(0);
+    expect(available(books.ledger, transfer())).toBe(0);
   });
 });
 
 describe("accept-confirm-idempotent: confirming the same proposal twice leaves one decision", () => {
-  const confirmed = accepted(decide(suggested, command("click-1", "confirm")));
+  const confirmed = perTest(() => accepted(decide(suggested(), command("click-1", "confirm"))));
 
   it("changes nothing when the same confirmation arrives again", () => {
-    const again = accepted(decide(confirmed, command("click-1", "confirm")));
+    const again = accepted(decide(confirmed(), command("click-1", "confirm")));
 
-    expect(again).toBe(confirmed);
+    expect(again).toBe(confirmed());
     expect(only(again).decisions).toHaveLength(1);
     expect(again.ledger.allocations).toHaveLength(2);
     expect(jobTotals(again.ledger, "contractor", "kitchen")).toEqual(
-      jobTotals(confirmed.ledger, "contractor", "kitchen"),
+      jobTotals(confirmed().ledger, "contractor", "kitchen"),
     );
   });
 
   it("refuses a second, separate confirmation, so the allocations are not applied twice", () => {
-    expect(decide(confirmed, command("click-2", "confirm")).ok).toBe(false);
-    expect(decide(confirmed, command("click-2", "confirm", 2))).toEqual({
+    expect(decide(confirmed(), command("click-2", "confirm")).ok).toBe(false);
+    expect(decide(confirmed(), command("click-2", "confirm", 2))).toEqual({
       ok: false,
       refusal: { reason: "not-allowed", state: "confirmed", action: "confirm" },
     });
@@ -249,7 +254,7 @@ describe("accept-confirm-idempotent: confirming the same proposal twice leaves o
       fc.property(fc.array(attempt, { maxLength: 8 }), (attempts) => {
         const commands = attempts.map((each, index) => command(`click-${index}`, each.action, each.expectedVersion));
         const taken: Command[] = [];
-        let books = suggested;
+        let books = suggested();
         for (const each of commands) {
           const outcome = decide(books, each);
           if (outcome.ok) {
@@ -271,7 +276,7 @@ describe("accept-confirm-idempotent: confirming the same proposal twice leaves o
 
 describe("accept-stale-version-refused: a change made against an outdated version is refused", () => {
   it("refuses a decision made on version 1 once the proposal is at version 2, and says the current version", () => {
-    const pending = accepted(decide(suggested, command("click-1", "defer")));
+    const pending = accepted(decide(suggested(), command("click-1", "defer")));
 
     expect(decide(pending, command("click-2", "reject"))).toEqual({
       ok: false,
@@ -280,14 +285,14 @@ describe("accept-stale-version-refused: a change made against an outdated versio
   });
 
   it("refuses a decision made on a version the proposal has not reached", () => {
-    expect(decide(suggested, command("click-1", "confirm", 2))).toEqual({
+    expect(decide(suggested(), command("click-1", "confirm", 2))).toEqual({
       ok: false,
       refusal: { reason: "stale-version", current: 1 },
     });
   });
 
   it("changes nothing: the proposal can still be decided from its current version", () => {
-    const pending = accepted(decide(suggested, command("click-1", "defer")));
+    const pending = accepted(decide(suggested(), command("click-1", "defer")));
 
     expect(decide(pending, command("click-2", "confirm")).ok).toBe(false);
     expect(only(accepted(decide(pending, command("click-3", "confirm", 2)))).decisions).toHaveLength(2);
@@ -318,7 +323,7 @@ describe("the lifecycle of a proposal", () => {
     const path = paths().get(state) ?? [];
     return path.reduce(
       (books, action, index) => accepted(decide(books, command(`path-${index}`, action, index + 1))),
-      suggested,
+      suggested(),
     );
   }
 
@@ -360,55 +365,63 @@ describe("the lifecycle of a proposal", () => {
 describe("accept-relink-by-decision: bank evidence is linked or replaced by a proposal the operator confirms", () => {
   // The bank's side of the invented Friday: read on Saturday with the R$ 800,00 transfer, and re-read on Monday
   // without it and with two transactions of the same content under other ids. Every identifier is invented.
-  const [received, stage, bill] = fridayMovements as [Movement, Movement, Movement];
-  const reissued = { ...received, transaction: "00000000-0000-4000-8000-000000000106" };
-  const alsoReissued = { ...received, transaction: "00000000-0000-4000-8000-000000000107" };
-  const saturday = accepted(recordImport(emptyBank, reading("saturday", fridayMovements)));
-  const monday = accepted(recordImport(saturday, reading("monday", [reissued, alsoReissued, stage, bill])));
-  const tuesday = accepted(recordImport(monday, reading("tuesday", [received, reissued, alsoReissued, stage, bill])));
+  const received = () => fridayMovements()[0];
+  const stage = () => fridayMovements()[1];
+  const bill = () => fridayMovements()[2];
+  const reissued = perTest(() => ({ ...received(), transaction: "00000000-0000-4000-8000-000000000106" }));
+  const alsoReissued = perTest(() => ({ ...received(), transaction: "00000000-0000-4000-8000-000000000107" }));
+  const saturday = perTest(() => accepted(recordImport(emptyBank, reading("saturday", fridayMovements()))));
+  const monday = perTest(() =>
+    accepted(recordImport(saturday(), reading("monday", [reissued(), alsoReissued(), stage(), bill()]))),
+  );
+  const tuesday = perTest(() =>
+    accepted(recordImport(monday(), reading("tuesday", [received(), reissued(), alsoReissued(), stage(), bill()]))),
+  );
 
   const evidence = (id: string, movement: Movement): BankEvidence => ({
     id,
-    payment: transfer.id,
+    payment: transfer().id,
     source: movement.source,
     transaction: movement.transaction,
   });
-  const first = evidence("first", received);
+  const first = perTest(() => evidence("first", received()));
   const confirm = (books: Books, proposal: string, id = `confirm-${proposal}`) =>
     decide(books, { ...command(id, "confirm"), proposal });
   const proposed = (books: Books, id: string, changes: readonly Change[]) => accepted(suggest(books, { id, changes }));
 
-  const linking = proposed({ ...start, bank: saturday }, "link", [{ kind: "link-bank-evidence", evidence: first }]);
-  const linked = accepted(confirm(linking, "link"));
+  const linking = perTest(() =>
+    proposed({ ...start(), bank: saturday() }, "link", [{ kind: "link-bank-evidence", evidence: first() }]),
+  );
+  const linked = perTest(() => accepted(confirm(linking(), "link")));
   const relink = (id: string, movement: Movement): Change => ({
     kind: "relink-bank-evidence",
     evidence: evidence(id, movement),
-    replaces: first.id,
+    replaces: first().id,
   });
-  const onMonday = proposed({ ...linked, bank: monday }, "relink", [relink("second", reissued)]);
+  const onMonday = perTest(() => proposed({ ...linked(), bank: monday() }, "relink", [relink("second", reissued())]));
 
   it("links nothing while the link is only suggested, and links it once the operator confirms it", () => {
-    expect(linking.ledger).toBe(start.ledger);
-    expect(linked.ledger.bankEvidence).toEqual([first]);
-    expect(bankConfirmation(linked.ledger, linked.bank, transfer.id)).toBe("confirmed");
+    expect(linking().ledger).toBe(start().ledger);
+    expect(linked().ledger.bankEvidence).toEqual([first()]);
+    expect(bankConfirmation(linked().ledger, linked().bank, transfer().id)).toBe("confirmed");
   });
 
   it("replaces the evidence the bank no longer brings once the operator confirms the re-link", () => {
-    const books = accepted(confirm(onMonday, "relink"));
+    const books = accepted(confirm(onMonday(), "relink"));
 
-    expect(books.ledger.bankEvidence).toEqual([first, evidence("second", reissued)]);
-    expect(bankConfirmation(books.ledger, books.bank, transfer.id)).toBe("re-linked");
-    expect(books.ledger.allocations).toEqual(onMonday.ledger.allocations);
+    expect(books.ledger.bankEvidence).toEqual([first(), evidence("second", reissued())]);
+    expect(bankConfirmation(books.ledger, books.bank, transfer().id)).toBe("re-linked");
+    expect(books.ledger.allocations).toEqual(onMonday().ledger.allocations);
   });
 
   it("never changes the bank", () => {
-    expect(linked.bank).toBe(saturday);
-    expect(accepted(confirm(onMonday, "relink")).bank).toBe(monday);
-    expect(accepted(decide(onMonday, { ...command("reject", "reject"), proposal: "relink" })).bank).toBe(monday);
+    expect(linked().bank).toBe(saturday());
+    expect(accepted(confirm(onMonday(), "relink")).bank).toBe(monday());
+    expect(accepted(decide(onMonday(), { ...command("reject", "reject"), proposal: "relink" })).bank).toBe(monday());
   });
 
   it("refuses a re-link confirmed after the bank brought the evidence back, and changes nothing", () => {
-    const books = { ...onMonday, bank: tuesday };
+    const books = { ...onMonday(), bank: tuesday() };
 
     expect(confirm(books, "relink")).toEqual({
       ok: false,
@@ -424,18 +437,18 @@ describe("accept-relink-by-decision: bank evidence is linked or replaced by a pr
   });
 
   it("refuses a second re-link of the same evidence once another was confirmed, and changes nothing", () => {
-    const both = proposed(onMonday, "relink-again", [relink("third", alsoReissued)]);
+    const both = proposed(onMonday(), "relink-again", [relink("third", alsoReissued())]);
     const books = accepted(confirm(both, "relink"));
 
     expect(confirm(books, "relink-again")).toEqual({
       ok: false,
       refusal: { reason: "change-refused", index: 0, refusal: { reason: "stale-evidence", current: "second" } },
     });
-    expect(books.ledger.bankEvidence).toEqual([first, evidence("second", reissued)]);
+    expect(books.ledger.bankEvidence).toEqual([first(), evidence("second", reissued())]);
   });
 
   it("refuses a link confirmed after the bank stopped bringing the transaction", () => {
-    expect(confirm({ ...linking, bank: monday }, "link")).toEqual({
+    expect(confirm({ ...linking(), bank: monday() }, "link")).toEqual({
       ok: false,
       refusal: { reason: "change-refused", index: 0, refusal: { reason: "transaction-missing", since: "monday" } },
     });
