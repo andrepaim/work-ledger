@@ -31,6 +31,14 @@ module.exports = {
       to: { path: "^src/", pathNot: "^src/(core|store|web)/" },
     },
     {
+      name: "connectors-on-core-only",
+      comment:
+        "A connector runs its source tool with Node's built-ins and uses the core, and nothing else: no other part of the application and no package.",
+      severity: "error",
+      from: { path: "^src/connectors/" },
+      to: { pathNot: "^src/(core|connectors)/", dependencyTypesNot: ["core"] },
+    },
+    {
       name: "src-not-to-tests-or-scripts",
       comment: "Shipped code never depends on tests, on development scripts or on the programs that start it.",
       severity: "error",

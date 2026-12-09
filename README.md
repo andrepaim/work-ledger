@@ -23,7 +23,8 @@ The same steps run as `./saytw lint`, `./saytw test`, `./saytw build` and `./say
   randomness of its own, and depends on nothing outside itself. The rules live in `biome.jsonc`, `lint/` and
   `.dependency-cruiser.cjs`.
 - **The store uses the core only.** `src/store/` keeps the records in SQLite and depends on no other part of the
-  application. The pages and the server in `src/web/` use the core and the store.
+  application. The pages and the server in `src/web/` use the core and the store. The connectors in `src/connectors/`
+  run their source tools with Node's built-ins and use the core, and nothing else.
 - **Every acceptance claim has a test.** Each line of `docs/acceptance.md` ends with a `{#accept-...}` identifier that a test
   cites in its title. A claim with no test, or a test citing an identifier that does not exist, fails.
 
@@ -31,6 +32,11 @@ The same steps run as `./saytw lint`, `./saytw test`, `./saytw build` and `./say
 
 `npm run demo` serves the summary of an invented job at <http://127.0.0.1:4320/>. The data is made up, lives in memory and
 is gone when the program stops. The interface is in Portuguese.
+
+`npm run check:saldo [-- from to]` tries the bank connector on the [Saldo](docs/design.md#contracts-with-the-sources)
+installed on this machine, in its read-only mode, for a period given as two `YYYY-MM-DD` dates or, by default, the current
+month. It prints only counts and facts about the read, never a description, amount, identifier or account. It is not one
+of the checks: CI has no Saldo.
 
 ## Setting up a machine
 

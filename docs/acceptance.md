@@ -25,3 +25,8 @@ fails when a claim has no test or a test cites an identifier that is not listed 
 - The summary page shows the invented Friday in Portuguese: R$ 5.800,00 received, of which R$ 5.000,00 contract price and R$ 800,00 reimbursed material; R$ 1.200,00 paid, marked as the contractor's statement; and the advances still to recover. {#accept-summary-shows-friday}
 - The application listens on the loopback address only and answers only requests addressed to it by its own name. {#accept-local-only}
 - What comes from the data is shown on a page as text, never as markup. {#accept-page-shows-data-as-text}
+- Every call to Saldo is made in its read-only mode, and the bank connector refuses to run against a Saldo that lacks it. {#accept-bank-read-only}
+- The bank connector's preflight says when Saldo last completed a synchronisation, or names what a person must fix: Saldo not installed or not answering, too old to have the read-only mode, a database to migrate, or an answer it does not expect. {#accept-bank-preflight}
+- The bank connector keeps only posted movements in BRL, never a forecast, as whole centavos, with the direction taken from the transaction type; it refuses an amount with a fraction of a centavo rather than rounding it, and counts the rows it left out by reason. {#accept-bank-read-posted-brl}
+- A read covers the whole period page by page, and is refused as incomplete unless every page is the one asked for, the total holds from page to page, the rows read equal it, no transaction comes twice, and Saldo's status is the same after the read as before it. {#accept-bank-read-complete}
+- A change in any field the bank connector reads is reported by the field's name, with the row's position, instead of being read wrongly. {#accept-bank-contract-pinned}

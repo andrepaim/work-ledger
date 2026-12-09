@@ -1,0 +1,17 @@
+{
+  "database": "finance.db",
+  "items": 2,
+  "accounts": 3,
+  "transactions": 418,
+  "overrides": 4,
+  "detachedOverlays": 0,
+  "reattachmentCandidates": 0,
+  "ambiguousReattachmentCandidates": 0,
+  "latestSync": {
+    "status": "completed",
+    "startedAt": "2026-01-10T11:58:03.120934+00:00",
+    "completedAt": "2026-01-10T11:58:41.507112+00:00",
+    "error": null
+  },
+  "readOnly": { "turnedOnBy": "--read-only" }
+}

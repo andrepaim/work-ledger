@@ -18,7 +18,8 @@
     "test": "vitest run",
     "mutate": "stryker run",
     "check": "npm run lint && npm test && npm run mutate",
-    "demo": "node bin/demo.ts"
+    "demo": "node bin/demo.ts",
+    "check:saldo": "node bin/check-saldo.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.10",

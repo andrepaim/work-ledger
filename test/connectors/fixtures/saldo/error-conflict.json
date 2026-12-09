@@ -1,0 +1,7 @@
+{
+  "error": {
+    "code": "CONFLICT",
+    "message": "The database schema is behind this version of Saldo. Run saldo migrate, then retry; read commands never migrate.",
+    "details": { "missingMigrations": { "core": [10], "engine": [5] }, "viewsCurrent": false }
+  }
+}

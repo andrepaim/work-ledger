@@ -269,6 +269,12 @@ Confirmed by running Saldo's current line against a migrated copy of a real data
   not reliably agree with it and is not used.
 - `status` is `PENDING` or `POSTED`, `isForecast` flags forecasts, `currency` names the currency, and `counterparty` may be
   absent. The connector reads only posted movements in BRL and converts to centavos with explicit rounding.
+- `--from` and `--to` are both inclusive and are compared with the UTC date of each transaction's instant, so a
+  transaction late in the evening in São Paulo falls on the next day. An unknown `--account` gives an empty result, not
+  an error. With `--json` an error is printed on stderr, not stdout, with a non-zero exit code.
+- A synchronisation writes everything it brings in one transaction, together with the run's completion, and `status`
+  reports the latest run and the number of transactions. The connector asks for the status before and after a read and
+  keeps the read only when the two are the same, so no page comes from a different set of transactions than another.
 
 The connector reads movements in both directions. In the product the source is the contractor's own account, where a
 customer's payment arrives as a credit. In the pilot it is the client's account, where the same payment leaves as a debit.
@@ -378,8 +384,9 @@ nothing reaches. Rules a database can state are constraints as well as code.
 | 3b. Settlements and refunds (done) | Rule 5 and the settlement's lifecycle: close, reopen as a revision, refund. | Claims 13 and 14 |
 | 4. Storage (done) | The SQLite schema with its constraints, and a store that reads the records and writes a change in one transaction. | `accept-store-round-trip`, `accept-store-all-or-nothing`, `accept-store-refuses-invalid-rows` |
 | 5. Summary screen (done) | A local server on the loopback address, the list of jobs and the read-only summary of a job, in Portuguese, and a demonstration over the invented Friday. | `accept-summary-shows-friday`, `accept-local-only`, `accept-page-shows-data-as-text` |
+| 6a. Reading the bank (done) | The Saldo connector, read only: a runner that starts the tool without a shell, a preflight of the installed Saldo, and the read of a period page by page into posted movements in BRL, developed against recorded answers with invented content. `npm run check:saldo` tries it on the real installation and prints only counts. Nothing is stored yet. | `accept-bank-read-only`, `accept-bank-preflight`, `accept-bank-read-posted-brl`, `accept-bank-read-complete`, `accept-bank-contract-pinned` |
 
-After the summary screen the order is coarse and is settled at each review: the bank connector and rule 7; the conversation connector; extraction behind its interface; matching suggestions;
+After the summary screen the order is coarse and is settled at each review: storing the bank movements and rule 7; the conversation connector; extraction behind its interface; matching suggestions;
 the rest of the API and one screen at a time; and the pilot run on a real closed period, with its data kept outside the
 repository.
 
