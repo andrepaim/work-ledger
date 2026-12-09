@@ -1,24 +1,7 @@
-import { type Centavos, centavos } from "../core/money.ts";
+import type { LeftOut, Movement } from "../core/bank.ts";
+import { centavos } from "../core/money.ts";
 import { accepted, type Outcome, refused } from "../core/outcome.ts";
 import type { Run, Unanswered } from "./run.ts";
-
-/** A posted movement in reais on one bank account, as Saldo reported it. */
-export type Movement = {
-  readonly source: "saldo";
-  /** Saldo's identifier for the transaction. Banks reissue transactions, so it is the key of an observation only. */
-  readonly transaction: string;
-  readonly account: string;
-  /** The instant Saldo gives, as it gives it. */
-  readonly date: string;
-  readonly amount: Centavos;
-  /** Whether the money came into the account or went out of it. */
-  readonly direction: "in" | "out";
-  readonly description: string;
-  readonly counterparty: string | undefined;
-};
-
-/** How many rows of the period were not made movements, by reason. A row is counted under the first that applies. */
-export type LeftOut = { readonly forecast: number; readonly pending: number; readonly otherCurrency: number };
 
 /** The movements of a whole period, and how the read went. */
 export type Reading = {
@@ -68,6 +51,7 @@ type Row = {
   readonly isForecast: 0 | 1;
   readonly accountId: string;
   readonly description: string;
+  readonly importedDescription: string;
   readonly counterparty: string | null;
 };
 
@@ -92,6 +76,7 @@ const rowChecks: readonly Check[] = [
   ["isForecast", oneOf(0, 1)],
   ["accountId", isText],
   ["description", isText],
+  ["importedDescription", isText],
   ["counterparty", (value) => value === null || isText(value)],
 ];
 
@@ -295,6 +280,7 @@ function movementOf(row: Row): Movement {
     amount: centavos(inCentavos(row.amount)),
     direction: row.transactionType === "CREDIT" ? "in" : "out",
     description: row.description,
+    bankDescription: row.importedDescription,
     counterparty: row.counterparty ?? undefined,
   };
 }

@@ -1,0 +1,196 @@
+import type { Centavos } from "./money.ts";
+import { accepted, type Outcome, refused } from "./outcome.ts";
+
+/** A posted movement in reais on one bank account, as its source reported it. */
+export type Movement = {
+  readonly source: "saldo";
+  /** The source's identifier for the transaction. Banks reissue transactions, so it is the key of an observation only. */
+  readonly transaction: string;
+  readonly account: string;
+  /** The instant the source gives, as it gives it: `2026-01-09T17:40:01.051Z`. */
+  readonly date: string;
+  readonly amount: Centavos;
+  /** Whether the money came into the account or went out of it. */
+  readonly direction: "in" | "out";
+  /** The description as the source shows it, which its owner or the source itself may have renamed. */
+  readonly description: string;
+  /** The bank's own text for the transaction, which nobody renames. */
+  readonly bankDescription: string;
+  readonly counterparty: string | undefined;
+};
+
+/** How many rows of a read were not made movements, by reason. A row is counted under the first that applies. */
+export type LeftOut = { readonly forecast: number; readonly pending: number; readonly otherCurrency: number };
+
+/** What an import did to the observations in its range. */
+export type ImportResult = {
+  /** Transactions not seen before. */
+  readonly added: number;
+  /** Transactions kept before that came with different content. */
+  readonly changed: number;
+  /** Transactions in the range, kept and present before, that the read no longer brought. */
+  readonly missing: number;
+  /** Transactions that were missing and that the read brought again. */
+  readonly returned: number;
+};
+
+/**
+ * One completed read of a range of days, from `from` to `to` inclusive, as the source counts days. `accounts` are those
+ * asked for, all when empty. `at` is when the source was asked, and `availableUpTo` when it last completed a
+ * synchronisation with the bank, if it says. `rows` and `leftOut` are how many rows it returned and how many of them
+ * were not movements.
+ */
+export type BankImport = {
+  readonly id: string;
+  readonly source: Movement["source"];
+  readonly from: string;
+  readonly to: string;
+  readonly accounts: readonly string[];
+  readonly at: string;
+  readonly availableUpTo: string | undefined;
+  readonly rows: number;
+  readonly leftOut: LeftOut;
+  readonly result: ImportResult;
+};
+
+/**
+ * What is kept about one bank transaction, under its source and transaction id. `missingSince` is the import that first
+ * found it gone, while it is; `previous` holds the earlier contents it had under the same id, oldest first.
+ */
+export type Observation = {
+  readonly movement: Movement;
+  readonly firstImport: string;
+  readonly missingSince: string | undefined;
+  readonly previous: readonly Movement[];
+};
+
+/** Every import made and every bank transaction they brought. Nothing is ever removed from either. */
+export type Bank = {
+  readonly imports: readonly BankImport[];
+  readonly observations: readonly Observation[];
+};
+
+/** A completed read to import: the import without its result, and the movements read. */
+export type ImportRequest = Omit<BankImport, "result"> & { readonly movements: readonly Movement[] };
+
+/** What makes a movement of a request inconsistent with the request. */
+export type MovementFault =
+  | "other-source"
+  | "malformed-date"
+  | "outside-range"
+  | "outside-accounts"
+  | "repeated-transaction"
+  | "amount-not-positive";
+
+export type ImportRefusal =
+  | { readonly reason: "malformed-day"; readonly field: "from" | "to" }
+  | { readonly reason: "range-reversed" }
+  | { readonly reason: MovementFault; readonly transaction: string };
+
+export const emptyBank: Bank = { imports: [], observations: [] };
+
+type Scope = Pick<BankImport, "source" | "from" | "to" | "accounts">;
+
+const day = /^\d{4}-\d{2}-\d{2}$/;
+
+const instant = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
+
+type Condition = (request: ImportRequest, movement: Movement, index: number) => boolean;
+
+/** Each fault, with what the movement at `index` of a request must hold not to have it, in the order checked. */
+const conditions: readonly (readonly [MovementFault, Condition])[] = [
+  ["other-source", (request, movement) => movement.source === request.source],
+  ["malformed-date", (_request, movement) => instant.test(movement.date)],
+  ["outside-range", withinDays],
+  ["outside-accounts", onAccounts],
+  [
+    "repeated-transaction",
+    (request, movement, index) => request.movements.findIndex((other) => sameTransaction(other, movement)) === index,
+  ],
+  ["amount-not-positive", (_request, movement) => movement.amount > 0],
+];
+
+/**
+ * Keeps what a read of a range brought. A transaction not seen before becomes an observation; one already kept takes
+ * the content read, keeping the earlier content if it differs, and is no longer missing. One in the range that the read
+ * did not bring is marked missing since this import, never removed; everything outside the range stays as it was. An
+ * import already recorded changes nothing, and a request that does not hold together is refused.
+ */
+export function recordImport(bank: Bank, request: ImportRequest): Outcome<Bank, ImportRefusal> {
+  if (bank.imports.some((each) => each.id === request.id)) {
+    return accepted(bank);
+  }
+  const refusal = refusalOf(request);
+  if (refusal !== undefined) {
+    return refused(refusal);
+  }
+  const pairs = bank.observations.map((was) => ({ was, now: observed(was, request) }));
+  const added = request.movements
+    .filter((movement) => !bank.observations.some((each) => sameTransaction(each.movement, movement)))
+    .map((movement) => ({ movement, firstImport: request.id, missingSince: undefined, previous: [] }));
+  const result: ImportResult = {
+    added: added.length,
+    changed: pairs.filter(({ was, now }) => now.previous.length > was.previous.length).length,
+    missing: pairs.filter(({ was, now }) => was.missingSince === undefined && now.missingSince !== undefined).length,
+    returned: pairs.filter(({ was, now }) => was.missingSince !== undefined && now.missingSince === undefined).length,
+  };
+  const { movements: _, ...made } = request;
+  return accepted({
+    imports: [...bank.imports, { ...made, result }],
+    observations: [...pairs.map(({ now }) => now), ...added],
+  });
+}
+
+function refusalOf(request: ImportRequest): ImportRefusal | undefined {
+  const field = (["from", "to"] as const).find((each) => !day.test(request[each]));
+  if (field !== undefined) {
+    return { reason: "malformed-day", field };
+  }
+  if (request.from > request.to) {
+    return { reason: "range-reversed" };
+  }
+  for (const [index, movement] of request.movements.entries()) {
+    const fault = conditions.find(([, holds]) => !holds(request, movement, index));
+    if (fault !== undefined) {
+      return { reason: fault[0], transaction: movement.transaction };
+    }
+  }
+  return undefined;
+}
+
+/** The observation after the import of `request`. */
+function observed(observation: Observation, request: ImportRequest): Observation {
+  const movement = request.movements.find((each) => sameTransaction(each, observation.movement));
+  if (movement === undefined) {
+    return inScope(request, observation.movement)
+      ? { ...observation, missingSince: observation.missingSince ?? request.id }
+      : observation;
+  }
+  const previous = sameContent(movement, observation.movement)
+    ? observation.previous
+    : [...observation.previous, observation.movement];
+  return { ...observation, movement, missingSince: undefined, previous };
+}
+
+function inScope(scope: Scope, movement: Movement): boolean {
+  return movement.source === scope.source && withinDays(scope, movement) && onAccounts(scope, movement);
+}
+
+/** Whether the movement's day, the first ten characters of its instant, is within the range. */
+function withinDays(scope: Scope, movement: Movement): boolean {
+  const of = movement.date.slice(0, 10);
+  return scope.from <= of && of <= scope.to;
+}
+
+function onAccounts(scope: Scope, movement: Movement): boolean {
+  return scope.accounts.length === 0 || scope.accounts.includes(movement.account);
+}
+
+function sameTransaction(left: Movement, right: Movement): boolean {
+  return left.source === right.source && left.transaction === right.transaction;
+}
+
+function sameContent(left: Movement, right: Movement): boolean {
+  const other: Readonly<Record<string, unknown>> = right;
+  return Object.entries(left).every(([field, value]) => other[field] === value);
+}

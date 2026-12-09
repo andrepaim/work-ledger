@@ -156,8 +156,8 @@ client and the contractor is one payment, even when both later supply their own 
 |---|---|
 | Business, job and participation | The job's customer, covered period, participants and roles. A stage is optional and, when present, holds the **agreed amount**, which is what answers "how much is left to receive for this stage". |
 | Party | A person or company that pays, receives, sells or provides a service. It holds the identifiers by which it appears in the sources: name on the statement, tax number when available, payment key, phone and chat name. A transfer received in a third person's account becomes one more identifier of the party once the operator confirms it. |
-| Source and scope | Owner, connector, local reference of the account or conversation, and the authorised range. Each import records its range, the time of the query and the result. |
-| Evidence | Source, external key, version, date, minimal fields, reference to the attachment, and whether it is private or assigned to the job. A message, a document and a statement line can all support the same fact. |
+| Source and scope | Owner, connector, local reference of the account or conversation, and the authorised range. Each import records its range and the accounts asked for, the time of the query, when the source last completed a synchronisation with the bank, how many rows it returned and left out, and the result: transactions added, changed, found missing and returned. |
+| Evidence | Source, external key, version, date, minimal fields, reference to the attachment, and whether it is private or assigned to the job. A message, a document and a statement line can all support the same fact. A bank transaction is kept as an observation under its source and transaction id, with the import that first brought it, the import that first found it gone while it is, and in place of a version the earlier contents it had under the same id. |
 | Economic item | A purchase, a service or a contract instalment: amount, category, stage, date of the fact, who bears the cost, supplier and evidence. A purchase may have several lines when categories differ. |
 | Obligation | Debtor, creditor, purpose, recognised amount and originating item. Every obligation comes from a proposal the operator confirms, never straight from extraction. The pilot's three triggers are a reimbursement request tied to an item, the charging of a stage instalment, and the recording of a service performed. The stage's agreed amount is a ceiling for reference and becomes an obligation only as instalments are charged. |
 | Payment | Payer, receiver, amount, currency, date, origin of the confirmation and evidence. A declared cash payment fits here too. The payment has its own identity in the application; the bank transaction is evidence for it and can be replaced by another without losing the allocations. |
@@ -189,9 +189,9 @@ this Friday" are both answerable. The interface uses the job's time zone, initia
    it expects. Repeating the click or reprocessing the batch keeps the earlier decision.
 7. When a re-read of the bank source no longer brings the transaction supporting a confirmed payment, the payment and its
    allocations stay, and the payment is shown as "bank confirmation to re-link". If the same range brings a new transaction
-   on the same account, with the same amount, direction and description, dated within five days of the earlier one, the
-   system proposes replacing the evidence. With more than one candidate the operator decides. Nothing is re-linked
-   automatically and nothing is re-linked on amount alone.
+   on the same account, with the same amount, direction and bank's own description (not the one its owner or Saldo may
+   have renamed), dated within five days of the earlier one, the system proposes replacing the evidence. With more than
+   one candidate the operator decides. Nothing is re-linked automatically and nothing is re-linked on amount alone.
 8. A confirmed payment with no matching obligation stays as the party's advance, with an available amount. When the
    obligation is created, the system proposes the allocation. This is the deposit in the second example.
 
@@ -232,7 +232,7 @@ flowchart LR
 |---|---|---|
 | **Core** | The financial model: validation, allocation arithmetic, the job's totals, lifecycles, matching candidates. Pure functions over values; time, identifiers and randomness come in as arguments. | Nothing |
 | **Store** | The SQLite schema and the transactions that read and write it. The rules of section 4 that a database can express are constraints, so no code path can break them: those about one row, and about a row and the one it refers to. Rules about sums across rows, such as rule 1, are checked by the core before anything is written. | Core |
-| **Connectors** | Run the source tools, page through results, and return observations with source id, date, permitted fields and availability. A change in a tool is contained here. | Core |
+| **Connectors** | Run the source tools, page through results, and return what they read with source id, date, permitted fields and availability, which the core keeps as observations. A change in a tool is contained here. | Core |
 | **Extraction** | Reads the selected text, images and PDFs and returns structured fields, each with the excerpt or page supporting it and a mark on what was unreadable. Runs on the operator's own ChatGPT plan, behind an interface, with a scripted stand-in for tests. | Core |
 | **API and screens** | Serve the summary and the detail, show permitted evidence, and take decisions. Only the backend reaches connectors, files and the database. | Core, store |
 
@@ -240,8 +240,9 @@ The build checks these dependencies: a core module that imports a Node built-in,
 application fails `lint`, as does any use of the clock, the environment, the network, the console or randomness there.
 Keeping the model pure is what lets it be tested exhaustively and replayed: the same inputs always give the same result.
 
-The import runs inside the backend process and is idempotent: every observation is stored under its source key, and
-importing the same range twice gives the same result. A week has tens of messages and movements, so an interrupted import is
+The import runs inside the backend process and is idempotent: every observation is stored under its source key,
+importing the same reading twice leaves the observations as the first import left them, and repeating an import already
+recorded changes nothing. A week has tens of messages and movements, so an interrupted import is
 redone from the start of the range. Selected attachments live in a private directory referenced by the database.
 
 ### Contracts with the sources
@@ -269,6 +270,8 @@ Confirmed by running Saldo's current line against a migrated copy of a real data
   not reliably agree with it and is not used.
 - `status` is `PENDING` or `POSTED`, `isForecast` flags forecasts, `currency` names the currency, and `counterparty` may be
   absent. The connector reads only posted movements in BRL and converts to centavos with explicit rounding.
+- `description` is the text Saldo shows, which its owner or Saldo's enrichment can rename; `importedDescription` is the
+  bank's own text. They differ in a small share of rows. The connector keeps both, and rule 7 compares the bank's.
 - `--from` and `--to` are both inclusive and are compared with the UTC date of each transaction's instant, so a
   transaction late in the evening in São Paulo falls on the next day. An unknown `--account` gives an empty result, not
   an error. With `--json` an error is printed on stderr, not stdout, with a non-zero exit code.
@@ -300,8 +303,12 @@ tied to the same message. Audio messages are imported as evidence to listen to, 
 
 **Input.** The operator picks the job, the owner of the source, the source and the dates. Each observation is stored under a
 uniqueness key: source and transaction id for the bank; session, conversation and message id for chat. The import reads the
-whole range and writes it in one database transaction, so an interruption leaves nothing half-written. A re-read of the same
-range compares identifiers with the previous read and applies rule 7 to the ones that disappeared.
+whole range and writes it in one database transaction, so an interruption leaves nothing half-written. A re-read compares
+the transactions it brings with those kept in its scope, its days and accounts: one it no longer brings is marked missing
+since that import and never deleted, one that comes back is no longer missing, and one that comes with other content keeps
+the earlier content. Rule 7 applies to the payments that a missing transaction supports. An import that does not hold
+together, with a movement outside its range or accounts, a transaction twice, a malformed date or an amount that is not
+positive, is refused whole.
 
 **Extraction.** The agent runs on the operator's own ChatGPT plan: the operator signs in with ChatGPT once, and there is no
 API key and no separate bill. It receives the messages and documents of the job and period being imported, as they are:
@@ -321,8 +328,9 @@ help recognise the same attachment. Documents with the same amount in different 
 separate until there is enough evidence.
 
 **Failures.** One import runs per source at a time. A disconnected session, unavailable media, an invalid model response and
-a failed bank read each have a visible state per source or item. Valid items of a batch stay available. An absence in a
-partial page never removes a payment. Human corrections survive new extractions; if the evidence changes in an incompatible
+a failed bank read each have a visible state per source or item. Valid items of a batch stay available. The bank connector
+refuses a read it cannot hold complete, so an absence in a partial page never reaches the import, and an absence the import
+does see is marked on the observation, never applied as a deletion: it never removes a payment. Human corrections survive new extractions; if the evidence changes in an incompatible
 way, a new review item is opened.
 
 | Situation | Expected behaviour |
@@ -385,8 +393,9 @@ nothing reaches. Rules a database can state are constraints as well as code.
 | 4. Storage (done) | The SQLite schema with its constraints, and a store that reads the records and writes a change in one transaction. | `accept-store-round-trip`, `accept-store-all-or-nothing`, `accept-store-refuses-invalid-rows` |
 | 5. Summary screen (done) | A local server on the loopback address, the list of jobs and the read-only summary of a job, in Portuguese, and a demonstration over the invented Friday. | `accept-summary-shows-friday`, `accept-local-only`, `accept-page-shows-data-as-text` |
 | 6a. Reading the bank (done) | The Saldo connector, read only: a runner that starts the tool without a shell, a preflight of the installed Saldo, and the read of a period page by page into posted movements in BRL, developed against recorded answers with invented content. `npm run check:saldo` tries it on the real installation and prints only counts. Nothing is stored yet. | `accept-bank-read-only`, `accept-bank-preflight`, `accept-bank-read-posted-brl`, `accept-bank-read-complete`, `accept-bank-contract-pinned` |
+| 6b. Keeping what a bank read brings (done) | Bank movements in the core and the store: each import of a range is recorded with its result, each transaction is kept once as an observation under its source and id, an absence in the range is marked and never deleted, a change keeps the earlier content, and an import that does not hold together is refused. The connector also reads the bank's own description. A second migration step adds the two tables. Nothing yet calls the connector and the store together, and no payment is linked to an observation. | `accept-bank-import-idempotent`, `accept-bank-absence-is-marked`, `accept-bank-change-keeps-history`, `accept-bank-import-consistent`, `accept-store-migrates` |
 
-After the summary screen the order is coarse and is settled at each review: storing the bank movements and rule 7; the conversation connector; extraction behind its interface; matching suggestions;
+After the summary screen the order is coarse and is settled at each review: rule 7, linking a confirmed payment to its bank observation and proposing a re-link; the conversation connector; extraction behind its interface; matching suggestions;
 the rest of the API and one screen at a time; and the pilot run on a real closed period, with its data kept outside the
 repository.
 

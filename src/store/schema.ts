@@ -91,4 +91,43 @@ export const migrations: readonly string[] = [
     UNIQUE (settlement, number)
   ) STRICT;
   `,
+  `
+  CREATE TABLE bank_imports (
+    position                INTEGER PRIMARY KEY,
+    id                      TEXT NOT NULL UNIQUE,
+    source                  TEXT NOT NULL,
+    from_day                TEXT NOT NULL CHECK (from_day GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'),
+    to_day                  TEXT NOT NULL CHECK (to_day GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'),
+    accounts                TEXT NOT NULL CHECK (json_valid(accounts)),
+    at                      TEXT NOT NULL,
+    available_up_to         TEXT,
+    rows_read               INTEGER NOT NULL CHECK (rows_read >= 0),
+    left_out_forecast       INTEGER NOT NULL CHECK (left_out_forecast >= 0),
+    left_out_pending        INTEGER NOT NULL CHECK (left_out_pending >= 0),
+    left_out_other_currency INTEGER NOT NULL CHECK (left_out_other_currency >= 0),
+    added                   INTEGER NOT NULL CHECK (added >= 0),
+    changed                 INTEGER NOT NULL CHECK (changed >= 0),
+    missing                 INTEGER NOT NULL CHECK (missing >= 0),
+    returned                INTEGER NOT NULL CHECK (returned >= 0),
+    CHECK (from_day <= to_day)
+  ) STRICT;
+
+  CREATE TABLE bank_observations (
+    position         INTEGER PRIMARY KEY,
+    source           TEXT NOT NULL,
+    transaction_id   TEXT NOT NULL,
+    account          TEXT NOT NULL,
+    date             TEXT NOT NULL
+                     CHECK (date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9]Z'),
+    amount           INTEGER NOT NULL CHECK (amount > 0),
+    direction        TEXT NOT NULL CHECK (direction IN ('in', 'out')),
+    description      TEXT NOT NULL,
+    bank_description TEXT NOT NULL,
+    counterparty     TEXT,
+    first_import     TEXT NOT NULL REFERENCES bank_imports (id),
+    missing_since    TEXT REFERENCES bank_imports (id),
+    previous         TEXT NOT NULL CHECK (json_valid(previous)),
+    UNIQUE (source, transaction_id)
+  ) STRICT;
+  `,
 ];

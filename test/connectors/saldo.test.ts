@@ -1,7 +1,7 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { type Movement, preflight, readPeriod, readSettled } from "../../src/connectors/saldo.ts";
-import { centavos } from "../../src/core/money.ts";
+import { preflight, readPeriod, readSettled } from "../../src/connectors/saldo.ts";
+import { fridayMovements } from "../core/support.ts";
 import {
   failed,
   friday,
@@ -26,40 +26,6 @@ const statusWith = (changes: Json) => printed({ ...status, ...changes });
 const sync = status["latestSync"] as Json;
 const fridayOnly = () => printed(friday);
 const read = (rows: readonly unknown[]) => readPeriod(scripted(holding(rows)).run, fridayWeek);
-
-/** The movements the Friday's posted transactions in reais become. */
-const fridayMovements: readonly Movement[] = [
-  {
-    source: "saldo",
-    transaction: "00000000-0000-4000-8000-000000000103",
-    account: "00000000-0000-4000-8000-0000000000a1",
-    date: "2026-01-09T17:40:01.051Z",
-    amount: centavos(800_00),
-    direction: "in",
-    description: "Pix recebido de Cliente Inventado",
-    counterparty: "Cliente Inventado",
-  },
-  {
-    source: "saldo",
-    transaction: "00000000-0000-4000-8000-000000000104",
-    account: "00000000-0000-4000-8000-0000000000a1",
-    date: "2026-01-09T17:52:13.207Z",
-    amount: centavos(5_000_00),
-    direction: "in",
-    description: "Pix recebido de Cliente Inventado",
-    counterparty: "Cliente Inventado",
-  },
-  {
-    source: "saldo",
-    transaction: "00000000-0000-4000-8000-000000000105",
-    account: "00000000-0000-4000-8000-0000000000a1",
-    date: "2026-01-09T21:05:30.000Z",
-    amount: centavos(89_90),
-    direction: "out",
-    description: "Pagamento de boleto inventado",
-    counterparty: undefined,
-  },
-];
 
 describe("accept-bank-read-only: every call to Saldo is made in its read-only mode", () => {
   it("asks for the status in read-only mode, with JSON output", async () => {
@@ -325,7 +291,13 @@ describe("accept-bank-read-posted-brl: only posted movements in reais are kept, 
       fc.asyncProperty(fc.array(kind, { minLength: 1, maxLength: 20 }), count, async (kinds, size) => {
         const rows = Array.from({ length: size }, (_, index) => {
           const { cents, ...fields } = kinds[index % kinds.length] as (typeof kinds)[number];
-          return fridayRow(2, { ...fields, id: invented(index), amount: cents / 100, description: `row ${index}` });
+          return fridayRow(2, {
+            ...fields,
+            id: invented(index),
+            amount: cents / 100,
+            description: `row ${index}`,
+            importedDescription: `ROW ${index}`,
+          });
         });
         const kept = rows.filter(
           (row) => row["status"] === "POSTED" && row["currency"] === "BRL" && !row["isForecast"],
@@ -344,6 +316,7 @@ describe("accept-bank-read-posted-brl: only posted movements in reais are kept, 
               amount: Math.round((row["amount"] as number) * 100),
               direction: row["transactionType"] === "CREDIT" ? "in" : "out",
               description: row["description"],
+              bankDescription: row["importedDescription"],
               counterparty: row["counterparty"] ?? undefined,
             })),
           );
@@ -550,6 +523,7 @@ describe("accept-bank-contract-pinned: a change in a field the connector reads i
     "isForecast",
     "accountId",
     "description",
+    "importedDescription",
     "counterparty",
   ];
 
@@ -569,6 +543,7 @@ describe("accept-bank-contract-pinned: a change in a field the connector reads i
     ["isForecast", false],
     ["accountId", ["a1"]],
     ["description", null],
+    ["importedDescription", 7],
     ["counterparty", { name: "Cliente" }],
   ])("names %s when it has the wrong type", async (field, value) => {
     expect(await read([fridayRow(2, { [field]: value })])).toEqual(unexpected(`rows[0].${field}`));

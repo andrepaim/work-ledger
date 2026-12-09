@@ -1,3 +1,4 @@
+import { emptyBank } from "../core/bank.ts";
 import { centavos } from "../core/money.ts";
 import type { Records } from "../store/rows.ts";
 
@@ -70,4 +71,5 @@ export const friday: Records = {
   },
   proposals: [],
   settlements: [],
+  bank: emptyBank,
 };

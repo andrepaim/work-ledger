@@ -1,19 +1,22 @@
+import { type Bank, type BankImport, emptyBank, type Movement, type Observation } from "../core/bank.ts";
 import type { Allocation, Ledger, Purpose, Refund } from "../core/ledger.ts";
 import { centavos } from "../core/money.ts";
 import type { Action, Change, Command, Proposal, ProposalState } from "../core/proposals.ts";
 import type { Line, Settlement, SettlementState } from "../core/settlements.ts";
 
-/** Everything the application keeps: the ledger, the proposals about it, and the settlements. */
+/** Everything the application keeps: the ledger, the proposals about it, the settlements, and what bank reads brought. */
 export type Records = {
   readonly ledger: Ledger;
   readonly proposals: readonly Proposal[];
   readonly settlements: readonly Settlement[];
+  readonly bank: Bank;
 };
 
 export const emptyRecords: Records = {
   ledger: { payments: [], obligations: [], allocations: [], withdrawals: [], refunds: [] },
   proposals: [],
   settlements: [],
+  bank: emptyBank,
 };
 
 type PaymentRow = {
@@ -69,6 +72,39 @@ type ClosedRevisionRow = {
   readonly lines: string;
 };
 
+type BankImportRow = {
+  readonly id: string;
+  readonly source: BankImport["source"];
+  readonly from_day: string;
+  readonly to_day: string;
+  readonly accounts: string;
+  readonly at: string;
+  readonly available_up_to: string | null;
+  readonly rows_read: number;
+  readonly left_out_forecast: number;
+  readonly left_out_pending: number;
+  readonly left_out_other_currency: number;
+  readonly added: number;
+  readonly changed: number;
+  readonly missing: number;
+  readonly returned: number;
+};
+
+type BankObservationRow = {
+  readonly source: Movement["source"];
+  readonly transaction_id: string;
+  readonly account: string;
+  readonly date: string;
+  readonly amount: number;
+  readonly direction: Movement["direction"];
+  readonly description: string;
+  readonly bank_description: string;
+  readonly counterparty: string | null;
+  readonly first_import: string;
+  readonly missing_since: string | null;
+  readonly previous: string;
+};
+
 /** The records as rows, one list per table. The names are the tables' and the fields are their columns. */
 export type Rows = {
   readonly payments: readonly PaymentRow[];
@@ -80,9 +116,11 @@ export type Rows = {
   readonly decisions: readonly DecisionRow[];
   readonly settlements: readonly SettlementRow[];
   readonly closed_revisions: readonly ClosedRevisionRow[];
+  readonly bank_imports: readonly BankImportRow[];
+  readonly bank_observations: readonly BankObservationRow[];
 };
 
-export function toRows({ ledger, proposals, settlements }: Records): Rows {
+export function toRows({ ledger, proposals, settlements, bank }: Records): Rows {
   return {
     payments: ledger.payments.map(({ job, ...payment }) => ({ ...payment, job: job ?? null })),
     obligations: ledger.obligations.map(({ purpose, ...obligation }) =>
@@ -117,6 +155,8 @@ export function toRows({ ledger, proposals, settlements }: Records): Rows {
         lines: JSON.stringify(lines),
       })),
     ),
+    bank_imports: bank.imports.map(importRow),
+    bank_observations: bank.observations.map(observationRow),
   };
 }
 
@@ -160,6 +200,10 @@ export function fromRows(rows: Rows): Records {
           lines: JSON.parse(revision.lines) as readonly Line[],
         })),
     })),
+    bank: {
+      imports: rows.bank_imports.map(bankImport),
+      observations: rows.bank_observations.map(observation),
+    },
   };
 }
 
@@ -177,4 +221,73 @@ function command(row: DecisionRow): Command {
   return row.action === "correct"
     ? { ...decision, action: row.action, changes: JSON.parse(row.changes) as readonly Change[] }
     : { ...decision, action: row.action };
+}
+
+function importRow(made: BankImport): BankImportRow {
+  const { from, to, accounts, availableUpTo, rows, leftOut, result, ...rest } = made;
+  return {
+    ...rest,
+    from_day: from,
+    to_day: to,
+    accounts: JSON.stringify(accounts),
+    available_up_to: availableUpTo ?? null,
+    rows_read: rows,
+    left_out_forecast: leftOut.forecast,
+    left_out_pending: leftOut.pending,
+    left_out_other_currency: leftOut.otherCurrency,
+    ...result,
+  };
+}
+
+function bankImport(row: BankImportRow): BankImport {
+  const { id, source, at, added, changed, missing, returned } = row;
+  return {
+    id,
+    source,
+    from: row.from_day,
+    to: row.to_day,
+    accounts: JSON.parse(row.accounts) as readonly string[],
+    at,
+    availableUpTo: row.available_up_to ?? undefined,
+    rows: row.rows_read,
+    leftOut: {
+      forecast: row.left_out_forecast,
+      pending: row.left_out_pending,
+      otherCurrency: row.left_out_other_currency,
+    },
+    result: { added, changed, missing, returned },
+  };
+}
+
+function observationRow({ movement, firstImport, missingSince, previous }: Observation): BankObservationRow {
+  const { transaction, bankDescription, counterparty, ...rest } = movement;
+  return {
+    ...rest,
+    transaction_id: transaction,
+    bank_description: bankDescription,
+    counterparty: counterparty ?? null,
+    first_import: firstImport,
+    missing_since: missingSince ?? null,
+    previous: JSON.stringify(previous),
+  };
+}
+
+function observation(row: BankObservationRow): Observation {
+  const { source, account, date, direction, description } = row;
+  return {
+    movement: {
+      source,
+      transaction: row.transaction_id,
+      account,
+      date,
+      amount: centavos(row.amount),
+      direction,
+      description,
+      bankDescription: row.bank_description,
+      counterparty: row.counterparty ?? undefined,
+    },
+    firstImport: row.first_import,
+    missingSince: row.missing_since ?? undefined,
+    previous: JSON.parse(row.previous) as readonly Movement[],
+  };
 }

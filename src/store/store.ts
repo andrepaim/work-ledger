@@ -34,6 +34,40 @@ const tables: Readonly<Record<keyof Rows, { readonly key: readonly string[]; rea
   decisions: { key: ["proposal", "id"], rest: ["expected_version", "author", "at", "action", "changes"] },
   settlements: { key: ["id"], rest: ["job", "state", "revision", "reason"] },
   closed_revisions: { key: ["settlement", "number"], rest: ["reason", "lines"] },
+  bank_imports: {
+    key: ["id"],
+    rest: [
+      "source",
+      "from_day",
+      "to_day",
+      "accounts",
+      "at",
+      "available_up_to",
+      "rows_read",
+      "left_out_forecast",
+      "left_out_pending",
+      "left_out_other_currency",
+      "added",
+      "changed",
+      "missing",
+      "returned",
+    ],
+  },
+  bank_observations: {
+    key: ["source", "transaction_id"],
+    rest: [
+      "account",
+      "date",
+      "amount",
+      "direction",
+      "description",
+      "bank_description",
+      "counterparty",
+      "first_import",
+      "missing_since",
+      "previous",
+    ],
+  },
 };
 
 const names = Object.keys(tables) as readonly (keyof Rows)[];
@@ -93,6 +127,8 @@ function read(connection: Connection): Records {
     decisions: select("decisions"),
     settlements: select("settlements"),
     closed_revisions: select("closed_revisions"),
+    bank_imports: select("bank_imports"),
+    bank_observations: select("bank_observations"),
   });
 }
 

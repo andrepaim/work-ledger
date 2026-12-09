@@ -4,6 +4,7 @@ import { join } from "node:path";
 import Database from "better-sqlite3";
 import fc from "fast-check";
 import { afterAll, describe, expect, it } from "vitest";
+import { type Bank, type Movement, recordImport } from "../../src/core/bank.ts";
 import {
   allocate,
   assignJob,
@@ -17,8 +18,9 @@ import { centavos } from "../../src/core/money.ts";
 import { accepted, type Outcome, refused } from "../../src/core/outcome.ts";
 import { type Action, type Books, type Change, type Command, decide, suggest } from "../../src/core/proposals.ts";
 import { close, newSettlement, reopen, type Settlement } from "../../src/core/settlements.ts";
+import { migrations } from "../../src/store/schema.ts";
 import { emptyRecords, openStore, type Records } from "../../src/store/store.ts";
-import { allocation, ledgerOf, owed, paid, reais } from "../core/support.ts";
+import { allocation, fridayMovements, ledgerOf, owed, paid, reading, reais, someReading } from "../core/support.ts";
 
 // Every database here is created for the test, in memory or in a temporary folder, and holds invented data only.
 
@@ -60,6 +62,13 @@ const onSettlement =
       : outcome;
   };
 
+const onBank =
+  (change: (bank: Bank) => Outcome<Bank, unknown>): Step =>
+  (records) => {
+    const outcome = change(records.bank);
+    return outcome.ok ? accepted({ ...records, bank: outcome.value }) : outcome;
+  };
+
 const openSettlement =
   (id: string, job: string): Step =>
   (records) =>
@@ -67,7 +76,9 @@ const openSettlement =
       ? refused("settlement exists")
       : accepted({ ...records, settlements: [...records.settlements, newSettlement(id, job)] });
 
-// The invented Friday, built through a proposal a person confirmed and closed as a settlement that was then reopened.
+// The invented Friday, built through a proposal a person confirmed and closed as a settlement that was then reopened,
+// and its week as the bank brought it: read on Saturday, re-read on Monday without the R$ 800,00 and with the
+// R$ 5.000,00 renamed, and re-read on Tuesday with the R$ 800,00 again.
 
 const gravel = owed("gravel", 480, { purpose: { kind: "reimbursement", item: "gravel-receipt" } });
 const sand = owed("sand", 320, { purpose: { kind: "reimbursement", item: "sand-receipt" } });
@@ -82,6 +93,15 @@ const click = (id: string, proposal: string, action: Action, expectedVersion = 1
   at: "2026-01-09T18:00:00-03:00",
   action,
 });
+
+const [transfer, stageTransfer, bill] = fridayMovements as [Movement, Movement, Movement];
+const renamed = { ...stageTransfer, description: "Etapa 1 da reforma" };
+const saturdayRead = reading("saturday", fridayMovements, {
+  rows: 5,
+  leftOut: { forecast: 0, pending: 1, otherCurrency: 1 },
+});
+const mondayRead = reading("monday", [renamed, bill], { accounts: [transfer.account], availableUpTo: undefined });
+const tuesdayRead = reading("tuesday", [transfer, renamed, bill], { at: "2026-01-13T12:00:00.000Z" });
 
 const fridaySteps: readonly Step[] = [
   onLedger(() => accepted(ledgerOf([reimbursed, instalment], [gravel, sand, stage]))),
@@ -116,6 +136,9 @@ const fridaySteps: readonly Step[] = [
   onLedger((ledger) => recordRefund(ledger, { id: "returned", payment: "reimbursed", amount: reais(320) })),
   onSettlement("friday", (_ledger, settlement) => reopen(settlement, { revision: 1, reason: "sand was returned" })),
   onSettlement("friday", (ledger, settlement) => close(ledger, settlement, { revision: 2, obligations: ["gravel"] })),
+  onBank((bank) => recordImport(bank, saturdayRead)),
+  onBank((bank) => recordImport(bank, mondayRead)),
+  onBank((bank) => recordImport(bank, tuesdayRead)),
 ];
 
 function run(steps: readonly Step[], records = emptyRecords): Records {
@@ -136,6 +159,7 @@ describe("accept-store-round-trip: what is written to the database is read back 
       ledger: { payments: [], obligations: [], allocations: [], withdrawals: [], refunds: [] },
       proposals: [],
       settlements: [],
+      bank: { imports: [], observations: [] },
     });
     store.close();
   });
@@ -159,6 +183,12 @@ describe("accept-store-round-trip: what is written to the database is read back 
     expect(expected).toEqual(friday);
     expect(friday.proposals.map((each) => each.state)).toEqual(["confirmed", "corrected"]);
     expect(friday.settlements[0]?.closed).toHaveLength(2);
+    expect(friday.bank.imports.map((each) => each.result)).toEqual([
+      { added: 3, changed: 0, missing: 0, returned: 0 },
+      { added: 0, changed: 1, missing: 1, returned: 0 },
+      { added: 0, changed: 0, missing: 0, returned: 1 },
+    ]);
+    expect(friday.bank.observations.map((each) => each.previous)).toEqual([[], [stageTransfer], []]);
     expect(reopened.read()).toEqual(friday);
     reopened.close();
   });
@@ -189,6 +219,38 @@ describe("accept-store-round-trip: what is written to the database is read back 
       { ok: true, value: run(steps.slice(0, 1)) },
       { ok: true, value: run(steps) },
     ]);
+    store.close();
+  });
+
+  it("reads back each import and observation as the core left it, with what is absent kept absent", () => {
+    const store = openStore(":memory:");
+    for (const step of fridaySteps) {
+      store.change(step);
+    }
+
+    expect(store.read().bank).toEqual(run(fridaySteps).bank);
+    expect(store.read().bank.imports.map((each) => each.availableUpTo)).toEqual([
+      "2026-01-10T11:58:41.507112+00:00",
+      undefined,
+      "2026-01-10T11:58:41.507112+00:00",
+    ]);
+    expect(store.read().bank.observations.map((each) => each.movement.counterparty)).toEqual([
+      "Cliente Inventado",
+      "Cliente Inventado",
+      undefined,
+    ]);
+    store.close();
+  });
+
+  it("reads back an observation missing since an import, as it was marked", () => {
+    const store = openStore(":memory:");
+    const steps = fridaySteps.slice(0, -1);
+    for (const step of steps) {
+      store.change(step);
+    }
+
+    expect(store.read()).toEqual(run(steps));
+    expect(store.read().bank.observations[0]).toMatchObject({ missingSince: "monday", firstImport: "saturday" });
     store.close();
   });
 
@@ -269,6 +331,9 @@ describe("accept-store-round-trip: what is written to the database is read back 
       fc
         .tuple(settlement, revision)
         .map(([id, at]) => onSettlement(id, (_ledger, each) => reopen(each, { revision: at, reason: "a correction" }))),
+      fc
+        .tuple(fc.nat(5), someReading)
+        .map(([n, request]) => onBank((bank) => recordImport(bank, { ...request, id: `b${n}` }))),
     );
 
     fc.assert(
@@ -341,6 +406,18 @@ describe("accept-store-all-or-nothing: a change is written whole, or not at all"
     expect(store.read()).toEqual(before);
     store.close();
   });
+
+  it("refuses a change that would drop a bank observation already stored", () => {
+    const store = openStore(":memory:");
+    store.change(onBank((bank) => recordImport(bank, saturdayRead)));
+    const before = store.read();
+    const dropping: Step = (records) =>
+      accepted({ ...records, bank: { ...records.bank, observations: records.bank.observations.slice(1) } });
+
+    expect(() => store.change(dropping)).toThrow("bank_observations: a stored row is missing from the new records");
+    expect(store.read()).toEqual(before);
+    store.close();
+  });
 });
 
 describe("accept-store-refuses-invalid-rows: the database refuses rows that break the rules it can state", () => {
@@ -372,6 +449,37 @@ describe("accept-store-refuses-invalid-rows: the database refuses rows that brea
     },
     settlements: { id: "s", job: "kitchen", state: "open", revision: 1, reason: null },
     closed_revisions: { settlement: "friday", number: 3, reason: null, lines: "[]" },
+    bank_imports: {
+      id: "b",
+      source: "saldo",
+      from_day: "2026-01-05",
+      to_day: "2026-01-05",
+      accounts: "[]",
+      at: "2026-01-14T12:00:00.000Z",
+      available_up_to: null,
+      rows_read: 0,
+      left_out_forecast: 0,
+      left_out_pending: 0,
+      left_out_other_currency: 0,
+      added: 0,
+      changed: 0,
+      missing: 0,
+      returned: 0,
+    },
+    bank_observations: {
+      source: "saldo",
+      transaction_id: "00000000-0000-4000-8000-000000000106",
+      account: "00000000-0000-4000-8000-0000000000a1",
+      date: "2026-01-09T18:00:00.000Z",
+      amount: 1,
+      direction: "out",
+      description: "Tarifa inventada",
+      bank_description: "TARIFA INVENTADA",
+      counterparty: null,
+      first_import: "saturday",
+      missing_since: "monday",
+      previous: "[]",
+    },
   };
 
   /** A database holding the invented Friday, opened directly, the way another program or a person could. */
@@ -450,11 +558,112 @@ describe("accept-store-refuses-invalid-rows: the database refuses rows that brea
     ["a closed version of a settlement that does not exist", "closed_revisions", { settlement: "missing" }],
     ["a second closed version under the same number", "closed_revisions", { number: 1 }],
     ["a closed version whose lines are not valid JSON", "closed_revisions", { lines: "[" }],
+    ["a second import under the same identifier", "bank_imports", { id: "monday" }],
+    ["an import whose first day is not a day", "bank_imports", { from_day: "1-01-05" }],
+    ["an import whose first day carries a time", "bank_imports", { from_day: "2026-01-04T00:00" }],
+    ["an import whose last day is not a day", "bank_imports", { to_day: "2026-01-1x" }],
+    ["an import whose last day carries a time", "bank_imports", { to_day: "2026-01-05T23:59" }],
+    ["an import that ends before it starts", "bank_imports", { from_day: "2026-01-06" }],
+    ["an import whose accounts are not valid JSON", "bank_imports", { accounts: "[" }],
+    ["an import with a negative number of rows read", "bank_imports", { rows_read: -1 }],
+    ["an import with a fraction of a row read", "bank_imports", { rows_read: 0.5 }],
+    ["an import with a negative number of forecasts left out", "bank_imports", { left_out_forecast: -1 }],
+    ["an import with a negative number of pending rows left out", "bank_imports", { left_out_pending: -1 }],
+    ["an import with a negative number of rows in another currency", "bank_imports", { left_out_other_currency: -1 }],
+    ["an import that added a negative number", "bank_imports", { added: -1 }],
+    ["an import that changed a negative number", "bank_imports", { changed: -1 }],
+    ["an import that found a negative number missing", "bank_imports", { missing: -1 }],
+    ["an import that found a negative number returned", "bank_imports", { returned: -1 }],
+    ["a second observation of the same transaction", "bank_observations", { transaction_id: transfer.transaction }],
+    ["an observation whose date is not an instant", "bank_observations", { date: "2026-01-09" }],
+    ["an observation of zero", "bank_observations", { amount: 0 }],
+    ["an observation of a fraction of a centavo", "bank_observations", { amount: 0.5 }],
+    ["an observation in an unknown direction", "bank_observations", { direction: "sideways" }],
+    ["an observation first brought by an import that does not exist", "bank_observations", { first_import: "missing" }],
+    ["an observation missing since an import that does not exist", "bank_observations", { missing_since: "missing" }],
+    ["an observation whose earlier contents are not valid JSON", "bank_observations", { previous: "[" }],
   ])("refuses %s", (_what, table, changed) => {
     const database = direct();
 
     expect(refusalOf(() => insert(database, table, changed))).toMatch(/^SQLITE_CONSTRAINT/);
     database.close();
+  });
+});
+
+describe("accept-store-migrates: a database made by an earlier version opens intact and gains what is new", () => {
+  /** A database as the first version of the schema made it, holding part of the invented Friday. */
+  function versionOne(): string {
+    const file = newFile();
+    const database = new Database(file);
+    database.exec(migrations[0] ?? "");
+    database.pragma("user_version = 1");
+    const rows: readonly (readonly [string, readonly (string | number | null)[]])[] = [
+      [
+        "payments (id, payer, receiver, amount, job, origin)",
+        ["reimbursed", "client", "contractor", 800_00, "kitchen", "bank"],
+      ],
+      [
+        "obligations (id, debtor, creditor, amount, job, purpose, item)",
+        ["gravel", "client", "contractor", 480_00, "kitchen", "reimbursement", "gravel-receipt"],
+      ],
+      ["allocations (id, payment, obligation, amount)", ["reimbursed-to-gravel", "reimbursed", "gravel", 480_00]],
+      ["proposals (id, state, version, changes)", ["covers-both", "suggested", 1, "[]"]],
+    ];
+    for (const [table, values] of rows) {
+      database.prepare(`INSERT INTO ${table} VALUES (${values.map(() => "?").join(", ")})`).run(...values);
+    }
+    database.close();
+    return file;
+  }
+
+  const schemaOf = (file: string) => {
+    const database = new Database(file);
+    const schema = database.prepare("SELECT type, name, tbl_name, sql FROM sqlite_schema ORDER BY name").all();
+    database.close();
+    return schema;
+  };
+
+  it("opens a database of the first version with its records intact, and nothing yet read from the bank", () => {
+    const store = openStore(versionOne());
+
+    expect(store.read()).toEqual({
+      ...emptyRecords,
+      ledger: {
+        ...emptyRecords.ledger,
+        payments: [reimbursed],
+        obligations: [gravel],
+        allocations: [allocation(reimbursed, gravel, 480)],
+      },
+      proposals: [{ id: "covers-both", state: "suggested", version: 1, changes: [], decisions: [] }],
+    });
+    store.close();
+  });
+
+  it("brings it to the latest version, which keeps what a bank read brings across a reopening", () => {
+    const file = versionOne();
+    const readSaturday = onBank((bank) => recordImport(bank, saturdayRead));
+    const store = openStore(file);
+    const before = store.read();
+    store.change(readSaturday);
+    store.close();
+    const reopened = openStore(file);
+
+    expect(reopened.read()).toEqual(run([readSaturday], before));
+    reopened.close();
+    const database = new Database(file);
+
+    expect(database.pragma("user_version", { simple: true })).toBe(2);
+    database.close();
+  });
+
+  it("gives a migrated database the same schema as a new one", () => {
+    const migrated = versionOne();
+    openStore(migrated).close();
+    const created = newFile();
+    openStore(created).close();
+
+    expect(schemaOf(migrated)).toEqual(schemaOf(created));
+    expect(schemaOf(created).map((each) => (each as { readonly name: string }).name)).toContain("bank_observations");
   });
 });
 
@@ -466,7 +675,7 @@ describe("opening a database", () => {
     database.pragma("user_version = 99");
     database.close();
 
-    expect(() => openStore(file)).toThrow("the database is at schema version 99; this program knows up to version 1");
+    expect(() => openStore(file)).toThrow("the database is at schema version 99; this program knows up to version 2");
   });
 
   it("cannot be used once it is closed", () => {
