@@ -41,7 +41,8 @@ export type EvidenceRefusal =
   | { readonly reason: "other-direction"; readonly direction: Movement["direction"] }
   | { readonly reason: "evidence-of-another-payment"; readonly payment: string };
 
-type Key = Pick<Movement, "source" | "transaction">;
+/** What identifies a bank transaction: its source and the source's id for it. */
+export type Key = Pick<Movement, "source" | "transaction">;
 
 /** The bank evidence given to a payment, oldest first. The last is its current evidence. */
 export function bankEvidenceOf(ledger: Ledger, payment: string): readonly BankEvidence[] {
@@ -136,20 +137,25 @@ function linked(
   if (replaced !== undefined && movement.direction !== replaced.movement.direction) {
     return refused({ reason: "other-direction", direction: movement.direction });
   }
-  const supported = ledger.bankEvidence.find(
-    (each) => sameTransaction(each, evidence) && bankEvidenceOf(ledger, each.payment).at(-1) === each,
-  );
+  const supported = currentLinkTo(ledger, evidence);
   if (supported !== undefined) {
     return refused({ reason: "evidence-of-another-payment", payment: supported.payment });
   }
   return accepted({ ...ledger, bankEvidence: [...ledger.bankEvidence, evidence] });
 }
 
+/** The link through which the transaction is the current evidence of a payment, if it is the current evidence of one. */
+export function currentLinkTo(ledger: Ledger, key: Key): BankEvidence | undefined {
+  return ledger.bankEvidence.find(
+    (each) => sameTransaction(each, key) && bankEvidenceOf(ledger, each.payment).at(-1) === each,
+  );
+}
+
 /**
  * The observation kept under the key. Evidence is linked only to a kept observation and the bank never removes one, so
  * for evidence in the ledger it is always found when the ledger and the bank are kept together, as the store keeps them.
  */
-function observationOf(bank: Bank, key: Key): Observation | undefined {
+export function observationOf(bank: Bank, key: Key): Observation | undefined {
   return bank.observations.find((each) => sameTransaction(each.movement, key));
 }
 

@@ -3,9 +3,13 @@ import { join } from "node:path";
 import Database from "better-sqlite3";
 import { afterAll, describe, expect, it } from "vitest";
 import type { Run } from "../../src/connectors/run.ts";
-import type { Movement } from "../../src/core/bank.ts";
+import { type Movement, recordImport } from "../../src/core/bank.ts";
+import { bankConfirmation } from "../../src/core/evidence.ts";
+import type { BankEvidence } from "../../src/core/ledger.ts";
+import { type Books, type Change, type Command, decide, type Proposal, suggest } from "../../src/core/proposals.ts";
+import { jobTotals } from "../../src/core/totals.ts";
 import { bankImporter, type IntakeRequest } from "../../src/intake/bank.ts";
-import { openStore } from "../../src/store/store.ts";
+import { openStore, type Records, type Store } from "../../src/store/store.ts";
 import {
   failed,
   fridayRow,
@@ -21,7 +25,7 @@ import {
   status,
   unanswered,
 } from "../connectors/support.ts";
-import { fridayMovements } from "../core/support.ts";
+import { accepted, allocation, fridayMovements, owed, paid, reading } from "../core/support.ts";
 import { databaseFolder } from "../temp.ts";
 
 // Every database here is created for the test, in memory or in a temporary folder, and holds invented data only. Every
@@ -103,11 +107,14 @@ async function afterSaturday(path = ":memory:") {
   return { store, before: store.read() };
 }
 
-/** Makes the database at `file` refuse every bank observation written to it, until the returned function is called. */
-function refusingObservations(file: string): () => void {
+/**
+ * Makes the database at `file` refuse every row written to `table` for which `when` holds, until the returned function
+ * is called.
+ */
+function refusingRows(file: string, table: string, when = "TRUE"): () => void {
   const database = new Database(file);
   database.exec(
-    "CREATE TRIGGER refusing BEFORE INSERT ON bank_observations BEGIN SELECT RAISE(ABORT, 'the disk is full'); END",
+    `CREATE TRIGGER refusing BEFORE INSERT ON ${table} WHEN ${when} BEGIN SELECT RAISE(ABORT, 'the disk is full'); END`,
   );
   return () => {
     database.exec("DROP TRIGGER refusing");
@@ -246,7 +253,7 @@ describe("accept-bank-intake-whole: an import reads the range and records it who
   it("writes neither the import nor any observation when the database fails part way, and passes the error on", async () => {
     const file = newFile();
     const { store, before } = await afterSaturday(file);
-    const allowObservations = refusingObservations(file);
+    const allowObservations = refusingRows(file, "bank_observations");
 
     await expect(bankImporter(store, scripted(fridaySaldo).run)(request("sunday"))).rejects.toThrow("the disk is full");
     expect(store.read()).toEqual(before);
@@ -351,11 +358,255 @@ describe("accept-bank-intake-one-at-a-time: one import runs at a time, and the n
     const file = newFile();
     const store = openStore(file);
     const importBank = bankImporter(store, scripted(fridaySaldo).run);
-    const allowObservations = refusingObservations(file);
+    const allowObservations = refusingRows(file, "bank_observations");
 
     await expect(importBank(request("saturday"))).rejects.toThrow("the disk is full");
     allowObservations();
     expect(await importBank(request("saturday"))).toEqual({ ok: true, value: saturday });
     store.close();
+  });
+});
+
+// The invented Friday in the books: the R$ 800,00 transfer recorded as one payment, allocated R$ 480,00 and R$ 320,00
+// to two reimbursements, and linked to the bank's observation of the transfer, all through one proposal the operator
+// confirmed. Monday's read of the same week no longer brings the transfer.
+
+const gravel = owed("gravel", 480, { purpose: { kind: "reimbursement", item: "gravel-receipt" } });
+const sand = owed("sand", 320, { purpose: { kind: "reimbursement", item: "sand-receipt" } });
+const reimbursed = paid("reimbursed", 800);
+const first: BankEvidence = { id: "first", payment: reimbursed.id, source: "saldo", transaction: transfer.transaction };
+const fridayChanges: readonly Change[] = [
+  { kind: "record-payment", payment: reimbursed },
+  { kind: "record-obligation", obligation: gravel },
+  { kind: "record-obligation", obligation: sand },
+  { kind: "allocate", allocation: allocation(reimbursed, gravel, 480) },
+  { kind: "allocate", allocation: allocation(reimbursed, sand, 320) },
+  { kind: "link-bank-evidence", evidence: first },
+];
+
+/** The operator's decision on the proposal `proposal`, at version 1. */
+const operator = (proposal: string, action: "confirm" | "reject"): Command => ({
+  id: `${action}-${proposal}`,
+  proposal,
+  expectedVersion: 1,
+  author: "operator",
+  at: "2026-01-12T18:00:00-03:00",
+  action,
+});
+
+/** Has the store work out new books from its records, which the test expects it can. */
+function changeBooks(store: Store, change: (records: Records) => Books) {
+  return store.change((records) => ({ ok: true as const, value: { ...records, ...change(records) } }));
+}
+
+/** A store, by default in memory, holding the Saturday import and the invented Friday in the books. */
+async function fridayInBooks(path = ":memory:") {
+  const { store } = await afterSaturday(path);
+  changeBooks(store, (records) =>
+    accepted(
+      decide(accepted(suggest(records, { id: "friday", changes: fridayChanges })), operator("friday", "confirm")),
+    ),
+  );
+  return { store, before: store.read() };
+}
+
+const reissuedId = "00000000-0000-4000-8000-000000000106";
+const alsoReissuedId = "00000000-0000-4000-8000-000000000107";
+const rowsWithoutTransfer = fridayRows.filter((row) => row["id"] !== transfer.transaction);
+/** The Friday's week as Saldo holds it on Monday: no transfer, and `rows` besides. */
+const mondaySaldo = (...rows: readonly Json[]) => holdingRows([...rowsWithoutTransfer, ...rows]);
+/** A row like the transfer's under another id, a day later, unless `changes` says otherwise. */
+const reissuedRow = (id: string, changes: Json = {}) =>
+  fridayRow(2, { id, date: "2026-01-10T09:15:00.000Z", ...changes });
+
+const monday = (fields: Partial<IntakeRequest> = {}) =>
+  request("monday", { at: "2026-01-12T12:00:00.000Z", ...fields });
+const tuesday = request("tuesday", { at: "2026-01-13T12:00:00.000Z" });
+
+const relinkId = (transaction: string) => `relink:${JSON.stringify(["first", "saldo", transaction])}`;
+
+/** The link that replaces the transfer's evidence with `transaction`. */
+const relinkEvidence = (transaction: string): BankEvidence => ({
+  id: relinkId(transaction),
+  payment: reimbursed.id,
+  source: "saldo",
+  transaction,
+});
+
+/** The proposal to replace the transfer's evidence with `transaction`, as an import first suggests it. */
+const relinkTo = (transaction: string): Proposal => ({
+  id: relinkId(transaction),
+  state: "suggested",
+  version: 1,
+  changes: [{ kind: "relink-bank-evidence", evidence: relinkEvidence(transaction), replaces: first.id }],
+  decisions: [],
+});
+
+const totalsOf = (records: Records) => jobTotals(records.ledger, "contractor", "kitchen");
+const confirmationOf = (records: Records) => bankConfirmation(records.ledger, records.bank, reimbursed.id);
+
+describe("accept-relink-proposed-not-applied: an import proposes replacing missing evidence, and re-links nothing", () => {
+  it.each([
+    ["on the same instant", fridayRow(2)["date"] as string],
+    ["two days later", "2026-01-11T23:30:00.000Z"],
+  ])(
+    "proposes, with Monday's import, replacing the transfer by the one brought under another id %s",
+    async (_when, date) => {
+      const { store, before } = await fridayInBooks();
+
+      const imported = await bankImporter(
+        store,
+        scripted(mondaySaldo(reissuedRow(reissuedId, { date }))).run,
+      )(monday());
+      const after = store.read();
+
+      expect(imported).toEqual({ ok: true, value: after.bank.imports.at(-1) });
+      expect(imported).toMatchObject({ value: { id: "monday", result: { ...nothingDone, added: 1, missing: 1 } } });
+      expect(after.proposals).toEqual([...before.proposals, relinkTo(reissuedId)]);
+      expect(after.ledger).toEqual(before.ledger);
+      expect(totalsOf(after)).toEqual(totalsOf(before));
+      expect(confirmationOf(before)).toBe("confirmed");
+      expect(confirmationOf(after)).toBe("to-re-link");
+    },
+  );
+
+  it("re-links once the operator confirms, with the payment, its allocations and the job's totals as they were", async () => {
+    const { store, before } = await fridayInBooks();
+    await bankImporter(store, scripted(mondaySaldo(reissuedRow(reissuedId))).run)(monday());
+
+    changeBooks(store, (records) => accepted(decide(records, operator(relinkId(reissuedId), "confirm"))));
+    const after = store.read();
+
+    expect(confirmationOf(after)).toBe("re-linked");
+    expect(after.ledger).toEqual({ ...before.ledger, bankEvidence: [first, relinkEvidence(reissuedId)] });
+    expect(totalsOf(after)).toEqual(totalsOf(before));
+  });
+
+  it("proposes for a payment whose evidence went missing in an earlier import, once a later one brings a candidate", async () => {
+    const { store, before } = await fridayInBooks();
+    const importBank = bankImporter(store, (args) => saldo.run(args));
+    const saldo = { run: scripted(mondaySaldo()).run };
+
+    await importBank(monday());
+    expect(store.read().proposals).toEqual(before.proposals);
+    saldo.run = scripted(mondaySaldo(reissuedRow(reissuedId))).run;
+    expect(await importBank(tuesday)).toMatchObject({ ok: true, value: { id: "tuesday", result: { added: 1 } } });
+    expect(store.read().proposals).toEqual([...before.proposals, relinkTo(reissuedId)]);
+  });
+
+  it("writes neither the import nor any proposal when the database fails part way, and passes the error on", async () => {
+    const file = newFile();
+    const { store, before } = await fridayInBooks(file);
+    const allowProposals = refusingRows(file, "proposals", "NEW.id LIKE 'relink:%'");
+
+    await expect(bankImporter(store, scripted(mondaySaldo(reissuedRow(reissuedId))).run)(monday())).rejects.toThrow(
+      "the disk is full",
+    );
+    expect(store.read()).toEqual(before);
+    allowProposals();
+    store.close();
+  });
+});
+
+describe("accept-relink-candidates: an import proposes no transaction that matches in amount alone", () => {
+  const weeks = { from: "2026-01-01", to: "2026-01-20" };
+
+  it.each<[string, Json, Partial<IntakeRequest>]>([
+    ["is on another account", { accountId: savings }, {}],
+    ["goes the other way", { transactionType: "DEBIT" }, {}],
+    ["has another bank text", { importedDescription: "PIX RECEBIDO OUTRO CLIENTE INVENTADO" }, {}],
+    ["is dated six days later", { date: "2026-01-15T08:00:00.000Z" }, weeks],
+  ])("proposes nothing when the transaction under another id %s", async (_what, changes, fields) => {
+    const { store, before } = await fridayInBooks();
+
+    expect(
+      await bankImporter(store, scripted(mondaySaldo(reissuedRow(reissuedId, changes))).run)(monday(fields)),
+    ).toMatchObject({ ok: true, value: { result: { added: 1, missing: 1 } } });
+    expect(store.read().proposals).toEqual(before.proposals);
+  });
+
+  it("proposes a transaction whose description its owner renamed, while the bank's own text is the same", async () => {
+    const { store, before } = await fridayInBooks();
+    const renamed = reissuedRow(reissuedId, { description: "Reembolso de areia e brita", hasOverride: 1 });
+
+    await bankImporter(store, scripted(mondaySaldo(renamed)).run)(monday());
+    expect(store.read().proposals).toEqual([...before.proposals, relinkTo(reissuedId)]);
+  });
+});
+
+describe("accept-relink-proposed-once: an import does not propose again what was proposed", () => {
+  it("adds no second proposal when the week is imported again", async () => {
+    const { store } = await fridayInBooks();
+    const importBank = bankImporter(store, scripted(mondaySaldo(reissuedRow(reissuedId))).run);
+    await importBank(monday());
+    const proposed = store.read().proposals;
+
+    expect(await importBank(tuesday)).toMatchObject({ ok: true, value: { id: "tuesday", result: nothingDone } });
+    expect(store.read().proposals).toEqual(proposed);
+    expect(proposed).toHaveLength(2);
+  });
+
+  it("does not propose again a replacement the operator rejected", async () => {
+    const { store } = await fridayInBooks();
+    const importBank = bankImporter(store, scripted(mondaySaldo(reissuedRow(reissuedId))).run);
+    await importBank(monday());
+    changeBooks(store, (records) => accepted(decide(records, operator(relinkId(reissuedId), "reject"))));
+    const rejected = store.read();
+
+    await importBank(tuesday);
+    expect(store.read().proposals).toEqual(rejected.proposals);
+    expect(rejected.proposals.map((each) => each.state)).toEqual(["confirmed", "rejected"]);
+    expect(confirmationOf(store.read())).toBe("to-re-link");
+  });
+
+  it("accept-bank-intake-repeatable: returns an import already recorded without proposing anything", async () => {
+    const { store } = await fridayInBooks();
+    const movements = [...fridayMovements.slice(1), { ...transfer, transaction: reissuedId }];
+    changeBooks(store, (records) => ({
+      ...records,
+      bank: accepted(recordImport(records.bank, reading("monday", movements))),
+    }));
+    const recorded = store.read();
+    const saldo = scripted(mondaySaldo(reissuedRow(reissuedId)));
+
+    expect(await bankImporter(store, saldo.run)(monday())).toEqual({ ok: true, value: recorded.bank.imports.at(-1) });
+    expect(saldo.calls).toEqual([]);
+    expect(store.read()).toEqual(recorded);
+    expect(confirmationOf(recorded)).toBe("to-re-link");
+  });
+});
+
+describe("accept-relink-operator-chooses: with two candidates the operator confirms one, and the other is refused", () => {
+  it("proposes both, re-links to the one confirmed, and then refuses the other and changes nothing", async () => {
+    const { store, before } = await fridayInBooks();
+    const importBank = bankImporter(
+      store,
+      scripted(mondaySaldo(reissuedRow(reissuedId), reissuedRow(alsoReissuedId, { date: "2026-01-11T10:00:00.000Z" })))
+        .run,
+    );
+    await importBank(monday());
+
+    expect(store.read().proposals).toEqual([...before.proposals, relinkTo(reissuedId), relinkTo(alsoReissuedId)]);
+    changeBooks(store, (records) => accepted(decide(records, operator(relinkId(alsoReissuedId), "confirm"))));
+    const confirmed = store.read();
+
+    expect(confirmationOf(confirmed)).toBe("re-linked");
+    expect(
+      store.change((records) => {
+        const decided = decide(records, operator(relinkId(reissuedId), "confirm"));
+        return decided.ok ? { ok: true, value: { ...records, ...decided.value } } : decided;
+      }),
+    ).toEqual({
+      ok: false,
+      refusal: {
+        reason: "change-refused",
+        index: 0,
+        refusal: { reason: "stale-evidence", current: relinkId(alsoReissuedId) },
+      },
+    });
+    expect(store.read()).toEqual(confirmed);
+    await importBank(tuesday);
+    expect(store.read().proposals).toEqual(confirmed.proposals);
+    expect(totalsOf(confirmed)).toEqual(totalsOf(before));
   });
 });

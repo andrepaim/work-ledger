@@ -190,11 +190,13 @@ this Friday" are both answerable. The interface uses the job's time zone, initia
 7. When a re-read of the bank source no longer brings the transaction supporting a confirmed payment, the payment and its
    allocations stay, and the payment is shown as "bank confirmation to re-link". Its evidence can then be replaced by a
    transaction the bank still brings, of the payment's amount, in the same direction, and supporting no other payment;
-   evidence the bank still brings is not replaced, and evidence that comes back restores the confirmation it had. If the
-   same range brings a new transaction on the same account, with the same amount, direction and bank's own description
-   (not the one its owner or Saldo may have renamed), dated within five days of the earlier one, the system proposes
-   replacing the evidence. With more than one candidate the operator decides. Nothing is re-linked automatically and
-   nothing is re-linked on amount alone.
+   evidence the bank still brings is not replaced, and evidence that comes back restores the confirmation it had. After
+   every import, for every payment to re-link, the system proposes replacing the evidence with each transaction the bank
+   still brings from the same source and on the same account, of the payment's amount, in the same direction, with the
+   same bank's own description (not the one its owner or Saldo may have renamed), dated within five days of the one that
+   went missing, counting by UTC day, and supporting no payment. Each candidate is a proposal of its own, written with
+   the import, and each replacement is proposed once: one the operator rejected is not proposed again. With more than
+   one candidate the operator decides. Nothing is re-linked automatically and nothing is re-linked on amount alone.
 8. A confirmed payment with no matching obligation stays as the party's advance, with an available amount. When the
    obligation is created, the system proposes the allocation. This is the deposit in the second example.
 
@@ -238,7 +240,7 @@ flowchart LR
 | **Store** | The SQLite schema and the transactions that read and write it. The rules of section 4 that a database can express are constraints, so no code path can break them: those about one row, and about a row and the one it refers to. Rules about sums across rows, such as rule 1, are checked by the core before anything is written. | Core |
 | **Connectors** | Run the source tools, page through results, and return what they read with source id, date, permitted fields and availability, which the core keeps as observations. A change in a tool is contained here. | Core |
 | **Extraction** | Reads the selected text, images and PDFs and returns structured fields, each with the excerpt or page supporting it and a mark on what was unreadable. Runs on the operator's own ChatGPT plan, behind an interface, with a scripted stand-in for tests. | Core |
-| **Intake** | Runs an import end to end: asks a connector for what the source holds, hands what it read to the core, and writes the result through the store in one transaction. One import runs at a time. Takes no time and makes no identifier of its own: both come with the request. | Core, store, connectors |
+| **Intake** | Runs an import end to end: asks a connector for what the source holds, hands what it read to the core, and writes the result through the store in one transaction, together with the proposals the core derives from it. One import runs at a time. Takes no time and makes no identifier of its own: the time and the import's id come with the request, and the core derives the identifiers of the proposals from what they propose. | Core, store, connectors |
 | **API and screens** | Serve the summary and the detail, show permitted evidence, and take decisions. Only the backend reaches connectors, files and the database. | Core, store |
 
 The build checks these dependencies: a core module that imports a Node built-in, a package or another part of the
@@ -246,8 +248,8 @@ application fails `lint`, as does any use of the clock, the environment, the net
 Keeping the model pure is what lets it be tested exhaustively and replayed: the same inputs always give the same result.
 
 The import runs inside the backend process and is idempotent: every observation is stored under its source key,
-importing the same reading twice leaves the observations as the first import left them, and repeating an import already
-recorded changes nothing. A week has tens of messages and movements, so an interrupted import is
+importing the same reading twice leaves the observations as the first import left them, a replacement of evidence
+already proposed is not proposed again, and repeating an import already recorded changes nothing. A week has tens of messages and movements, so an interrupted import is
 redone from the start of the range. Selected attachments live in a private directory referenced by the database.
 
 ### Contracts with the sources
@@ -311,9 +313,11 @@ uniqueness key: source and transaction id for the bank; session, conversation an
 whole range and writes it in one database transaction, so an interruption leaves nothing half-written. A re-read compares
 the transactions it brings with those kept in its scope, its days and accounts: one it no longer brings is marked missing
 since that import and never deleted, one that comes back is no longer missing, and one that comes with other content keeps
-the earlier content. Rule 7 applies to the payments that a missing transaction supports. An import that does not hold
-together, with a movement outside its range or accounts, a transaction twice, a malformed date or an amount that is not
-positive, is refused whole.
+the earlier content. Rule 7 applies to the payments that a missing transaction supports: in the same database transaction
+the import proposes replacing the evidence of every payment to re-link, not only of those this import found missing,
+since a candidate can come in a later import. A write that fails keeps neither the import nor its proposals. An import
+that does not hold together, with a movement outside its range or accounts, a transaction twice, a malformed date or an
+amount that is not positive, is refused whole.
 
 **Extraction.** The agent runs on the operator's own ChatGPT plan: the operator signs in with ChatGPT once, and there is no
 API key and no separate bill. It receives the messages and documents of the job and period being imported, as they are:
@@ -345,7 +349,7 @@ way, a new review item is opened.
 | One R$ 900 transfer, confirmed documents of R$ 850 | Show the whole transfer and R$ 50 to identify. The split by category adds only what was assigned to each. |
 | Proof in the group, statement not yet updated | Show the documentary evidence and the bank coverage. When the movement arrives, propose linking it to the payment already recorded. |
 | The contractor paid in cash | Accept a statement with date, participant and amount. Mark it as entered by hand. |
-| A confirmed R$ 800 transfer disappears from the bank source and reappears under another id | Keep the payment and both allocations, and show its bank confirmation as to re-link. Propose swapping the bank evidence. The job's total does not change while the proposal waits, nor when it is confirmed. |
+| A confirmed R$ 800 transfer disappears from the bank source and reappears under another id | Keep the payment and both allocations, and show its bank confirmation as to re-link. Propose swapping the bank evidence, once, for each transaction on the same account with the same amount, direction and bank description within five days. The job's total does not change while the proposal waits, nor when it is confirmed. |
 | A reimbursement request explained in an audio message | Show the audio as evidence to listen to. The operator records the request by hand and ties it to the message. |
 | The transfer goes to another person's account at the contractor's request | Show the receiver from the statement and ask whether they receive on the contractor's behalf. Confirming adds the identifier to the party. |
 
@@ -401,10 +405,11 @@ nothing reaches. Rules a database can state are constraints as well as code.
 | 6b. Keeping what a bank read brings (done) | Bank movements in the core and the store: each import of a range is recorded with its result, each transaction is kept once as an observation under its source and id, an absence in the range is marked and never deleted, a change keeps the earlier content, and an import that does not hold together is refused. The connector also reads the bank's own description. A second migration step adds the two tables. Nothing yet calls the connector and the store together, and no payment is linked to an observation. | `accept-bank-import-idempotent`, `accept-bank-absence-is-marked`, `accept-bank-change-keeps-history`, `accept-bank-import-consistent`, `accept-store-migrates` |
 | 6c. Importing the bank (done) | The operation that joins the connector and the store: it reads a period from Saldo and records the import with what it brought in one transaction, returns an import already recorded without asking Saldo, says at which step a refused import stopped, and runs one import at a time. `npm run check:saldo` also imports the real period twice into a database in memory and prints the counts. No screen calls it yet, and no payment is linked to an observation. | `accept-bank-intake-whole`, `accept-bank-intake-repeatable`, `accept-bank-intake-one-at-a-time` |
 | 7a. A payment's bank evidence (done) | Rule 7 without its suggestions. A payment is linked to a bank observation as its evidence, and missing evidence is replaced by another transaction, each only through a proposal the operator confirms; the earlier link stays as history. The payment's bank confirmation (none, confirmed, to re-link, re-linked) is derived from its evidence and the bank, never stored, and its moves are an explicit chart. A third migration step adds the table of links. Nothing finds candidates or proposes a replacement yet, no payment is created from an observation, no screen shows the confirmation, and a payment's origin and the job's declared total do not yet follow its evidence. | `accept-bank-link-needs-evidence`, `accept-missing-evidence-keeps-payment`, `accept-relink-replaces-evidence`, `accept-bank-confirmation-lifecycle`, `accept-relink-by-decision` |
+| 7b. Suggesting the replacement (done) | The rest of rule 7. Every import, in the same transaction, proposes replacing the missing evidence of every payment to re-link by each transaction the bank still brings from the same source and account, of the payment's amount, in the same direction, with the same bank's own description, dated within five days by UTC day, and supporting no payment: one proposal for each, holding that single change. The identifiers of the proposal and of the link it would add are derived from the link replaced and the transaction, so the same replacement is proposed once, even after the operator rejects it. The core counts days without a clock. No screen shows the proposals yet; proposals left over once another is confirmed, or once the evidence comes back, stay open until the operator rejects them, and confirming one is refused; a payment's origin and the job's declared total still do not follow its evidence. | `accept-relink-candidates`, `accept-relink-proposed-not-applied`, `accept-relink-proposed-once`, `accept-relink-operator-chooses` |
 
-After the summary screen the order is coarse and is settled at each review: what remains of rule 7, suggesting the replacement of a payment's missing evidence after an import; the conversation connector; extraction behind its interface; matching suggestions;
-the rest of the API and one screen at a time; and the pilot run on a real closed period, with its data kept outside the
-repository.
+After the summary screen the order is coarse and is settled at each review. Rule 7 is now complete; what follows is the
+conversation connector; extraction behind its interface; matching suggestions; the rest of the API and one screen at a
+time; and the pilot run on a real closed period, with its data kept outside the repository.
 
 ## 9. Planned acceptance claims
 
