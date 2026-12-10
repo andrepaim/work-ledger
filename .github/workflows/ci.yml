@@ -62,8 +62,12 @@ jobs:
             files: "src/web/server.ts,src/web/respond.ts,src/web/decision.ts"
           - part: web review
             files: "src/web/review-page.ts,src/web/review-questions.ts,src/web/review-query.ts"
+          - part: web people
+            files: "src/web/people-pages.ts,src/web/people-query.ts,src/web/document-pages.ts,src/web/documents.ts"
+          - part: web money
+            files: "src/web/money-page.ts,src/web/money-period.ts,src/web/money-query.ts,src/web/period-query.ts,src/web/period-control.ts,src/web/pages.ts,src/web/home-page.ts,src/web/home-sheets.ts"
           - part: web
-            files: "src/web/**/*.ts,!src/web/server.ts,!src/web/respond.ts,!src/web/decision.ts,!src/web/review-page.ts,!src/web/review-questions.ts,!src/web/review-query.ts"
+            files: "src/web/**/*.ts,!src/web/server.ts,!src/web/respond.ts,!src/web/decision.ts,!src/web/review-page.ts,!src/web/review-questions.ts,!src/web/review-query.ts,!src/web/people-pages.ts,!src/web/people-query.ts,!src/web/document-pages.ts,!src/web/documents.ts,!src/web/money-page.ts,!src/web/money-period.ts,!src/web/money-query.ts,!src/web/period-query.ts,!src/web/period-control.ts,!src/web/pages.ts,!src/web/home-page.ts,!src/web/home-sheets.ts"
           - part: rest
             files: "src/**/*.ts,scripts/acceptance.ts,!src/core/**/*.ts,!src/connectors/**/*.ts,!src/extraction/**/*.ts,!src/store/**/*.ts,!src/web/**/*.ts"
     steps:
