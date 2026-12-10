@@ -173,6 +173,10 @@ describe("accept-nothing-from-outside: a page asks no other machine for anything
     );
     expect(pages.get(`/obras/${codeOf("cozinha")}`)).toContain('<a href="/conferir?tipo=itens">Ver em A conferir</a>');
     expect([...pages.keys()]).toContain(`/documentos/${contents.gravel}#no-banco`);
+    expect(pages.get("/dinheiro?de=2026-01-05&ate=2026-01-11")).toContain(
+      `Parece com: <a href="/documentos/${contents.late}#no-banco">`,
+    );
+    expect([...pages.keys()]).toContain(`/documentos/${contents.late}#no-banco`);
     for (const [path, page] of pages) {
       for (const address of addressesIn(page)) {
         expect([path, ownAddress(address)]).toEqual([path, true]);

@@ -301,7 +301,9 @@ moved in the period, and *A receber* and *A pagar* show what was open at its end
 - **Movimentos.** Filter chips: *Tudo*, *Sem explicação*, *Sugeridos*, *Entradas*, *Saídas*. A ruled table: data; pessoa
   (avatar and name, or "Desconhecido" with the name on the statement in muted text); descrição; **entrou**; **saiu**;
   ligado a (chips naming the parts or costs, several when split, "sem explicação" in `--ask` when none); truth badge. A
-  foot row with the totals in and out. A row opens the drawer.
+  foot row with the totals in and out. A row opens the drawer. Until a movement is linked to what it pays, a movement
+  of the same amount as a receipt or a proof, near its date, says so in a quiet line under its description, *Parece
+  com*, linking to the document: a likeness, never called a payment.
 - **A receber.** Grouped by person, with aging columns: *Chegou, a conferir*, *Vencido*, *Próximos 7 dias*, *Depois*, *Total*. Each person row
   expands to its open parts. A foot row with totals.
 - **A pagar.** The same, mirrored, in `--pay`.

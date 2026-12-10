@@ -798,6 +798,9 @@ describe("accept-no-raw-ids-on-screen: no page shows the id of a proposal, a per
     expect([...pages.keys()].filter((address) => address.startsWith("/pessoas/")).length).toBeGreaterThan(4);
     expect([...pages.keys()].filter((address) => address.startsWith("/documentos/")).length).toBeGreaterThan(4);
     expect([...pages.keys()]).toContain(`/documentos/${contents.gravel}#no-banco`);
+    expect(pages.get("/dinheiro?periodo=total")).toContain(
+      `Parece com: <a href="/documentos/${contents.late}#no-banco">`,
+    );
     for (const [address, body] of pages) {
       const text = body.replace(/<[^>]*>/g, " ");
 

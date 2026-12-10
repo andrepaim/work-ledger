@@ -31,11 +31,14 @@ const whyWords: Readonly<Record<Own["why"], string>> = {
   investment: "aplicação",
 };
 
-/** The money page for `bank`, showing what `query` asks for. */
-export function moneyPage(bank: Bank, query: MoneyQuery): Page {
+/** The markup to write under the description of a row of the table of movements: nothing, or a quiet line. */
+export type Aside = (row: MoneyRow) => string;
+
+/** The money page for `bank`, showing what `query` asks for, each row of its table with its `aside`. */
+export function moneyPage(bank: Bank, query: MoneyQuery, aside: Aside): Page {
   const head = periodHead("Dinheiro", undefined, query, { path: "/dinheiro", kept: filterPairs(query.filter) });
   const money = periodMoney(bank, query, (each) => figures(each, "h2"));
-  const listed = money.moved === undefined ? "" : `${chips(query)}${listing(money.moved.rows, query.filter)}`;
+  const listed = money.moved === undefined ? "" : `${chips(query)}${listing(money.moved.rows, query.filter, aside)}`;
   return { title: "Dinheiro", screen: "money", content: `${head}${notValidLine(query)}${money.shown}${listed}` };
 }
 
@@ -60,26 +63,27 @@ function chips(query: MoneyQuery): string {
 }
 
 /** The rows `filter` lists, in the engine's order, as `movementsTable` draws them; or that there are none. */
-function listing(rows: readonly MoneyRow[], filter: MoneyFilter): string {
+function listing(rows: readonly MoneyRow[], filter: MoneyFilter, aside: Aside): string {
   if (rows.length === 0) {
     return noMovement;
   }
   const listed = rows.filter(listedBy[filter]);
   return listed.length === 0
     ? '<p class="sheet empty">Nenhum movimento com este filtro.</p>'
-    : movementsTable(listed, filter);
+    : movementsTable(listed, filter, aside);
 }
 
 /** What a page says in the place of the table when the period holds no movement. */
 export const noMovement = '<p class="sheet empty">Nenhum movimento neste período.</p>';
 
 /**
- * Some rows, at least one, as the ruled table of movements, with the foot row of what `filter` adds up. The table says
- * the role of each of its parts, so that it is still read as a table on a phone, where its rows are drawn stacked.
+ * Some rows, at least one, as the ruled table of movements, each with its `aside` under its description, with the foot
+ * row of what `filter` adds up. The table says the role of each of its parts, so that it is still read as a table on a
+ * phone, where its rows are drawn stacked.
  */
-export function movementsTable(listed: readonly MoneyRow[], filter: MoneyFilter): string {
+export function movementsTable(listed: readonly MoneyRow[], filter: MoneyFilter, aside: Aside): string {
   return `<div class="sheet table">${moneyTable(
-    listed.map((row) => ({ row, aside: "" })),
+    listed.map((row) => ({ row, aside: aside(row) })),
     filter,
   )}</div>`;
 }

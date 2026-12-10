@@ -177,9 +177,13 @@ const unknown = [
 ];
 
 describe("accept-shell-on-every-page: every page carries the navigation, marks its own screen, says nothing is sent or paid, and lets one skip to its content", () => {
-  it("reaches every page there is from the home page, following its links", async () => {
+  it("reaches every page there is from the home page, following its links, the documents' sections from the money page's", async () => {
     const pages = await crawl(everything());
 
+    expect(pages.get("/dinheiro?periodo=total")).toContain(
+      `<span class="near">Parece com: <a href="/documentos/${contents.late}#no-banco">Comprovante de pagamento de ` +
+        `14/01/2026</a>, <a href="/documentos/${contents.gravel}#no-banco">Recibo de 14/01/2026</a></span>`,
+    );
     expect([...pages.keys()].toSorted()).toEqual(
       [
         "/",
@@ -203,7 +207,7 @@ describe("accept-shell-on-every-page: every page carries the navigation, marks i
         ...[contents.gravel, contents.sand, contents.quote, contents.proof, contents.late].map(
           (hash) => `/documentos/${hash}`,
         ),
-        `/documentos/${contents.gravel}#no-banco`,
+        ...[contents.gravel, contents.late].map((hash) => `/documentos/${hash}#no-banco`),
         "/conferir",
         "/conferir?tipo=itens",
         `/conferir/${codeOf(`item-proposal:${contents.gravel}`)}`,

@@ -1,4 +1,4 @@
-import type { Bank } from "./bank.ts";
+import type { Bank, Movement } from "./bank.ts";
 import { dayAfter, daysBetween, type Period } from "./days.ts";
 import type { ReadingRecord } from "./kept-readings.ts";
 import type { Centavos } from "./money.ts";
@@ -8,7 +8,8 @@ import type { DocumentKind } from "./reading.ts";
 import { inside } from "./who-is-who.ts";
 
 // The bank's movements that may be what a document read says was paid, for the owner to look at: candidates, never
-// called the payment. Nothing is linked or decided here.
+// called the payment; and, the other way round, the documents a movement may be the payment of, worked out from the
+// first so that the two never disagree. Nothing is linked or decided here.
 
 /** How many days before and after a document's date a movement of its total is looked for. */
 export const nearDays = 3;
@@ -27,12 +28,13 @@ export type Candidate = { readonly row: MoneyRow; readonly daysAfter: number; re
 export type Coverage = "all" | "part" | "none";
 
 /**
- * The movements near a document: its total; the window, the days `nearDays` before and after its date; the candidates
- * in their order; how much of the window the imports covered; and the last day any import covered, as `bankReach`
- * gives it, when any did.
+ * The movements near a document: its total; its date; the window, the days `nearDays` before and after its date; the
+ * candidates in their order; how much of the window the imports covered; and the last day any import covered, as
+ * `bankReach` gives it, when any did.
  */
 export type NearMovements = {
   readonly total: Centavos;
+  readonly date: string;
   readonly window: Period;
   readonly candidates: readonly Candidate[];
   readonly covered: Coverage;
@@ -77,11 +79,42 @@ export function nearMovements(bank: Bank, record: ReadingRecord, zone: string): 
     );
   return {
     total: total.value,
+    date: date.value,
     window,
     candidates,
     covered: coverageOf(bank, window),
     importedTo: bankReach(bank).importedTo,
   };
+}
+
+/** A document a movement is near: the record of its reading, and the date read from it. */
+export type NearDocument = { readonly record: ReadingRecord; readonly date: string };
+
+/** The documents a movement, named by its source and its transaction, is near, in the order the readings are kept. */
+export type NearDocuments = (movement: Pick<Movement, "source" | "transaction">) => readonly NearDocument[];
+
+/**
+ * The documents near each movement of `bank`, for a page to ask of each of its rows: a movement's documents are exactly
+ * those of `readings` among whose candidates (`nearMovements`, in `zone`) it is, in the order of `readings`. A movement
+ * no document is near, or that the bank does not bring, has none.
+ */
+export function nearDocuments(bank: Bank, readings: readonly ReadingRecord[], zone: string): NearDocuments {
+  const pairs = readings.flatMap((record) => {
+    const near = nearMovements(bank, record, zone);
+    if (near === undefined) {
+      return [];
+    }
+    return near.candidates.map(({ row }) => ({ movement: keyOf(row.movement), document: { record, date: near.date } }));
+  });
+  return (movement) => {
+    const key = keyOf(movement);
+    return pairs.filter((pair) => pair.movement === key).map(({ document }) => document);
+  };
+}
+
+/** What names a movement among the bank's: its source and its transaction, as one text. */
+function keyOf({ source, transaction }: Pick<Movement, "source" | "transaction">): string {
+  return JSON.stringify([source, transaction]);
 }
 
 /**

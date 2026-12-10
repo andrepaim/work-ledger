@@ -17,10 +17,11 @@ import {
 } from "../core/entries.ts";
 import { everyone, type Someone } from "../core/everyone.ts";
 import type { Centavos } from "../core/money.ts";
+import { nearDocuments } from "../core/near-movements.ts";
 import type { Identifier } from "../core/people.ts";
 import { type Waiting, waitingQuestions } from "../core/review.ts";
 import type { Records } from "../store/rows.ts";
-import { documentPath, labelOf } from "./document-pages.ts";
+import { documentPath, labelOf, nearDocumentsLine } from "./document-pages.ts";
 import { documentsOf } from "./documents.ts";
 import { formatDay } from "./format.ts";
 import { amount, escapeHtml, icon } from "./markup.ts";
@@ -235,8 +236,8 @@ function appearing(entry: Someone): string {
 
 /**
  * The money at the bank, when the entry appears there at all: the period control, then for the period what came in
- * and went out, counting only what counts, and the movements as the money page's table, or that there are none; for
- * Outro with no days yet, how to choose them.
+ * and went out, counting only what counts, and the movements as the money page's table, each with the documents it is
+ * near under its description, or that there are none; for Outro with no days yet, how to choose them.
  */
 function moneyPart(records: Records, entry: Someone, query: PeriodQuery): string {
   if (moneyWith(records.bank, entry, undefined, jobTimeZone).rows.length === 0) {
@@ -250,7 +251,8 @@ function moneyPart(records: Records, entry: Someone, query: PeriodQuery): string
     return `<section class="person-part">${head}${chooseDays}</section>`;
   }
   const money = moneyWith(records.bank, entry, shown.kind === "days" ? shown.period : undefined, jobTimeZone);
-  const listed = money.rows.length === 0 ? noMovement : movementsTable(money.rows, "tudo");
+  const near = nearDocumentsLine(nearDocuments(records.bank, records.readings, jobTimeZone));
+  const listed = money.rows.length === 0 ? noMovement : movementsTable(money.rows, "tudo", near);
   return `<section class="person-part">${head}${figures(figuresOf(money), "h3")}${listed}</section>`;
 }
 

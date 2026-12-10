@@ -174,8 +174,11 @@ refused. The page *Dinheiro* lists the bank's movements kept for the
 period chosen in it, newest first: the day, the week, the fifteen days or the month that end today in São Paulo,
 everything imported, or two days of your choice. It says what came in and what went out, counting only what counts,
 and apart what only moved between your own accounts, such as a card's bill paid or an investment redeemed, with
-filters for each; the period and the filter are in its address, so a view can be kept as a bookmark. When the period
-goes past the last day imported it says so, with a link to everything imported. The page
+filters for each; the period and the filter are in its address, so a view can be kept as a bookmark. A movement among
+those near a receipt or a proof read, as that document's page shows them, says so under its description, here and in
+an entry's money under *Pessoas*: *Parece com:* and a link to each such document's section of the bank, a candidate
+again, never called its payment. When the period goes past the last day imported it says so, with a link to everything
+imported. The page
 *Documentos* lists every document read or tried, in the order of the messages that brought them, and each opens
 beside what the model read from it, with the messages that brought it and the item proposed from it; who sent a message
 is named, never by their id, and links to their page under *Pessoas*. A receipt or a proof of payment read with its

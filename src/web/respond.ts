@@ -1,13 +1,13 @@
 import { jobTimeZone } from "../core/days.ts";
 import { type DocumentType, documentTypeOf } from "../core/document-type.ts";
-import { nearMovements } from "../core/near-movements.ts";
+import { nearDocuments, nearMovements } from "../core/near-movements.ts";
 import type { Outcome } from "../core/outcome.ts";
 import type { Proposal } from "../core/proposals.ts";
 import { jobItems, jobs, jobTotals } from "../core/totals.ts";
 import { waitingByKind, waitingItemsFor } from "../core/waiting.ts";
 import type { Records } from "../store/rows.ts";
 import { coded } from "./address-code.ts";
-import { documentPage, documentsPage, sendersOf } from "./document-pages.ts";
+import { documentPage, documentsPage, nearDocumentsLine, sendersOf } from "./document-pages.ts";
 import { documentsOf } from "./documents.ts";
 import { type FontName, type Fonts, fontFaces, fontPath } from "./fonts.ts";
 import { homePage } from "./home-page.ts";
@@ -95,7 +95,8 @@ export async function respond(records: Records, view: View, request: Request): P
     return page(frame, jobsPage(records.ledger));
   }
   if (path === "/dinheiro") {
-    return page(frame, moneyPage(records.bank, moneyQueryOf(request.query, view.today)));
+    const near = nearDocumentsLine(nearDocuments(records.bank, records.readings, jobTimeZone));
+    return page(frame, moneyPage(records.bank, moneyQueryOf(request.query, view.today), near));
   }
   if (path === "/documentos") {
     return page(frame, documentsPage(documentsOf(records), sendersOf(records)));

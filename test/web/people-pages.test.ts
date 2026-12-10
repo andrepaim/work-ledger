@@ -650,6 +650,31 @@ describe("accept-people-list: the list's rows, initials and the line of what has
   });
 });
 
+describe("accept-movement-near-documents: a movement in an entry's money says which documents it is near", () => {
+  it("puts under the description of a movement near a document the line of the money page, and none under the others", async () => {
+    const records = town();
+    const paid = invented("m3", {
+      counterparty: "Cliente Inventado",
+      amount: centavos(480_00),
+      direction: "out",
+      classification: "expense",
+      date: "2026-01-11T15:00:00.000Z",
+    });
+    const page = await mainAt(marinaPath, {
+      ...records,
+      bank: bankOf([...records.bank.observations.map(({ movement }) => movement), paid]),
+    });
+    const descriptions = [...page.matchAll(/<td class="desc" role="cell">(.*?)<\/td>/g)].map((match) => match[1]);
+
+    expect(descriptions).toEqual([
+      'Movimento inventado<span class="bank-text">MOVIMENTO INVENTADO</span>' +
+        `<span class="near">Parece com: <a href="/documentos/${contents.gravel}#no-banco">Recibo de 14/01/2026</a></span>`,
+      'Movimento inventado<span class="bank-text">MOVIMENTO INVENTADO</span>',
+      'Movimento inventado<span class="bank-text">MOVIMENTO INVENTADO</span>',
+    ]);
+  });
+});
+
 describe("accept-person-money: Outro with no days yet", () => {
   it("says how to choose the days, under the period control", async () => {
     expect(await mainAt(`${marinaPath}?periodo=outro`)).toContain(`</div>${chooseDays}</section>`);

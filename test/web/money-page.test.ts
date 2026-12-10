@@ -8,6 +8,7 @@ import { emptyRecords, type Records } from "../../src/store/rows.ts";
 import { amount, signedAmount } from "../../src/web/markup.ts";
 import { type MoneyFilter, moneyQueryOf } from "../../src/web/money-query.ts";
 import { respond } from "../../src/web/respond.ts";
+import { readFile } from "../core/reading-support.ts";
 import { accepted, reading, saturdayMovements, weekMovements } from "../core/support.ts";
 import {
   bankOf,
@@ -20,7 +21,7 @@ import {
   someQuery,
   week,
 } from "./money-support.ts";
-import { amountOf, keys, mainOf } from "./support.ts";
+import { amountOf, contents, keys, mainOf, readingOf, readKind } from "./support.ts";
 
 // The money page of the invented week, served as the application serves it. The day given as today is the invented
 // Saturday unless a test says otherwise. Every movement here is invented.
@@ -68,14 +69,15 @@ function rowOf(fields: {
   readonly out?: string;
   readonly counts?: boolean;
   readonly what?: string;
+  readonly aside?: string;
 }): string {
-  const { when, who = nobody, description, bank, counts = true, what = "" } = fields;
+  const { when, who = nobody, description, bank, counts = true, what = "", aside = "" } = fields;
   const [day, time] = when.split(" ");
   const column = counts ? "num" : "num own";
   return (
     `<tr role="row"><td class="date" role="cell">${day} <span class="time">${time}</span></td>` +
     `<td class="who" role="cell">${who}</td><td class="desc" role="cell">${description}` +
-    `${bank === undefined ? "" : `<span class="bank-text">${bank}</span>`}</td>` +
+    `${bank === undefined ? "" : `<span class="bank-text">${bank}</span>`}${aside}</td>` +
     `<td class="${column}" role="cell">${fields.in ?? ""}</td><td class="${column}" role="cell">${fields.out ?? ""}</td>` +
     `<td class="what" role="cell">${what}</td><td class="src" role="cell">${badge}</td></tr>`
   );
@@ -747,5 +749,75 @@ describe("accept-money-period-in-address: the period is in the address, the pres
         }
       }),
     );
+  });
+});
+
+/** The invented R$ 480,00 that went out on the Sunday, at noon in São Paulo, to an invented depot. */
+const sunday = () =>
+  invented("sunday-480", {
+    date: "2026-01-11T15:00:00.000Z",
+    amount: centavos(480_00),
+    direction: "out",
+    description: "Pix enviado",
+    bankDescription: "Pix enviado",
+    counterparty: "Depósito Exemplo",
+    classification: "expense",
+  });
+
+const sundayRow = (aside: string) =>
+  rowOf({
+    when: "11/01/2026 12:00",
+    who: "Depósito Exemplo",
+    description: "Pix enviado",
+    out: minus("480,00"),
+    aside,
+  });
+
+/**
+ * The invented week with the Sunday's R$ 480,00, beside a proof of payment and the gravel's receipt, both of R$ 480,00
+ * of 14 January 2026, the proof kept first, and the quote of the same total and date, in the order `readings` gives.
+ */
+const weekWithDocuments = (readings: readonly ("proof" | "quote" | "gravel")[] = ["proof", "quote", "gravel"]) => {
+  const read = {
+    proof: readFile(contents.late, readingOf({ kind: readKind("payment-proof") })),
+    quote: readFile(contents.quote, readingOf({ kind: readKind("quote") })),
+    gravel: readFile(contents.gravel, readingOf()),
+  };
+  return {
+    ...emptyRecords,
+    bank: bankOf([...weekMovements(), sunday()]),
+    readings: readings.map((each) => read[each]),
+  };
+};
+
+const proofLink = `<a href="/documentos/${contents.late}#no-banco">Comprovante de pagamento de 14/01/2026</a>`;
+const gravelLink = `<a href="/documentos/${contents.gravel}#no-banco">Recibo de 14/01/2026</a>`;
+
+describe("accept-movement-near-documents: a movement in the money page's table says which documents it is near", () => {
+  it("puts one quiet line under the description, Parece com and a link to each document's section of the bank, in the order the readings are kept", async () => {
+    const page = mainOf(await wholePage(theWeek, weekWithDocuments()));
+
+    expect(bodyOf(page)).toBe(
+      sundayRow(`<span class="near">Parece com: ${proofLink}, ${gravelLink}</span>`) + Object.values(weekRows).join(""),
+    );
+  });
+
+  it("names each document as the list of documents does, with its own date, and a single one alone", async () => {
+    const page = mainOf(await wholePage(theWeek, weekWithDocuments(["gravel"])));
+
+    expect(bodyOf(page)).toContain(sundayRow(`<span class="near">Parece com: ${gravelLink}</span>`));
+  });
+
+  it("writes no line for a movement no document is near, nor for any movement when no document is", async () => {
+    expect(bodyOf(mainOf(await wholePage(theWeek, weekWithDocuments(["quote"]))))).toBe(
+      sundayRow("") + Object.values(weekRows).join(""),
+    );
+  });
+
+  it("keeps the line under every filter that lists the movement, and calls nothing a payment made or proven", async () => {
+    const page = mainOf(await wholePage(`${theWeek}&filtro=saidas`, weekWithDocuments()));
+
+    expect(bodyOf(page)).toContain(sundayRow(`<span class="near">Parece com: ${proofLink}, ${gravelLink}</span>`));
+    expect(page).not.toMatch(/Pago|Comprovado|Confirmado|é o pagamento/);
   });
 });

@@ -748,3 +748,20 @@ describe("accept-document-near-bank: a receipt's or a proof's page shows the ban
     }
   });
 });
+
+describe("accept-movement-near-documents: a document's own section of the bank gains nothing", () => {
+  it("writes under each movement of its section only how far it is, never the line of the documents it is near", async () => {
+    const section = await nearSectionOf(gravelBeside([paid("a", 14), paid("b", 15)]));
+
+    expect(section).toContain(
+      candidateRow(
+        "14/01/2026",
+        '<span class="muted">—</span>',
+        "Pagamento a",
+        '<span class="near">no mesmo dia</span>',
+      ),
+    );
+    expect(section).not.toContain("Parece com");
+    expect(await documentOf(contents.gravel, gravelBeside([paid("a", 14)]))).not.toContain("Parece com");
+  });
+});

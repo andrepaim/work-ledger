@@ -5,7 +5,7 @@ import { daysBetween, jobTimeZone } from "../../src/core/days.ts";
 import type { ReadingRecord } from "../../src/core/kept-readings.ts";
 import { centavos } from "../../src/core/money.ts";
 import { moneyMoved } from "../../src/core/money-moved.ts";
-import { type Candidate, nearDays, nearMovements } from "../../src/core/near-movements.ts";
+import { type Candidate, nearDays, nearDocuments, nearMovements } from "../../src/core/near-movements.ts";
 import { checkedReading, type Draft } from "../../src/core/reading.ts";
 import { absent, receipt, unreadable } from "./reading-support.ts";
 import { accepted, reading } from "./support.ts";
@@ -15,8 +15,11 @@ import { accepted, reading } from "./support.ts";
 
 const hash = "a".repeat(64);
 
-/** A receipt of R$ 2.020,00 of 21 January 2026, to the invented depot, from the invented contractor, unless `changes` say. */
-function document(changes: Partial<Draft> = {}): ReadingRecord {
+/**
+ * A receipt of R$ 2.020,00 of 21 January 2026, to the invented depot, from the invented contractor, unless `changes`
+ * say, kept under `content`, by default the hash of all `a`.
+ */
+function document(changes: Partial<Draft> = {}, content = hash): ReadingRecord {
   const said = (value: string) => ({ state: "read", value, excerpt: value }) as const;
   const draft: Draft = {
     ...receipt,
@@ -27,7 +30,7 @@ function document(changes: Partial<Draft> = {}): ReadingRecord {
     ...changes,
   };
   return {
-    hash,
+    hash: content,
     state: "read",
     reading: accepted(checkedReading(draft)),
     model: "invented-model-a",
@@ -255,6 +258,7 @@ describe("accept-near-movements: what the bank kept says of the days near a docu
     expect(near(coveredBy(["2026-01-25", "2026-02-10"]))).toMatchObject({ covered: "none", importedTo: "2026-02-10" });
     expect(near(emptyBank)).toEqual({
       total: 2_020_00,
+      date: "2026-01-21",
       window: { from: "2026-01-18", to: "2026-01-24" },
       candidates: [],
       covered: "none",
@@ -364,6 +368,121 @@ describe("accept-near-movements: properties of the movements near a document", (
     fc.assert(
       fc.property(someMovements, notPaying, (movements, changes) => {
         expect(near(bankOf(movements), document(changes))).toBeUndefined();
+      }),
+    );
+  });
+});
+
+/** A document of `changes` kept under a hash of its own, `n`. */
+const documentNumber = (n: number, changes: Partial<Draft> = {}) => document(changes, n.toString(16).padStart(64, "0"));
+
+const dated = (day: string) => ({ date: { state: "read", value: day, excerpt: day } }) as const;
+
+const documentsNear = (bank: Bank, readings: readonly ReadingRecord[]) => nearDocuments(bank, readings, jobTimeZone);
+
+describe("accept-near-documents: a movement has the documents it is near", () => {
+  it("gives a movement every document read that has it among its movements, in the order the readings are kept, each with its date", () => {
+    const bank = bankOf([
+      moved("both", 21),
+      moved("first-only", 18),
+      moved("other-amount", 21, { amount: centavos(1_00) }),
+    ]);
+    const proof = documentNumber(1, {
+      kind: { state: "read", value: "payment-proof", excerpt: "PIX" },
+      ...dated("2026-01-23"),
+    });
+    const quote = documentNumber(2, { kind: { state: "read", value: "quote", excerpt: "ORÇAMENTO" } });
+    const first = documentNumber(3);
+    const failed: ReadingRecord = {
+      hash: "f".repeat(64),
+      state: "failed",
+      problem: "answer-not-json",
+      field: undefined,
+      model: "invented-model-a",
+      at: "2026-01-22T10:00:00.000Z",
+    };
+    const documents = documentsNear(bank, [proof, quote, failed, first]);
+
+    expect(documents({ source: "saldo", transaction: "both" })).toEqual([
+      { record: proof, date: "2026-01-23" },
+      { record: first, date: "2026-01-21" },
+    ]);
+    expect(documents({ source: "saldo", transaction: "first-only" })).toEqual([{ record: first, date: "2026-01-21" }]);
+    expect(documentsNear(bank, [first, proof])({ source: "saldo", transaction: "both" })).toEqual([
+      { record: first, date: "2026-01-21" },
+      { record: proof, date: "2026-01-23" },
+    ]);
+  });
+
+  it("gives none to a movement no document is near, to one the bank does not keep, and to one of another source", () => {
+    const bank = bankOf([moved("near", 21), moved("far", 28), moved("other-amount", 21, { amount: centavos(1_00) })]);
+    const documents = documentsNear(bank, [document()]);
+    const elsewhere = "elsewhere" as string as Movement["source"];
+
+    expect(documents({ source: "saldo", transaction: "near" })).toHaveLength(1);
+    expect(documents({ source: "saldo", transaction: "far" })).toEqual([]);
+    expect(documents({ source: "saldo", transaction: "other-amount" })).toEqual([]);
+    expect(documents({ source: "saldo", transaction: "not-kept" })).toEqual([]);
+    expect(documents({ source: elsewhere, transaction: "near" })).toEqual([]);
+    expect(documentsNear(bank, [])({ source: "saldo", transaction: "near" })).toEqual([]);
+  });
+
+  it("finds a movement in the zone given, as the document's movements do", () => {
+    const bank = bankOf([moved("late", 25, { date: "2026-01-25T02:30:00.000Z" })]);
+
+    expect(documentsNear(bank, [document()])({ source: "saldo", transaction: "late" })).toHaveLength(1);
+    expect(nearDocuments(bank, [document()], "UTC")({ source: "saldo", transaction: "late" })).toEqual([]);
+  });
+});
+
+/** Documents kept under hashes of their own: receipts, proofs and quotes of a day of January 2026 and some total. */
+const someDocuments = fc
+  .array(
+    fc.record({
+      day: fc.integer({ min: 1, max: 31 }),
+      total: fc.constantFrom(2_020_00, 480_00),
+      kind: fc.constantFrom("receipt" as const, "payment-proof" as const, "quote" as const),
+    }),
+    { maxLength: 6 },
+  )
+  .map((list) =>
+    list.map(({ day, total, kind }, index) =>
+      documentNumber(index, {
+        kind: { state: "read", value: kind, excerpt: kind },
+        total: { state: "read", value: total, excerpt: "x" },
+        ...dated(`2026-01-${String(day).padStart(2, "0")}`),
+      }),
+    ),
+  );
+
+describe("accept-near-documents: properties of the documents near a movement", () => {
+  it("puts a document among a movement's documents if and only if the movement is among the document's, in the order the readings are kept", () => {
+    fc.assert(
+      fc.property(someMovements, someDocuments, (movements, readings) => {
+        const bank = bankOf(movements);
+        const documents = documentsNear(bank, readings);
+        for (const { movement } of moneyMoved(bank, undefined, jobTimeZone).rows) {
+          const holding = readings.filter((record) =>
+            near(bank, record)?.candidates.some(({ row }) => row.movement.transaction === movement.transaction),
+          );
+
+          expect(documents(movement).map(({ record }) => record)).toEqual(holding);
+        }
+      }),
+    );
+  });
+
+  it("gives each document with the date its movements are near, and no movement the bank does not bring", () => {
+    fc.assert(
+      fc.property(someMovements, someDocuments, (movements, readings) => {
+        const bank = bankOf(movements);
+        const documents = documentsNear(bank, readings);
+        for (const record of readings) {
+          for (const { row } of near(bank, record)?.candidates ?? []) {
+            expect(documents(row.movement)).toContainEqual({ record, date: near(bank, record)?.date });
+          }
+        }
+        expect(documents({ source: "saldo", transaction: "not-kept" })).toEqual([]);
       }),
     );
   });

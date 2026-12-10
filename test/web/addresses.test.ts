@@ -402,6 +402,14 @@ describe("accept-addresses-hold-no-names: every address the application writes i
         `/documentos/${contents.gravel}#no-banco`,
       ]),
     );
+    expect(seen.pages.get("/dinheiro?periodo=total")).toContain(
+      `Parece com: <a href="/documentos/${contents.gravel}#no-banco">`,
+    );
+    expect(
+      [...seen.pages].filter(
+        ([address, page]) => address.startsWith("/pessoas/") && page.includes("Parece com: <a href="),
+      ).length,
+    ).toBeGreaterThan(0);
     expect(addresses.filter((address) => address.includes("feito=")).length).toBeGreaterThan(5);
     expect(addresses.filter((address) => address.startsWith("/obras/")).length).toBeGreaterThan(5);
     check(seen, plainTexts());

@@ -7,14 +7,14 @@ import { everyone } from "../core/everyone.ts";
 import type { FailedProblem, ReadingRecord, UnsupportedProblem } from "../core/kept-readings.ts";
 import type { Item } from "../core/ledger.ts";
 import { centavos, sum } from "../core/money.ts";
-import type { Candidate, NearMovements } from "../core/near-movements.ts";
+import type { Candidate, NearDocuments, NearMovements } from "../core/near-movements.ts";
 import type { Proposal, ProposalState } from "../core/proposals.ts";
 import { arithmeticOf, type DocumentKind, type Field, type Reading } from "../core/reading.ts";
 import type { Records } from "../store/rows.ts";
 import type { KeptDocument } from "./documents.ts";
 import { formatDay, formatInstant } from "./format.ts";
 import { amount, escapeHtml, icon, suggestedBadge } from "./markup.ts";
-import { moneyTable } from "./money-page.ts";
+import { type Aside, moneyTable } from "./money-page.ts";
 import { entryPath } from "./people-query.ts";
 import type { Page } from "./shell.ts";
 
@@ -410,6 +410,21 @@ function candidateLine({ daysAfter, sameName }: Candidate): string {
   const days = `${Math.abs(daysAfter)} ${Math.abs(daysAfter) === 1 ? "dia" : "dias"}`;
   const far = daysAfter < 0 ? `${days} antes` : daysAfter > 0 ? `${days} depois` : "no mesmo dia";
   return `<span class="near">${far}${sameName ? ' <span class="tag">mesmo nome</span>' : ""}</span>`;
+}
+
+/**
+ * The line under a movement's description in the money page's table, wherever it lists the movement, of the documents
+ * `near` says it is near, in their order: `Parece com:` and, for each, what it is as the list of documents says it and
+ * its date, linking to its section of the bank's movements; never called the payment. Nothing for a movement near none.
+ */
+export function nearDocumentsLine(near: NearDocuments): Aside {
+  return ({ movement }) => {
+    const links = near(movement).map(
+      ({ record, date }) =>
+        `<a href="${documentPath(record.hash)}#${nearPlace}">${labelOf(record)} de ${day(date)}</a>`,
+    );
+    return links.length === 0 ? "" : `<span class="near">Parece com: ${links.join(", ")}</span>`;
+  };
 }
 
 /** Every message that brought the document: who sent it and when, its words or its caption, and whether it is gone. */
