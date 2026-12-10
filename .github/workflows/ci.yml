@@ -59,7 +59,9 @@ jobs:
           - part: store
             files: "src/store/**/*.ts"
           - part: web requests
-            files: "src/web/server.ts,src/web/respond.ts,src/web/decision.ts,src/web/review-page.ts,src/web/review-questions.ts,src/web/review-query.ts"
+            files: "src/web/server.ts,src/web/respond.ts,src/web/decision.ts"
+          - part: web review
+            files: "src/web/review-page.ts,src/web/review-questions.ts,src/web/review-query.ts"
           - part: web
             files: "src/web/**/*.ts,!src/web/server.ts,!src/web/respond.ts,!src/web/decision.ts,!src/web/review-page.ts,!src/web/review-questions.ts,!src/web/review-query.ts"
           - part: rest
