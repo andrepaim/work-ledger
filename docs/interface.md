@@ -294,7 +294,8 @@ negócio". Choosing one shows a short form for that shape; saving adds it (state
 
 ### 6.5 Dinheiro (`#dinheiro`)
 
-Tabs: **Movimentos**, **A receber**, **A pagar**. The period control applies to Movimentos.
+Tabs: **Movimentos**, **A receber**, **A pagar**. The period control applies to all three: *Movimentos* lists what
+moved in the period, and *A receber* and *A pagar* show what was open at its end, so *Total* is what is open today.
 
 - **Movimentos.** Filter chips: *Tudo*, *Sem explicação*, *Sugeridos*, *Entradas*, *Saídas*. A ruled table: data; pessoa
   (avatar and name, or "Desconhecido" with the name on the statement in muted text); descrição; **entrou**; **saiu**;
@@ -353,13 +354,15 @@ A question bar, **not a chat**. The screens stay the product; asking is a faster
 
 **The field.** Placeholder "Buscar ou perguntar…", a `/` key hint at its right edge; pressing `/` anywhere outside a
 field focuses it. Below 900 px it is a magnifier button in the top bar that opens the field and its panel as a
-full-screen sheet. A combobox with a listbox panel under it:
+full-screen sheet, and the field is nowhere else on a phone, not in the menu. A combobox with a listbox panel under
+it:
 
 - **Focused and empty:** a group *Experimente perguntar* with four example questions in the business's own words
   (below). Choosing one asks it.
 - **While typing:** results at once, grouped *Pessoas*, *Dinheiro*, *Documentos* (as before), and, whenever the text has
-  two words or more, a last row **Perguntar “<text>”** with an Enter hint. The first result is highlighted; when
-  nothing is found the *Perguntar* row is. Up and Down move, Enter chooses, Esc closes and keeps the text.
+  two words or more, a last row **Perguntar “<text>”** with an Enter hint. The first result is highlighted; the
+  *Perguntar* row is instead when nothing is found or the text ends in a question mark, so a question typed as one
+  is always asked. Up and Down move, Enter chooses, Esc closes and keeps the text.
 - With one word and nothing found: "Nada encontrado para “xyz”".
 
 **The answer page (`#pergunta`).** In the content column, like any screen; the rail keeps the question in the field.
@@ -368,19 +371,30 @@ full-screen sheet. A combobox with a listbox panel under it:
 - **Entendi assim:** a row of chips, each "dimension: value". Dimensions: **O quê** (*Recebido*, *Pago*, *A receber*,
   *A pagar*, *Movimentos*, *Conversa*), **Quem** (a person), **Trabalho** (a combinado, labelled with the profile's
   word), **Quando** (the period control's options), **Sobre** (words to look for, only with *Conversa*). A chip opens
-  a small menu of the other values of its dimension; every chip but *O quê* has a remove button. The answer below
-  recomputes at once. While the question is being read (the prototype waits 500 ms) this row says "Lendo a pergunta…"
+  a small menu of the other values of its dimension; every chip but *O quê* has a remove button. A dimension the
+  question did not name is a quiet dashed button, "+ Quem", "+ Quando", that opens the same menu. The answer below
+  recomputes at once. With no *Quando* the answer covers everything. While the question is being read (the prototype waits 500 ms) this row says "Lendo a pergunta…"
   and the rest is a quiet skeleton.
 - **The answer:** a label that restates the filters in words ("Recebido de Marina L., 05/01 a 09/01/2026") and the
   figure at 28 px. When waiting money exists, the second line in the ask style, exactly as on the screens ("R$ 800,00
   já chegaram e esperam conferência"). Then the rows that make the figure up, in the component the screens use: the
   *Movimentos* table for *Recebido*, *Pago* and *Movimentos*; the aging table, grouped by person, for *A receber* and
-  *A pagar*. A foot row with the total. Every row and amount opens the evidence drawer.
-- **Conversa:** no figure. A count ("2 mensagens sobre “frete”"), then each message as a chat bubble with sender, date
-  and time and the *Declarado* badge, quoted whole, never summarised, each with "abrir conversa" (the person's
-  timeline). Nothing found: "Nenhuma mensagem sobre “x” nas conversas importadas."
+  *A pagar*. A foot row with the total. Every row and amount opens the evidence drawer. Three points of meaning:
+  - *Movimentos* shows two figures, *Entrou* and *Saiu*, never one sum.
+  - *Recebido* and *Pago* are the money that moved. With a *Trabalho* chip they are what that combinado received or
+    paid, where pass-through costs do not count, and the label says so: "Recebido pela obra Reforma da cozinha, sem
+    repasses".
+  - For *A receber* and *A pagar*, *Quando* is when the amount falls due: "Quem não pagou janeiro?" lists what fell
+    due in January and is still open, under the label "A receber com vencimento em janeiro de 2026". When more is
+    open from before the period, one muted line under the table says so, "Mais R$ 380,00 em aberto de antes deste
+    período", as a link that removes the *Quando* chip.
+- **Conversa:** no figure. A count ("2 mensagens sobre “frete”") with one *Declarado* badge beside it, then the
+  messages as a chat, quoted whole and never summarised: grouped by conversation, each group under one quiet line
+  with the conversation's name and "abrir conversa" (the person's timeline), and inside it by day, each bubble with
+  its sender and time. The badge and the link are said once, not on every bubble. Nothing found: "Nenhuma mensagem sobre “x” nas conversas importadas."
 - **Go on from here:** quiet links, "Abrir <pessoa>" when *Quem* is set, "Abrir em Dinheiro" otherwise (keeping the
-  period).
+  period). From an *A receber* or *A pagar* answer with a *Quando* chip the link reads "Ver tudo a receber em
+  Dinheiro" (or "a pagar") and opens that tab on *Total*, since the tab counts what is open, not what fell due.
 - **Which one?** When the name in the question fits more than one person, the *Quem* chip is in the ask style, "Qual
   Marina?", its menu lists the candidates, and no answer is shown until one is chosen.
 - **Not read:** "Não consegui ler essa pergunta." Then "Posso responder quanto entrou ou saiu, quem deve, o que você
@@ -402,7 +416,7 @@ in the text, and a period (hoje, esta semana, este mês, a month's name, no tota
 
 ## 7. States to design, not skip
 
-- Empty: no decisions; a person with no money yet; a search with no result ("Nada encontrado para “xyz”").
+- Empty: no decisions; a person with no money yet; a list with nobody in it ("Ninguém com essa situação."); a search with no result ("Nada encontrado para “xyz”").
 - A question: being read; not read; a name that fits two people; an answer with no rows ("Nada neste período." under a
   figure of R$ 0,00); a conversation question with no message found.
 - A source behind: the figures of Hoje carry a muted note "Banco disponível até 08/01".
@@ -547,6 +561,6 @@ Each line is one or more slices of [design.md](design.md), section 8, built and 
 | Question | Where it stands |
 |---|---|
 | Is the question bar (section 6.9) wanted? | Proposed on 10 December 2026 in answer to the owner's question about a chat; in the prototype for the owner to try. |
-| How do credit-card purchases enter? | Open, to settle before *Dinheiro* counts what the business owes: a purchase on a card is money still to leave the account, and paying the card's bill must not count a second time ([design.md](design.md), section 6, the bank's first real run). |
+| How do credit-card purchases enter? | Proposed to the owner on 10 December 2026, and the default until they say otherwise: a card is one of the owner's accounts. A purchase on it counts as paid on the day it was made; paying the card's bill is a movement between the owner's accounts and is not counted again; and movements between the owner's accounts, the redemption of an investment among them, are shown apart, never inside *Entrou* or *Saiu*. Since slice 12c a movement keeps the kind of its account, its rail and what the source takes it for, which is what tells these apart. Purchases the source still marks as pending are not imported yet ([design.md](design.md), section 6, the bank's first real run). |
 | How does the business say "this is me"? | Open. The owner's own names appear as the payer in documents and at the bank; they belong to the business's profile (slice 7), not to a person in *Pessoas*. |
 | Which second real business tries the design? | Open. The kept data is one renovation seen from the client's side. |
