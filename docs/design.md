@@ -46,6 +46,16 @@ pilot's users already know:
 | *acerto de sexta* | The Friday settlement: what was presented and paid that week |
 | *a conferir* | The review queue: items that need a person's decision |
 
+### The scope since 10 December 2026
+
+The owner widened the scope on 10 December 2026: the product is for **any small business that talks to its clients
+and suppliers on WhatsApp and receives from them and pays them**, and a trade is a profile of the same structure, its
+own words over the same model, never a product of its own. The renovation job stays the first real data. The interface
+was designed again for that scope and approved the same day on a clickable prototype with three invented businesses, a
+renovation contractor, someone who bakes to order and a school-van driver; it is described in
+[interface.md](interface.md). Section 2 and the model of section 4 are still written for one job, as first planned, and
+the interface's build order says what each screen needs from the engine beyond it.
+
 ## 2. First validation: one renovation job
 
 The product's user is **the contractor**, who runs the renovation. The pilot has one view, the contractor's business, and
@@ -131,19 +141,28 @@ for it.
 4. Variation: the appointment is cancelled and the salon returns the R$ 100. The refund refers to the original payment
    (rule 5) and the available advance goes back to zero.
 
-## 3. Screens in the pilot
+## 3. Screens
+
+The screens are designed in [interface.md](interface.md), which replaced on 10 December 2026 the five screens first
+planned for the pilot (set up the job, summary, Friday settlement, review queue and detail of an entry). In short:
 
 | Screen | What it shows and what the person can do |
 |---|---|
-| **Set up the job** | Name, participants and roles. The owner of a source picks the account, group chat and period, sees a preview, and starts the import. |
-| **Summary** | A period. "Received from the client", split into contract price and reimbursed material; "paid to suppliers and crew"; and "advances to recover". A figure appears only when the data supports it, and each one opens the list that makes it up. |
-| **Friday settlement** | The chosen period, items presented, linked payments, partial amounts and differences. The person opens an item, sees the receipt or the part of the conversation, and can confirm the settlement. Older items can enter a later Friday with their original dates visible. |
-| **Review queue** | Questions with a concrete decision, such as "does this R$ 800 transfer cover these two receipts?". Actions: confirm, split the amount, correct the category, mark as outside the job, record manual information, or leave pending. |
-| **Detail of an entry** | Description, parties, stage, category, amount, origin, available attachments and change history. The person can see whether the record came from the bank, a document, a statement, or a suggestion still under review. |
+| **Hoje** | Where the business stands in a period the owner chooses, a day, a week, fifteen days, a month, everything or any two dates: what came in, what went out, what is owed to it and by it, the decisions waiting, and how far each source reaches. |
+| **A conferir** | The queue of decisions, which is the daily use: exact matches confirmed together, a doubtful one as one question with its evidence and the answer filled in. |
+| **Pessoas** | Everyone the business deals with, each once, and a person's page: the conversation and the money as one timeline, their agreements, their statement for a period. |
+| **Combinados** | What was agreed, under the business's own word for it, in six shapes: single, in stages, monthly, pack, tab and pool. |
+| **Dinheiro** | The movements of a period, and what is to receive and to pay by person and by age. |
+| **Agenda**, **Fontes**, **Perfil do negócio** | The calendar when the business uses one; the sources, their coverage and the imports; the business's words, shapes and modules. |
 
-The category table is also a way to navigate: choosing "material" opens that category's purchases and keeps the period. A
-notice such as "bank statement available up to 4 December" accompanies the totals when a source is behind. For internal
-costs the screen starts with "coverage not yet stated"; entering a payment changes it to "costs recorded so far".
+Four rules hold on every screen. Every amount opens the evidence behind it. Each amount says which kind of truth it
+rests on: the bank shows it (*No banco*), only a proof someone posted shows it (*Comprovante*), a person said so
+(*Declarado*), or the product suggests it and waits (*Sugerido*). A figure counts only what is confirmed and says
+beside it what is waiting. Money that arrived is never called overdue.
+
+The pages are rendered by the server and are complete without a script; one small script of the application's own may
+make them quicker to use, and nothing is loaded from outside the machine. A notice such as "bank statement available
+up to 4 December" accompanies the totals when a source is behind.
 
 ## 4. Financial model
 
@@ -789,8 +808,9 @@ gives the operator two commands to make one on a database that lasts. Slice 13a 
   its folder and the 48 files were private to their owner. Between this run and the two before it on the same files,
   the model's kind moved on a few documents that sit between a quote and a receipt: 2, 4 and 6 of the 46 came back with
   a kind it would not name, and so 10, 10 and 9 were receipts. Such a document is not proposed and waits for a person,
-  which is the cautious side; the review screen is where its kind gets decided. The run kept nothing: the database and
-  the files were deleted after it.
+  which is the cautious side; the review screen is where its kind gets decided. That run kept nothing: the database
+  and the files were deleted after it. The owner then decided that the product's own database and fetched files stay
+  in the data folder, and the same period, run again that day, is what the kept database holds since.
 
 **The bank's period into the kept database, as built.** Slice 12b gives the operator a command that imports the bank's
 period into the database kept in the data folder, beside the conversations, so that the money that came in and went
@@ -1127,12 +1147,13 @@ under, beside everyone who appears in the chat, the bank and the documents, and 
 listed once, the appearances of nobody's that share an identifier as one entry, a proposal can change the people,
 so that saying who is who is decided like everything else and leaves its history, and the core proposes who is who
 from the entries of `everyone`, by what is shown together and by one name inside another, at the end of each import,
-which says what it came to in counts; what follows is deciding proposals on the screen (13b), which waits for the
-interface's design: the application's first write over the web, which needs each request checked as coming from its
-own page, and where a document whose kind was not read gets its kind from a person; reading the messages of a
-conversation, which is where a reimbursement request and who paid up front come from; matching payments to the bank,
-among the parties; the rest of the API and one screen at a time; and the pilot run on a real closed period, with its
-data kept outside the repository.
+which says what it came to in counts. The interface's design was approved on 10 December 2026, and what follows is
+its build order ([interface.md](interface.md), section 12): the shell and the visual system, then *Dinheiro* and
+*Hoje* read-only on the kept data; *Pessoas*; deciding proposals on the screen (13b), the application's first write
+over the web, which needs each request checked as coming from its own page, and where a document whose kind was not
+read gets its kind from a person; matching payments to the bank, among the parties; reading the messages of a
+conversation, which is where an agreement, a reimbursement request and who paid up front come from; the other shapes
+of agreement; the business's profile; and the calendar.
 
 ## 9. Planned acceptance claims
 
@@ -1176,4 +1197,5 @@ These are the claims the first three slices will prove. Later slices add theirs 
 | What evidence is enough to enter the totals? | The screen states the origin of every amount. Bank totals require a posted movement. Costs and settlements may rest on documents or a confirmed statement, with that difference visible on the line. |
 | When do suppliers' conversations come in? | After the dedicated group is validated. They widen the reach and also the work of telling jobs apart. |
 | What counts as validation with the contractor? | The three signs of section 2. Without any of them, the next step is to load a week of the contractor's own receipts before building screens for the contractor. |
+| How do credit-card purchases enter the model? | Open, to settle before the money screens count what the business owes. The first real bank import left out 204 rows, all purchases on credit cards still pending, and kept 39 posted ones: a purchase on a card is money still to leave the account, and the payment of the card's bill must not count a second time. |
 | How much of the model to build now? | Only what one job needs. The extensions at the end of section 4 are described and not implemented, at the price of a schema migration when a second job or remote access arrives. |

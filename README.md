@@ -1,7 +1,8 @@
 # work-ledger
 
-Financial management for small service businesses. The product is described in [docs/design.md](docs/design.md); what is
-already proven is listed in [docs/acceptance.md](docs/acceptance.md).
+Financial management for small service businesses. The product is described in [docs/design.md](docs/design.md) and its screens
+in [docs/interface.md](docs/interface.md); what is already proven is listed in
+[docs/acceptance.md](docs/acceptance.md).
 
 ## Checks
 
