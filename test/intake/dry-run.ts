@@ -1,6 +1,13 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import type { Run } from "../../src/connectors/run.ts";
-import { failed, type Reply } from "../connectors/support.ts";
+import {
+  failed,
+  fridayRows as fridayWeekRows,
+  holding,
+  printed,
+  type Reply,
+  status as saldoStatus,
+} from "../connectors/support.ts";
 import {
   answered,
   chats,
@@ -16,8 +23,9 @@ import {
 // The invented archive that `npm run conversations -- --dry-run` lists and `npm run import -- --dry-run` imports, served
 // by a scripted wacli: the recorded conversations of ../connectors/fixtures/wacli/, and in the kitchen group the
 // invented Friday, whose attachments hold the invented documents of ../extraction/fixtures/: the receipt's photo, the
-// receipt of two pages, the quote and the proof of payment, and a voice message of a few invented bytes. Everything
-// in it is invented and says so.
+// receipt of two pages, the quote and the proof of payment, and a voice message of a few invented bytes. And the
+// invented bank that `npm run import:bank -- --dry-run` imports, served by a scripted Saldo: the recorded week of the
+// Friday of ../connectors/fixtures/saldo/. Everything in them is invented and says so.
 
 /** The kitchen group of the invented job, which the dry run imports. */
 export const dryRunConversation = kitchen;
@@ -95,4 +103,26 @@ function downloaded(args: readonly string[]): Reply {
     media_type: fridayRows.find((row) => row["MsgID"] === id)?.["MediaType"],
     mime_type: file.mimeType,
   });
+}
+
+/**
+ * A Saldo in its read-only mode, whose latest synchronisation completed on the Saturday after the invented Friday, and
+ * which holds the rows of the Friday's week, 5 to 11 January 2026: two received by transfer and a bill paid, posted in
+ * reais, and a pending card purchase and one in dollars. It answers `transaction list` as Saldo does, with the rows of
+ * the days and accounts asked for, by the UTC day of each, from the offset asked.
+ */
+export function dryRunSaldo(): Run {
+  return async (args) => {
+    if (args[2] === "status") {
+      return printed(saldoStatus);
+    }
+    const from = flagValue(args, "--from") ?? "";
+    const to = flagValue(args, "--to") ?? "";
+    const accounts = args.filter((_, index) => args[index - 1] === "--account");
+    const rows = fridayWeekRows.filter((row) => {
+      const day = String(row["date"]).slice(0, 10);
+      return from <= day && day <= to && (accounts.length === 0 || accounts.includes(String(row["accountId"])));
+    });
+    return holding(rows)(args);
+  };
 }

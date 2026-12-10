@@ -25,6 +25,7 @@
     "check:reading": "node bin/check-reading.ts",
     "conversations": "node bin/conversations.ts",
     "import": "node bin/import.ts",
+    "import:bank": "node bin/import-bank.ts",
     "serve": "node bin/serve.ts",
     "sign-in": "node bin/sign-in.ts",
     "sign-out": "node bin/sign-out.ts"

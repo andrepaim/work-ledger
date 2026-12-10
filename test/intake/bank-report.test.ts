@@ -1,0 +1,177 @@
+import { describe, expect, it } from "vitest";
+import type { Problem } from "../../src/connectors/saldo.ts";
+import type { BankImport } from "../../src/core/bank.ts";
+import { accepted, refused } from "../../src/core/outcome.ts";
+import type { Change, Proposal } from "../../src/core/proposals.ts";
+import type { IntakeRefusal } from "../../src/intake/bank.ts";
+import { bankRefusalWords, bankRunLines, bankStartLine, saldoProblemWords } from "../../src/intake/bank-report.ts";
+import type { BankRunRefusal } from "../../src/intake/bank-run.ts";
+
+// Every import here is made up for the test, with invented counts and dates; no description, amount, account or
+// transaction of a movement is in one, since an import holds none.
+
+const imported: BankImport = {
+  id: "bank:2026-01-05:2026-01-11:2026-01-10T12:00:00.000Z",
+  source: "saldo",
+  from: "2026-01-05",
+  to: "2026-01-11",
+  accounts: [],
+  at: "2026-01-10T12:00:00.000Z",
+  availableUpTo: "2026-01-10T11:58:41.507112+00:00",
+  rows: 17,
+  leftOut: { forecast: 1, pending: 3, otherCurrency: 2 },
+  result: { added: 4, changed: 2, missing: 5, returned: 1 },
+};
+
+const relink: Change = {
+  kind: "relink-bank-evidence",
+  evidence: { id: "relink-1", payment: "reimbursed", source: "saldo", transaction: "invented-transaction" },
+  replaces: "first",
+};
+const withdraw: Change = { kind: "withdraw", allocation: "invented-allocation" };
+
+const proposal = (id: string, state: Proposal["state"], changes: readonly Change[]): Proposal => ({
+  id,
+  state,
+  version: 1,
+  changes,
+  decisions: [],
+});
+
+/** Proposals in every state, three of them to re-link a payment, two of which wait: one suggested, one left pending. */
+const proposals = [
+  proposal("a", "suggested", [relink]),
+  proposal("b", "pending", [relink]),
+  proposal("c", "confirmed", [relink]),
+  proposal("d", "suggested", [withdraw]),
+  proposal("e", "pending", [withdraw, relink]),
+  proposal("f", "rejected", [relink]),
+  proposal("g", "corrected", [relink]),
+];
+
+const madeLines = [
+  "Imported 17 rows of the period from Saldo, whose bank data is available up to 2026-01-10T11:58:41.507112+00:00.",
+  "  Movements: 11 read: 4 new, 7 kept already (2 changed, 1 back again).",
+  "  Kept before and missing since this read: 5.",
+  "  Left out, not being posted movements in reais: pending 3, in another currency 2, forecasts 1.",
+];
+
+describe("accept-bank-import-command: what the import of the bank's period came to, in counts and dates only", () => {
+  it("says the period and that every account is asked for, before the import", () => {
+    expect(bankStartLine({ from: "2026-01-05", to: "2026-01-11", accounts: [] })).toBe(
+      "Importing the bank's movements from 2026-01-05 to 2026-01-11, on every account, from Saldo...",
+    );
+  });
+
+  it("says how many accounts are asked for, never which", () => {
+    expect(bankStartLine({ from: "2026-01-09", to: "2026-01-09", accounts: ["invented-a", "invented-b"] })).toBe(
+      "Importing the bank's movements from 2026-01-09 to 2026-01-09, on the 2 accounts asked for, from Saldo...",
+    );
+  });
+
+  it("says the rows read, the movements new, kept already and missing since, the rows left out, the bank's date and the proposals to re-link waiting", () => {
+    expect(bankRunLines(accepted({ imported, recordedBefore: false }), proposals)).toEqual([
+      ...madeLines,
+      "3 proposals to re-link a payment wait for a decision in the database.",
+    ]);
+  });
+
+  it("says when Saldo's latest synchronisation did not complete, and when no proposal waits", () => {
+    const unsynchronised = { ...imported, availableUpTo: undefined };
+
+    expect(bankRunLines(accepted({ imported: unsynchronised, recordedBefore: false }), [])).toEqual([
+      "Imported 17 rows of the period from Saldo, whose latest synchronisation with the bank did not complete: up to when the bank's data is available is not known.",
+      ...madeLines.slice(1),
+      "0 proposals to re-link a payment wait for a decision in the database.",
+    ]);
+  });
+
+  it("counts every movement read as new when the database kept none of them before", () => {
+    const first = { ...imported, rows: 5, leftOut: { forecast: 0, pending: 1, otherCurrency: 1 } };
+
+    expect(
+      bankRunLines(
+        accepted({
+          imported: { ...first, result: { added: 3, changed: 0, missing: 0, returned: 0 } },
+          recordedBefore: false,
+        }),
+        [],
+      )[1],
+    ).toBe("  Movements: 3 read: 3 new, 0 kept already (0 changed, 0 back again).");
+  });
+
+  it("tells an import already recorded as such, with when it was made and what it found then", () => {
+    expect(bankRunLines(accepted({ imported, recordedBefore: true }), proposals)).toEqual([
+      "This import was recorded already, at 2026-01-10T12:00:00.000Z: Saldo was asked nothing again, and what follows is what it found then.",
+      ...madeLines,
+      "3 proposals to re-link a payment wait for a decision in the database.",
+    ]);
+  });
+});
+
+describe("accept-bank-import-refusals: Saldo not ready and an import not made are told with what to do", () => {
+  it.each<[Problem, string]>([
+    [{ problem: "not-installed" }, "Saldo is not installed here: install it, so that saldo runs from this terminal"],
+    [{ problem: "no-answer" }, "Saldo did not answer in time: check that it runs, then try again"],
+    [{ problem: "no-read-only-mode" }, "this Saldo has no read-only mode: update it to its current line"],
+    [
+      { problem: "database-needs-migrating" },
+      "Saldo's database is behind this version of Saldo: run saldo migrate, then try again",
+    ],
+    [
+      { problem: "refused", code: "VALIDATION_ERROR", message: "from is not a real calendar date: 2026-13-01" },
+      "Saldo refused, with code VALIDATION_ERROR: check that Saldo works on its own, then try again",
+    ],
+    [
+      { problem: "not-json" },
+      "Saldo answered with something that is not JSON: check that the saldo installed is Saldo's current line",
+    ],
+    [
+      { problem: "unexpected-answer", field: "rows[3].amount" },
+      "Saldo gave an unexpected answer in the field rows[3].amount: work-ledger must be updated to read this Saldo",
+    ],
+    [
+      { problem: "incomplete", reason: "changed-during-read" },
+      "the read is incomplete (changed-during-read): try again once Saldo is not synchronising",
+    ],
+  ])("tells %j, leaving Saldo's own message out", (problem, words) => {
+    expect(saldoProblemWords(problem)).toBe(words);
+  });
+
+  it.each<[IntakeRefusal, string]>([
+    [
+      { step: "start", reason: "another-import-running" },
+      "another import of the bank is running: wait for it to end, then try again",
+    ],
+    [
+      { step: "read", problem: { problem: "no-answer" } },
+      "Saldo could not be read: Saldo did not answer in time: check that it runs, then try again",
+    ],
+    [
+      { step: "record", refusal: { reason: "outside-accounts", transaction: "invented-transaction" } },
+      "what Saldo gave does not hold together (outside-accounts), so nothing was kept: try again, and if it happens again, work-ledger must be updated to read this Saldo",
+    ],
+    [
+      { step: "record", refusal: { reason: "range-reversed" } },
+      "what Saldo gave does not hold together (range-reversed), so nothing was kept: try again, and if it happens again, work-ledger must be updated to read this Saldo",
+    ],
+  ])("tells why an import was not made, %j, naming no transaction", (refusal, words) => {
+    expect(bankRefusalWords(refusal)).toBe(words);
+  });
+
+  it.each<[BankRunRefusal, string]>([
+    [
+      { step: "preflight", problem: { problem: "not-installed" } },
+      "Saldo is not ready: Saldo is not installed here: install it, so that saldo runs from this terminal. Nothing was imported.",
+    ],
+    [
+      { step: "import", refusal: { step: "start", reason: "another-import-running" } },
+      "The import of the bank stopped: another import of the bank is running: wait for it to end, then try again. Nothing was imported.",
+    ],
+  ])("ends a run that was refused, %j, with why and the proposals to re-link waiting", (refusal, line) => {
+    expect(bankRunLines(refused(refusal), proposals)).toEqual([
+      line,
+      "3 proposals to re-link a payment wait for a decision in the database.",
+    ]);
+  });
+});

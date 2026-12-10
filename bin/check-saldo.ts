@@ -1,6 +1,7 @@
 import { runner } from "../src/connectors/run.ts";
-import { type Period, type Problem, preflight, readSettled } from "../src/connectors/saldo.ts";
-import { bankImporter, type IntakeRefusal } from "../src/intake/bank.ts";
+import { type Period, preflight, readSettled } from "../src/connectors/saldo.ts";
+import { bankImporter } from "../src/intake/bank.ts";
+import { bankRefusalWords, saldoProblemWords } from "../src/intake/bank-report.ts";
 import { openStore } from "../src/store/store.ts";
 
 // Tries the bank connector on this machine's Saldo, in its read-only mode, then imports the same period twice into a
@@ -16,32 +17,6 @@ function currentMonth(): Period {
   return { from: day(today.getUTCMonth(), 1), to: day(today.getUTCMonth() + 1, 0), accounts: [] };
 }
 
-/** The problem in words that carry nothing from the data. Saldo's message is left out: it can name a path. */
-function described(problem: Problem): string {
-  switch (problem.problem) {
-    case "refused":
-      return `refused by Saldo with code ${problem.code}`;
-    case "unexpected-answer":
-      return `unexpected answer in the field ${problem.field}`;
-    case "incomplete":
-      return `incomplete read: ${problem.reason}`;
-    default:
-      return problem.problem;
-  }
-}
-
-/** Where an import stopped, in the same words. The transaction a refusal names is left out. */
-function stopped(refusal: IntakeRefusal): string {
-  switch (refusal.step) {
-    case "start":
-      return "another import is running";
-    case "read":
-      return described(refusal.problem);
-    case "record":
-      return `what was read does not hold together: ${refusal.refusal.reason}`;
-  }
-}
-
 const [from, to, ...rest] = process.argv.slice(2);
 if ((from === undefined) !== (to === undefined) || rest.length > 0) {
   console.error("usage: node bin/check-saldo.ts [from to]");
@@ -52,7 +27,7 @@ const run = runner("saldo");
 
 const checked = await preflight(run);
 if (!checked.ok) {
-  console.log(`preflight: ${described(checked.refusal)}`);
+  console.log(`preflight: ${saldoProblemWords(checked.refusal)}`);
   process.exit(1);
 }
 const { latestSync } = checked.value;
@@ -66,7 +41,7 @@ console.log(`period: ${period.from} to ${period.to}, all accounts`);
 
 const reading = await readSettled(run, period);
 if (!reading.ok) {
-  console.log(`read: ${described(reading.refusal)}`);
+  console.log(`read: ${saldoProblemWords(reading.refusal)}`);
   process.exit(1);
 }
 const { pages, rows, movements, leftOut } = reading.value;
@@ -82,7 +57,7 @@ const importBank = bankImporter(store, run);
 for (const id of ["first", "second"]) {
   const made = await importBank({ id, ...period, at: new Date().toISOString() });
   if (!made.ok) {
-    console.log(`import ${id}: ${stopped(made.refusal)}`);
+    console.log(`import ${id}: ${bankRefusalWords(made.refusal)}`);
     process.exit(1);
   }
   const { added, changed, missing, returned } = made.value.result;

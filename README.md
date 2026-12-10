@@ -123,6 +123,23 @@ the model access cannot be used; Ctrl-C stops it before the next file it would r
 invented sign-in and into the database of the folder `WORK_LEDGER_DATA` names. Only the owner can run it for real: it is
 not one of the checks.
 
+`npm run import:bank -- --from <day> --to <day> [--account <id>]... [--dry-run]` imports the bank's movements of a
+period from the [Saldo](docs/design.md#contracts-with-the-sources) installed on this machine, in its read-only mode,
+into the database `work-ledger.db` of the data folder (below), beside the conversations, refusing a data folder as
+`npm run import` does. The period is two days as `YYYY-MM-DD`, both included, as Saldo counts them: by the UTC day of
+each movement. `--account`, given once for each account as Saldo names it, reads only those; by default every account is
+read. It checks Saldo first, and stops, saying what to do, when Saldo is not installed, has no read-only mode, needs its
+database migrated or answers in a way it does not know. It prints, in counts and dates only, the rows read, how many of
+the movements are new, kept already, changed or back again, how many kept before are missing since this read, the rows
+left out by why, up to when the bank's data is available or that Saldo's latest synchronisation did not complete, and
+how many proposals to re-link a payment wait for a decision: never a description, counterparty, amount, account or
+transaction, only the path of the database. Each run is an import of its own and reads its period again: a movement
+already kept is kept once, and one the bank no longer brings is marked missing, never removed. It never writes to Saldo
+and never asks it to synchronise, and exits non-zero when the period is not two real days in order, the data folder
+cannot be used, Saldo is not ready or the import was not made. `--dry-run` imports the invented week of the
+[recorded answers](test/connectors/fixtures/saldo/README.md) from a scripted Saldo into the database of the folder
+`WORK_LEDGER_DATA` names. Only the owner can run it for real: it is not one of the checks.
+
 `npm run serve [-- [--business <name>] [--port <n>] [--dry-run]]` shows what the runs kept, read-only, in your browser:
 it opens the database of the data folder, refusing it as `npm run import` does, and serves it at
 <http://127.0.0.1:4320/>, or on the port named, printing the address. The page *Documentos lidos* lists every document
@@ -150,9 +167,9 @@ the next sign-in reuses so that ChatGPT's settings show one work-ledger. To remo
 deleting the file removes it from this machine only, and it stays valid at OpenAI until work-ledger's access is removed
 in ChatGPT's settings. Leave the file out of backups.
 
-Each of these has `--dry-run`, which answers from the stand-in. A dry run keeps its invented sign-in, and the import its
-database and files, only in the folder `WORK_LEDGER_DATA` names, and refuses to run without it or with it naming the
-real data folder; a dry run of `npm run serve` serves that folder's database:
+Each of these has `--dry-run`, which answers from the stand-in. A dry run keeps its invented sign-in, and the imports
+their database and files, only in the folder `WORK_LEDGER_DATA` names, and refuses to run without it or with it naming
+the real data folder; a dry run of `npm run serve` serves that folder's database:
 
 ```sh
 export WORK_LEDGER_DATA="$(mktemp -d)"
@@ -162,12 +179,14 @@ npm run check:model -- --kept --dry-run
 npm run check:reading -- --dry-run
 npm run conversations -- --dry-run
 npm run import -- --conversation 550000000000-1700000000@g.us --from 2026-01-09 --to 2026-01-09 --job cozinha --dry-run
+npm run import:bank -- --from 2026-01-05 --to 2026-01-11 --dry-run
 npm run serve -- --dry-run
 npm run sign-out -- --dry-run
 ```
 
-Running the import a second time shows it picking up where the first left off; `npm run serve -- --dry-run` shows
-what it kept, at <http://127.0.0.1:4320/documentos>, until Ctrl-C.
+Running the import a second time shows it picking up where the first left off, and the bank's import a second time
+shows it keeping nothing new; `npm run serve -- --dry-run` shows what the conversation's import kept, at
+<http://127.0.0.1:4320/documentos>, until Ctrl-C.
 
 ## Setting up a machine
 
