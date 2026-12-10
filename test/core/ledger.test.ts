@@ -8,11 +8,15 @@ import {
   type Item,
   netAmount,
   openBalance,
+  ownSide,
+  type Payment,
   recordItem,
   recordObligation,
+  recordOfParty,
   recordPayment,
   recordRefund,
   reimbursement,
+  removePayment,
   withdraw,
 } from "../../src/core/ledger.ts";
 import { centavos } from "../../src/core/money.ts";
@@ -701,5 +705,205 @@ describe("accept-reimbursement-item-exists: a reimbursement is recorded only for
     const service = owed("visit", 250, { purpose: { kind: "service" } });
 
     expect(ledgerOf([], [contract, service]).obligations).toEqual([contract, service]);
+  });
+});
+
+describe("accept-payment-documents: a payment names the documents read that show it, in order, each once, possibly none", () => {
+  it("keeps each payment with its documents, in the order given, and a payment with none", () => {
+    const shown = paid("transfer", 800, { documents: [hashOf(3), hashOf(1)] });
+    const bare = paid("cash", 30, { origin: "statement" });
+    const ledger = ledgerOf([shown, bare], []);
+
+    expect(ledger.payments).toEqual([shown, bare]);
+    expect(ledger.payments.map((each) => each.documents)).toEqual([[hashOf(3), hashOf(1)], []]);
+  });
+
+  it.each<[string, readonly string[]]>([
+    ["one document", [hashOf(9)]],
+    ["several documents", [hashOf(1), "ab".repeat(32), hashOf(2)]],
+  ])("admits a payment shown by %s", (_what, documents) => {
+    const payment = paid("transfer", 800, { documents });
+
+    expect(recordPayment(emptyLedger, payment)).toEqual({ ok: true, value: { ...emptyLedger, payments: [payment] } });
+  });
+
+  it.each<[string, readonly string[]]>([
+    ["a document that is not a hash", ["proof.jpg"]],
+    ["a document whose hash is in capitals", ["AB".repeat(32)]],
+    ["a document whose hash is a character short", [hashOf(1).slice(1)]],
+    ["a document whose hash is a character long", [`${hashOf(1)}0`]],
+    ["a document that is not a hash after one that is", [hashOf(1), "proof.jpg"]],
+    ["the same document twice", [hashOf(1), hashOf(2), hashOf(1)]],
+  ])("refuses a payment with %s, naming the field documents, and changes nothing", (_what, documents) => {
+    const ledger = ledgerOf([paid("cash", 30)], []);
+
+    expect(recordPayment(ledger, paid("transfer", 800, { documents }))).toEqual({
+      ok: false,
+      refusal: { reason: "malformed", field: "documents" },
+    });
+    expect(ledger.payments).toEqual([paid("cash", 30)]);
+  });
+
+  it("lets two payments be shown by the same document, as two items may rest on the same reading", () => {
+    const ledger = ledgerOf(
+      [paid("transfer", 800, { documents: [hashOf(1)] }), paid("cash", 30, { documents: [hashOf(1)] })],
+      [],
+    );
+
+    expect(ledger.payments).toHaveLength(2);
+  });
+});
+
+describe("accept-own-side: the business's own side is one constant among the parties", () => {
+  it("is the text own-side, a party of a payment or an obligation like any other", () => {
+    const received = paid("transfer", 800, { receiver: ownSide });
+    const owing = owed("stage", 800, { creditor: ownSide });
+
+    expect(ownSide).toBe("own-side");
+    expect(ledgerOf([received], [owing])).toEqual({ ...emptyLedger, payments: [received], obligations: [owing] });
+    expect(recordPayment(emptyLedger, paid("transfer", 800, { payer: ownSide, receiver: ownSide }))).toEqual({
+      ok: false,
+      refusal: { reason: "same-party" },
+    });
+  });
+});
+
+describe("accept-undo-payment: a payment is taken out only as it was recorded, and only when nothing names it", () => {
+  const transfer = perTest(() => paid("transfer", 800, { documents: [hashOf(1), hashOf(2)] }));
+  const stage = perTest(() => owed("stage", 800));
+
+  it("takes out the payment, the others keeping their order, and gives back the ledger before it was recorded", () => {
+    const before = ledgerOf([paid("first", 10)], [stage()]);
+    const recorded = accepted(recordPayment(before, transfer()));
+    const after = accepted(recordPayment(recorded, paid("last", 20)));
+
+    expect(removePayment(recorded, transfer())).toEqual({ ok: true, value: before });
+    expect(accepted(removePayment(after, transfer())).payments).toEqual([paid("first", 10), paid("last", 20)]);
+    expect(recorded.payments).toEqual([paid("first", 10), transfer()]);
+  });
+
+  it("refuses a payment the ledger does not hold", () => {
+    expect(removePayment(ledgerOf([paid("other", 800)], []), transfer())).toEqual({
+      ok: false,
+      refusal: { reason: "unknown-payment", id: "transfer" },
+    });
+  });
+
+  it.each<[string, Partial<Payment>]>([
+    ["another payer", { payer: "supplier" }],
+    ["another receiver", { receiver: ownSide }],
+    ["another amount", { amount: reais(800.01) }],
+    ["a job confirmed since", { job: "bathroom" }],
+    ["another origin", { origin: "statement" }],
+    ["fewer documents", { documents: [hashOf(1)] }],
+    ["more documents", { documents: [hashOf(1), hashOf(2), hashOf(3)] }],
+    ["its documents in another order", { documents: [hashOf(2), hashOf(1)] }],
+    ["another document", { documents: [hashOf(1), hashOf(3)] }],
+  ])("refuses a payment kept with %s than it was recorded with", (_what, fields) => {
+    const ledger = { ...emptyLedger, payments: [{ ...transfer(), ...fields }] };
+
+    expect(removePayment(ledger, transfer())).toEqual({
+      ok: false,
+      refusal: { reason: "payment-changed", payment: "transfer" },
+    });
+  });
+
+  it("refuses a payment whose job was confirmed since it was recorded without one", () => {
+    const unassigned = paid("transfer", 800, { job: undefined });
+    const ledger = accepted(assignJob(ledgerOf([unassigned], []), "transfer", "kitchen"));
+
+    expect(removePayment(ledger, unassigned)).toEqual({
+      ok: false,
+      refusal: { reason: "payment-changed", payment: "transfer" },
+    });
+  });
+
+  it.each<[string, () => ReturnType<typeof ledgerOf>, unknown]>([
+    [
+      "an allocation in force",
+      () => ledgerOf([transfer()], [stage()], [allocation(transfer(), stage(), 100)]),
+      { record: "allocation", id: "transfer-to-stage" },
+    ],
+    [
+      "an allocation withdrawn, kept as the ledger's history",
+      () =>
+        accepted(
+          withdraw(ledgerOf([transfer()], [stage()], [allocation(transfer(), stage(), 100)]), "transfer-to-stage"),
+        ),
+      { record: "allocation", id: "transfer-to-stage" },
+    ],
+    [
+      "a refund",
+      () => accepted(recordRefund(ledgerOf([transfer()], []), { id: "back", payment: "transfer", amount: reais(10) })),
+      { record: "refund", id: "back" },
+    ],
+    [
+      "a bank evidence",
+      () => ({
+        ...ledgerOf([transfer()], []),
+        bankEvidence: [{ id: "link", payment: "transfer", source: "saldo", transaction: "t-1" }],
+      }),
+      { record: "bank-evidence", id: "link" },
+    ],
+    [
+      "an allocation, a refund and a bank evidence, naming the allocation first",
+      () => ({
+        ...accepted(
+          recordRefund(ledgerOf([transfer()], [stage()], [allocation(transfer(), stage(), 100)]), {
+            id: "back",
+            payment: "transfer",
+            amount: reais(10),
+          }),
+        ),
+        bankEvidence: [{ id: "link", payment: "transfer", source: "saldo", transaction: "t-1" }],
+      }),
+      { record: "allocation", id: "transfer-to-stage" },
+    ],
+    [
+      "a refund and a bank evidence, naming the refund first",
+      () => ({
+        ...accepted(recordRefund(ledgerOf([transfer()], []), { id: "back", payment: "transfer", amount: reais(10) })),
+        bankEvidence: [{ id: "link", payment: "transfer", source: "saldo", transaction: "t-1" }],
+      }),
+      { record: "refund", id: "back" },
+    ],
+  ])("refuses a payment %s names, saying which", (_what, ledger, record) => {
+    expect(removePayment(ledger(), transfer())).toEqual({
+      ok: false,
+      refusal: { reason: "payment-rested-on", payment: "transfer", ...(record as object) },
+    });
+  });
+
+  it("takes out a payment when what names a payment names only another", () => {
+    const other = paid("other", 800);
+    const ledger = {
+      ...accepted(
+        recordRefund(ledgerOf([other, transfer()], [stage()], [allocation(other, stage(), 100)]), {
+          id: "back",
+          payment: "other",
+          amount: reais(10),
+        }),
+      ),
+      bankEvidence: [{ id: "link", payment: "other", source: "saldo" as const, transaction: "t-1" }],
+    };
+
+    expect(accepted(removePayment(ledger, transfer())).payments).toEqual([other]);
+  });
+
+  it("finds the first payment, else the first obligation, of which a party is the payer, receiver, debtor or creditor", () => {
+    const ledger = ledgerOf(
+      [paid("in", 10, { payer: "client", receiver: ownSide }), paid("out", 10, { payer: ownSide, receiver: "mason" })],
+      [
+        owed("owing", 10, { debtor: "depot", creditor: ownSide }),
+        owed("owed", 10, { debtor: ownSide, creditor: "electrician" }),
+      ],
+    );
+
+    expect(recordOfParty(ledger, "client")).toEqual({ record: "payment", id: "in" });
+    expect(recordOfParty(ledger, "mason")).toEqual({ record: "payment", id: "out" });
+    expect(recordOfParty(ledger, ownSide)).toEqual({ record: "payment", id: "in" });
+    expect(recordOfParty(ledger, "depot")).toEqual({ record: "obligation", id: "owing" });
+    expect(recordOfParty(ledger, "electrician")).toEqual({ record: "obligation", id: "owed" });
+    expect(recordOfParty(ledger, "nobody")).toBeUndefined();
   });
 });

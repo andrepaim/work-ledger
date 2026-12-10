@@ -284,6 +284,7 @@ describe("the totals of any ledger", () => {
           amount: centavos(amount),
           job,
           origin,
+          documents: [],
         }),
       );
       const owedList = obligations.map(

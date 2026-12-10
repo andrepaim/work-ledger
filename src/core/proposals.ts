@@ -1,5 +1,5 @@
 import type { Bank } from "./bank.ts";
-import { type EvidenceRefusal, linkBankEvidence, relinkBankEvidence } from "./evidence.ts";
+import { type EvidenceRefusal, linkBankEvidence, relinkBankEvidence, unlinkBankEvidence } from "./evidence.ts";
 import {
   type Allocation,
   allocate,
@@ -13,9 +13,11 @@ import {
   type Refusal,
   recordItem,
   recordObligation,
+  recordOfParty,
   recordPayment,
   recordRefund,
   removeItem,
+  removePayment,
   withdraw,
 } from "./ledger.ts";
 import { accepted, type Outcome, refused } from "./outcome.ts";
@@ -128,14 +130,22 @@ export type ProposalRefusal =
   | { readonly reason: "reverse-refused"; readonly index: number; readonly refusal: ReverseRefusal };
 
 /**
- * Why what a change did cannot be taken back now: the ledger or the people refuse it, because what it recorded is not
- * there, changed since or something rests on it; or another proposal whose last decision applied its changes names the
- * person it would take out.
+ * Why what a change did cannot be taken back now: the ledger, the rules of its bank evidence or the people refuse it,
+ * because what it recorded is not there, changed since or something rests on it; another proposal whose last decision
+ * applied its changes names the person it would take out; or the ledger holds a payment or an obligation of which that
+ * person is a party.
  */
 export type ReverseRefusal =
   | Refusal
+  | EvidenceRefusal
   | PeopleRefusal
-  | { readonly reason: "person-referred-to"; readonly person: string; readonly proposal: string };
+  | { readonly reason: "person-referred-to"; readonly person: string; readonly proposal: string }
+  | {
+      readonly reason: "person-rested-on";
+      readonly person: string;
+      readonly record: "payment" | "obligation";
+      readonly id: string;
+    };
 
 /** Adds a proposal for someone to decide on. The ledger and the people stay as they are. */
 export function suggest(
@@ -270,14 +280,22 @@ function undone(books: Books, proposal: Proposal): Outcome<Changed, ProposalRefu
 
 /**
  * What takes back what `change` did, or nothing for a change that has no reverse yet. Recording an item is taken back
- * by taking it out (`removeItem`); giving an identifier by taking it away (`removeIdentifier`); recording a person by
- * taking them out (`removePerson`), unless `others`, the other proposals, hold one whose last decision applied a change
- * that names the person. Every other kind of change has none.
+ * by taking it out (`removeItem`); recording a payment by taking it out (`removePayment`); linking a payment's bank
+ * evidence by taking that evidence out (`unlinkBankEvidence`); giving an identifier by taking it away
+ * (`removeIdentifier`); recording a person by taking them out (`removePerson`), unless `others`, the other proposals,
+ * hold one whose last decision applied a change that names the person, or unless the ledger, as the reverses before it
+ * left it, holds a payment or an obligation of which the person is a party. The ledger is asked, not the proposals, so
+ * that a party is found however it was recorded, and a payment the same proposal recorded, taken out first, is not.
+ * Every other kind of change has none.
  */
 function reverseOf(change: Change, others: readonly Proposal[]): Reverse | undefined {
   switch (change.kind) {
     case "record-item":
       return (changed) => replaced(changed, "ledger", removeItem(changed.ledger, change.item.id));
+    case "record-payment":
+      return (changed) => replaced(changed, "ledger", removePayment(changed.ledger, change.payment));
+    case "link-bank-evidence":
+      return (changed) => replaced(changed, "ledger", unlinkBankEvidence(changed.ledger, change.evidence.id));
     case "add-identifier":
       return (changed) =>
         replaced(changed, "people", removeIdentifier(changed.people, change.person, change.identifier));
@@ -286,17 +304,21 @@ function reverseOf(change: Change, others: readonly Proposal[]): Reverse | undef
       const naming = others.find((other) =>
         lastApplied(other).some((each) => "person" in each && each.person === person.id),
       );
-      return naming === undefined
-        ? (changed) => replaced(changed, "people", removePerson(changed.people, person))
-        : () => refused({ reason: "person-referred-to", person: person.id, proposal: naming.id });
+      if (naming !== undefined) {
+        return () => refused({ reason: "person-referred-to", person: person.id, proposal: naming.id });
+      }
+      return (changed) => {
+        const party = recordOfParty(changed.ledger, person.id);
+        return party === undefined
+          ? replaced(changed, "people", removePerson(changed.people, person))
+          : refused({ reason: "person-rested-on", person: person.id, ...party });
+      };
     }
-    case "record-payment":
     case "record-obligation":
     case "allocate":
     case "assign-job":
     case "withdraw":
     case "refund":
-    case "link-bank-evidence":
     case "relink-bank-evidence":
     case "remove-identifier":
     case "rename-person":

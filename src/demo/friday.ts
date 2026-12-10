@@ -11,7 +11,7 @@ export const demoBusiness = "Empreiteiro";
 
 export const demoJob = "Reforma da cozinha";
 
-const fromClient = { payer: "Cliente", receiver: demoBusiness, job: demoJob, origin: "bank" } as const;
+const fromClient = { payer: "Cliente", receiver: demoBusiness, job: demoJob, origin: "bank", documents: [] } as const;
 const owedByClient = { debtor: "Cliente", creditor: demoBusiness, job: demoJob } as const;
 
 const bought = { job: demoJob, day: "2026-01-08", supplierTaxNumber: undefined, evidence: [] } as const;
@@ -51,6 +51,7 @@ export const friday: Records = {
         job: demoJob,
         origin: "statement",
         amount: centavos(1_200_00),
+        documents: [],
       },
     ],
     obligations: [

@@ -530,7 +530,7 @@ The prototype is one page that keeps everything in memory. The product is the lo
 - **Undo.** In the engine a decision is never erased. *Desfazer* in the product is therefore a new decision that
   reverses the last one and is kept in the history: the proposal waits again and what confirming recorded is taken out.
   It is offered only while nothing else rests on what it reverses, and only for what has a reverse: an item from a
-  receipt, a person, an identifier. Otherwise the page says why not. What was decided is found again under
+  receipt, a person, an identifier, a payment and its first link to the bank. Otherwise the page says why not. What was decided is found again under
   *Decididas* in *A conferir*.
 - **Real content is text.** Names, messages and what was read from documents are shown as text, escaped, as the
   documents screen already does.
@@ -569,6 +569,6 @@ Each line is one or more slices of [design.md](design.md), section 8, built and 
 |---|---|
 | Is the question bar (section 6.9) wanted? | Proposed on 10 December 2026 in answer to the owner's question about a chat; in the prototype for the owner to try. |
 | How do credit-card purchases enter? | Decided by the owner on 10 December 2026: a card is one of the owner's accounts. A purchase on it counts as paid on the day it was made; paying the card's bill is a movement between the owner's accounts and is not counted again; and movements between the owner's accounts, the redemption of an investment among them, are shown apart, never inside *Entrou* or *Saiu*. Since slice 12c a movement keeps the kind of its account, its rail and what the source takes it for, which is what tells these apart. Purchases the source still marks as pending are not imported yet ([design.md](design.md), section 6, the bank's first real run). |
-| How does the business say "this is me"? | Open. The owner's own names appear as the payer in documents and at the bank; they belong to the business's profile (slice 7), not to a person in *Pessoas*. |
+| How does the business say "this is me"? | Partly settled by the designer on 10 December 2026, for the owner to review: among the parties of a payment the business is its own side, a fixed marker and not a name, so a payment from its own bank needs no name and survives a renaming. Still open: The owner's own names appear as the payer in documents and at the bank; they belong to the business's profile (slice 7), not to a person in *Pessoas*. |
 | Is the application to be opened from a phone? | Open, raised on 10 December 2026. The product answers on the loopback address only, so today no phone reaches it; reaching it from one means answering beyond the machine, with a sign-in. Until that is decided, a page must not break in a narrow window, and the phone layouts of this design get no review of their own. |
 | Which second real business tries the design? | Open. The kept data is one renovation seen from the client's side. |

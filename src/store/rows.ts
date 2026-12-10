@@ -15,6 +15,7 @@ import {
   emptyLedger,
   type Item,
   type Ledger,
+  type Payment,
   type Purpose,
   type Refund,
 } from "../core/ledger.ts";
@@ -57,6 +58,9 @@ type PaymentRow = {
   readonly job: string | null;
   readonly origin: "bank" | "statement";
 };
+
+/** One document read that shows a payment, by the SHA-256 of the content read. */
+type PaymentDocumentRow = { readonly payment: string; readonly hash: string };
 
 type ItemRow = {
   readonly id: string;
@@ -255,6 +259,7 @@ type PersonIdentifierRow = { readonly person: string; readonly value: string } &
 /** The records as rows, one list per table. The names are the tables' and the fields are their columns. */
 export type Rows = {
   readonly payments: readonly PaymentRow[];
+  readonly payment_documents: readonly PaymentDocumentRow[];
   readonly items: readonly ItemRow[];
   readonly item_evidence: readonly ItemEvidenceRow[];
   readonly obligations: readonly ObligationRow[];
@@ -278,7 +283,8 @@ export type Rows = {
 
 export function toRows({ ledger, proposals, settlements, bank, conversations, readings, people }: Records): Rows {
   return {
-    payments: ledger.payments.map(({ job, ...payment }) => ({ ...payment, job: job ?? null })),
+    payments: ledger.payments.map(paymentRow),
+    payment_documents: ledger.payments.flatMap(({ id, documents }) => documents.map((hash) => ({ payment: id, hash }))),
     items: ledger.items.map(itemRow),
     item_evidence: ledger.items.flatMap(({ id, evidence }) => evidence.map((hash) => ({ item: id, hash }))),
     obligations: ledger.obligations.map(({ purpose, ...obligation }) =>
@@ -344,11 +350,7 @@ export function fromRows(rows: Rows): Records {
   return {
     ledger: {
       items: rows.items.map((row) => item(row, rows.item_evidence)),
-      payments: rows.payments.map(({ job, amount, ...payment }) => ({
-        ...payment,
-        amount: centavos(amount),
-        job: job ?? undefined,
-      })),
+      payments: rows.payments.map((row) => payment(row, rows.payment_documents)),
       obligations: rows.obligations.map(({ id, debtor, creditor, amount, job, ...row }) => ({
         id,
         debtor,
@@ -414,6 +416,24 @@ function peopleOf(people: readonly PersonRow[], identifiers: readonly PersonIden
 
 function identifierOf({ kind, source, value }: PersonIdentifierRow): Identifier {
   return kind === "chat-sender" ? { kind, source, value } : { kind, value };
+}
+
+function paymentRow({ id, payer, receiver, amount, job, origin }: Payment): PaymentRow {
+  return { id, payer, receiver, amount, job: job ?? null, origin };
+}
+
+/** The payment a row holds, with the documents `documents` names for it, in the order they were written. */
+function payment(row: PaymentRow, documents: readonly PaymentDocumentRow[]): Payment {
+  const { id, payer, receiver, origin } = row;
+  return {
+    id,
+    payer,
+    receiver,
+    amount: centavos(row.amount),
+    job: row.job ?? undefined,
+    origin,
+    documents: documents.filter((each) => each.payment === id).map((each) => each.hash),
+  };
 }
 
 function itemRow({ id, job, amount, description, day, supplierName, supplierTaxNumber }: Item): ItemRow {

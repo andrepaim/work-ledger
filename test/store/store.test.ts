@@ -19,6 +19,7 @@ import {
   assignJob,
   type Item,
   type Ledger,
+  ownSide,
   recordItem,
   recordObligation,
   recordPayment,
@@ -656,6 +657,37 @@ describe("accept-store-round-trip: what is written to the database is read back 
     reopened.close();
   });
 
+  it("accept-payment-documents: reads back each payment with its documents in order, and one with none, after a reopening", () => {
+    const file = newFile();
+    const store = openStore(file);
+    const proof = paid("proof", 250, { documents: [hashOf(4), hashOf(2), hashOf(9)] });
+    const receipt = paid("receipt", 60, { payer: "contractor", receiver: "depot", documents: [hashOf(2)] });
+    const steps = [
+      ...fridaySteps,
+      onLedger((ledger) => recordPayment(ledger, proof)),
+      onLedger((ledger) => recordPayment(ledger, receipt)),
+    ];
+    for (const step of steps) {
+      expect(store.change(step).ok).toBe(true);
+    }
+    store.close();
+    const reopened = openStore(file);
+
+    expect(reopened.read()).toEqual(run(steps));
+    expect(reopened.read().ledger.payments.slice(-2)).toStrictEqual([proof, receipt]);
+    expect(reopened.read().ledger.payments[0]).toStrictEqual(reimbursed());
+    reopened.close();
+    const database = new Database(file);
+
+    expect(database.prepare("SELECT payment, hash FROM payment_documents ORDER BY position").raw().all()).toEqual([
+      ["proof", hashOf(4)],
+      ["proof", hashOf(2)],
+      ["proof", hashOf(9)],
+      ["receipt", hashOf(2)],
+    ]);
+    database.close();
+  });
+
   it("reads back a proposal that records an item and its reimbursement, and applies it after a reopening", () => {
     const file = newFile();
     const store = openStore(file);
@@ -850,6 +882,7 @@ describe("accept-store-round-trip: what is written to the database is read back 
       amount: fc.oneof(amount, fc.constantFrom(800_00, 5_000_00).map(centavos)),
       job: fc.option(job, { nil: undefined }),
       origin: fc.constantFrom("bank" as const, "statement" as const),
+      documents: fc.oneof(fc.uniqueArray(fc.nat(3).map(hashOf), { maxLength: 3 }), fc.constant([hashOf(1), hashOf(1)])),
     });
     const obligation = fc.record({
       id: index.map((n) => `o${n}`),
@@ -917,7 +950,7 @@ describe("accept-store-round-trip: what is written to the database is read back 
         id: fc.nat(9).map((n) => `c${n}`),
         proposal,
         expectedVersion: revision,
-        action: fc.constantFrom<Action>("confirm", "correct", "reject", "defer"),
+        action: fc.constantFrom<Action>("confirm", "correct", "reject", "defer", "undo"),
         changes,
       })
       .map(
@@ -1428,6 +1461,179 @@ describe("accept-undo-kept: an undo is kept in a decision's history, and the ite
   });
 });
 
+describe("accept-undo-payment: the store lets a payment, its documents and its bank evidence go when an undo takes them out", () => {
+  const deposit = perTest(() =>
+    paid("deposit", 5000, { receiver: ownSide, job: undefined, documents: [hashOf(3), hashOf(1)] }),
+  );
+  const depositLink = {
+    id: "deposit-link",
+    payment: "deposit",
+    source: "saldo",
+    transaction: fridayTransactions.stage,
+  } as const;
+  const mason = { id: "mason", name: "Pedreiro Inventado", identifiers: [] };
+  const fromMason = perTest(() =>
+    paid("from-mason", 800, { payer: "mason", receiver: ownSide, documents: [hashOf(5)] }),
+  );
+
+  /** The invented Friday's ledger, people and Saturday's read of the bank, which an undo must leave as they were. */
+  const kept: readonly Step[] = [
+    ...fridaySteps.slice(0, 4),
+    ...peopleSteps,
+    onBank((bank) => recordImport(bank, saturdayRead())),
+  ];
+
+  /** The proposals an undo is tried on: a payment and its link; a person and a payment naming them; a link alone. */
+  const proposals: readonly Step[] = [
+    onBooks((books) =>
+      suggest(books, {
+        id: "payment",
+        changes: [
+          { kind: "record-payment", payment: deposit() },
+          { kind: "link-bank-evidence", evidence: depositLink },
+        ],
+      }),
+    ),
+    onBooks((books) =>
+      suggest(books, {
+        id: "mason",
+        changes: [
+          { kind: "record-person", person: mason },
+          { kind: "record-payment", payment: fromMason() },
+        ],
+      }),
+    ),
+    onBooks((books) =>
+      suggest(books, {
+        id: "link",
+        changes: [
+          {
+            kind: "link-bank-evidence",
+            evidence: {
+              id: "mason-link",
+              payment: "from-mason",
+              source: "saldo",
+              transaction: fridayTransactions.transfer,
+            },
+          },
+        ],
+      }),
+    ),
+  ];
+
+  /** The decision `action` on the proposal `id`, at the version it has then, under the id `request`. */
+  const deciding =
+    (id: string, action: Action, request: string): Step =>
+    (records) => {
+      const version = records.proposals.find((each) => each.id === id)?.version ?? 0;
+      return onBooks((books) => decide(books, click(request, id, action, version) as Command))(records);
+    };
+
+  /** Runs `steps` on a new database, checks it reads back as a plain run after each and after a reopening. */
+  function roundTrip(steps: readonly Step[]): { readonly records: Records; readonly file: string } {
+    const file = newFile();
+    const store = openStore(file);
+    let expected = emptyRecords;
+    for (const step of steps) {
+      expected = run([step], expected);
+      store.change(step);
+
+      expect(store.read()).toEqual(expected);
+    }
+    store.close();
+    const reopened = openStore(file);
+    const records = reopened.read();
+    reopened.close();
+
+    expect(records).toEqual(expected);
+    return { records, file };
+  }
+
+  const rowsOf = (file: string, sql: string) => {
+    const database = new Database(file);
+    const rows = database.prepare(sql).raw().all();
+    database.close();
+    return rows;
+  };
+
+  it("lets the payment a confirmation recorded go with its documents and its link, and records them again", () => {
+    const steps = [
+      ...kept,
+      ...proposals,
+      deciding("payment", "confirm", "click-a"),
+      deciding("payment", "undo", "click-b"),
+    ];
+    const { records, file } = roundTrip(steps);
+
+    expect(records.ledger).toEqual(run(kept).ledger);
+    expect(rowsOf(file, "SELECT * FROM payment_documents")).toEqual([]);
+    expect(rowsOf(file, "SELECT * FROM bank_evidence")).toEqual([]);
+
+    const again = roundTrip([...steps, deciding("payment", "confirm", "click-c")]);
+
+    expect(again.records.ledger.payments.at(-1)).toStrictEqual(deposit());
+    expect(again.records.ledger.bankEvidence).toEqual([depositLink]);
+    expect(rowsOf(again.file, "SELECT payment, hash FROM payment_documents ORDER BY position")).toEqual([
+      ["deposit", hashOf(3)],
+      ["deposit", hashOf(1)],
+    ]);
+  });
+
+  it("lets a person and the payment naming them go, the payment first, the other payments keeping their place", () => {
+    const steps = [
+      ...kept,
+      ...proposals,
+      deciding("payment", "confirm", "click-a"),
+      deciding("mason", "confirm", "click-b"),
+      deciding("mason", "undo", "click-c"),
+    ];
+    const { records, file } = roundTrip(steps);
+
+    expect(records.people).toEqual(run(kept).people);
+    expect(records.ledger.payments.map((each) => each.id)).toEqual(["reimbursed", "instalment", "cash", "deposit"]);
+    expect(rowsOf(file, "SELECT id FROM payments ORDER BY position")).toEqual([
+      ["reimbursed"],
+      ["instalment"],
+      ["cash"],
+      ["deposit"],
+    ]);
+  });
+
+  it("reads back the same as a plain run of any sequence of confirmations and undos of them", () => {
+    const step = fc
+      .tuple(fc.constantFrom("payment", "mason", "link"), fc.constantFrom<Action>("confirm", "undo"), fc.nat(99))
+      .map(([id, action, n]) => deciding(id, action, `click-${n}`));
+
+    fc.assert(
+      fc.property(fc.array(step, { minLength: 1, maxLength: 10 }), (steps) => {
+        roundTrip([...kept, ...proposals, ...steps]);
+      }),
+      // Each run writes and reopens a database of its own: enough runs to undo each kind in most of them.
+      { numRuns: 30 },
+    );
+  });
+
+  it("writes nothing of a change that would take out a payment an allocation or a bank evidence names", () => {
+    const store = openStore(":memory:");
+    for (const step of [...kept, ...proposals, deciding("payment", "confirm", "click-a")]) {
+      store.change(step);
+    }
+    const before = store.read();
+    const dropping =
+      (id: string): Step =>
+      (records) =>
+        accepted({
+          ...records,
+          ledger: { ...records.ledger, payments: records.ledger.payments.filter((each) => each.id !== id) },
+        });
+
+    expect(() => store.change(dropping("reimbursed"))).toThrow(/FOREIGN KEY/);
+    expect(() => store.change(dropping("deposit"))).toThrow(/FOREIGN KEY/);
+    expect(store.read()).toEqual(before);
+    store.close();
+  });
+});
+
 describe("accept-store-all-or-nothing: a change is written whole, or not at all", () => {
   const seeded = () => {
     const store = openStore(":memory:");
@@ -1475,9 +1681,9 @@ describe("accept-store-all-or-nothing: a change is written whole, or not at all"
   it("refuses a change that would drop something already stored", () => {
     const { store, before } = seeded();
     const dropping: Step = (records) =>
-      accepted({ ...records, ledger: { ...records.ledger, payments: records.ledger.payments.slice(1) } });
+      accepted({ ...records, ledger: { ...records.ledger, obligations: records.ledger.obligations.slice(1) } });
 
-    expect(() => store.change(dropping)).toThrow("payments: a stored row is missing from the new records");
+    expect(() => store.change(dropping)).toThrow("obligations: a stored row is missing from the new records");
     expect(store.read()).toEqual(before);
     store.close();
   });
@@ -1555,6 +1761,7 @@ describe("accept-store-refuses-invalid-rows: the database refuses rows that brea
       supplier_tax_number: "00000000000000",
     },
     item_evidence: { item: "gravel-receipt", hash: hashOf(7) },
+    payment_documents: { payment: "reimbursed", hash: hashOf(7) },
     obligations: {
       id: "o",
       debtor: "client",
@@ -1777,6 +1984,29 @@ describe("accept-store-refuses-invalid-rows: the database refuses rows that brea
 
     expect(() => insert(database, "item_evidence", { item: "sand-receipt" })).not.toThrow();
     expect(refusalOf(() => insert(database, "item_evidence"))).toMatch(/^SQLITE_CONSTRAINT/);
+    database.close();
+  });
+
+  it("accept-payment-documents: admits the same document as showing two payments, and refuses it twice for one", () => {
+    const database = direct();
+    insert(database, "payment_documents");
+
+    expect(() => insert(database, "payment_documents", { payment: "instalment" })).not.toThrow();
+    expect(refusalOf(() => insert(database, "payment_documents"))).toMatch(/^SQLITE_CONSTRAINT/);
+    database.close();
+  });
+
+  it.each<[string, Row]>([
+    ["of a payment that does not exist", { payment: "missing" }],
+    ["without its hash", { hash: null }],
+    ["whose hash is a character short", { hash: hashOf(7).slice(1) }],
+    ["whose hash is a character long", { hash: `${hashOf(7)}0` }],
+    ["whose hash is in capitals", { hash: `${"A".repeat(63)}7` }],
+    ["whose hash has a letter beyond f", { hash: `g${hashOf(7).slice(1)}` }],
+  ])("accept-payment-documents: refuses a payment's document %s", (_what, changed) => {
+    const database = direct();
+
+    expect(refusalOf(() => insert(database, "payment_documents", changed))).toMatch(/^SQLITE_CONSTRAINT/);
     database.close();
   });
 
@@ -2341,9 +2571,9 @@ describe("accept-store-migrates: a database made by an earlier version opens int
     return made(2, rows);
   }
 
-  /** A database as the third version of the schema made it, holding Saturday's read of the bank and a payment linked to it. */
-  function versionThree(): string {
-    const rows: Inserts = [
+  /** The rows of a database of the third version: Saturday's read of the bank and a payment linked to it. */
+  function versionThreeRows(): Inserts {
+    return [
       [
         "payments (id, payer, receiver, amount, job, origin)",
         ["reimbursed", "client", "contractor", 800_00, "kitchen", "bank"],
@@ -2392,7 +2622,11 @@ describe("accept-store-migrates: a database made by an earlier version opens int
         ["reimbursed-evidence", "reimbursed", "saldo", transfer().transaction],
       ],
     ];
-    return made(3, rows);
+  }
+
+  /** A database as the third version of the schema made it, holding Saturday's read of the bank and a payment linked to it. */
+  function versionThree(): string {
+    return made(3, versionThreeRows());
   }
 
   /** A database as the fourth version of the schema made it, holding Saturday's read of the kitchen group. */
@@ -2636,7 +2870,7 @@ describe("accept-store-migrates: a database made by an earlier version opens int
     reopened.close();
     const database = new Database(file);
 
-    expect(database.pragma("user_version", { simple: true })).toBe(11);
+    expect(database.pragma("user_version", { simple: true })).toBe(12);
     database.close();
   });
 
@@ -2689,7 +2923,7 @@ describe("accept-store-migrates: a database made by an earlier version opens int
     reopened.close();
     const database = new Database(file);
 
-    expect(database.pragma("user_version", { simple: true })).toBe(11);
+    expect(database.pragma("user_version", { simple: true })).toBe(12);
     database.close();
   });
 
@@ -2738,7 +2972,7 @@ describe("accept-store-migrates: a database made by an earlier version opens int
     reopened.close();
     const database = new Database(file);
 
-    expect(database.pragma("user_version", { simple: true })).toBe(11);
+    expect(database.pragma("user_version", { simple: true })).toBe(12);
     database.close();
   });
 
@@ -2788,7 +3022,7 @@ describe("accept-store-migrates: a database made by an earlier version opens int
     reopened.close();
     const database = new Database(file);
 
-    expect(database.pragma("user_version", { simple: true })).toBe(11);
+    expect(database.pragma("user_version", { simple: true })).toBe(12);
     database.close();
   });
 
@@ -2821,7 +3055,7 @@ describe("accept-store-migrates: a database made by an earlier version opens int
     reopened.close();
     const database = new Database(file);
 
-    expect(database.pragma("user_version", { simple: true })).toBe(11);
+    expect(database.pragma("user_version", { simple: true })).toBe(12);
     database.close();
   });
 
@@ -2868,7 +3102,7 @@ describe("accept-store-migrates: a database made by an earlier version opens int
     reopened.close();
     const database = new Database(file);
 
-    expect(database.pragma("user_version", { simple: true })).toBe(11);
+    expect(database.pragma("user_version", { simple: true })).toBe(12);
     database.close();
   });
 
@@ -2960,7 +3194,7 @@ describe("accept-store-migrates: a database made by an earlier version opens int
     reopened.close();
     const database = new Database(file);
 
-    expect(database.pragma("user_version", { simple: true })).toBe(11);
+    expect(database.pragma("user_version", { simple: true })).toBe(12);
     database.close();
   });
 
@@ -3001,7 +3235,7 @@ describe("accept-store-migrates: a database made by an earlier version opens int
     reopened.close();
     const database = new Database(file);
 
-    expect(database.pragma("user_version", { simple: true })).toBe(11);
+    expect(database.pragma("user_version", { simple: true })).toBe(12);
     database.close();
   });
 
@@ -3150,8 +3384,137 @@ describe("accept-store-migrates: a database made by an earlier version opens int
     reopened.close();
     const migrated = new Database(file);
 
-    expect(migrated.pragma("user_version", { simple: true })).toBe(11);
+    expect(migrated.pragma("user_version", { simple: true })).toBe(12);
     migrated.close();
+  });
+
+  /** A payment written as JSON before payments had documents. */
+  const paymentBeforeDocuments = (id: string, amount: number) =>
+    `{"id":"${id}","payer":"client","receiver":"contractor","amount":${amount},"job":"kitchen","origin":"bank"}`;
+
+  /**
+   * A database of the eleventh version, before payments had documents: two payments, the first linked to Saturday's
+   * read of the transfer; a proposal confirmed that recorded a payment beside an allocation; a correction whose own
+   * changes record one; and a proposal of an earlier kind, written as another program might, with spaces.
+   */
+  function versionEleven(): string {
+    const at = "2026-01-09T18:00:00-03:00";
+    const recordCash = `{"kind":"record-payment","payment":${paymentBeforeDocuments("cash", 3000)}}`;
+    const allocate = '{"kind":"allocate","allocation":{"id":"a","payment":"cash","obligation":"stage","amount":100}}';
+    const rows: Inserts = [
+      ...versionThreeRows(),
+      [
+        "payments (id, payer, receiver, amount, job, origin)",
+        ["instalment", "client", "contractor", 5_000_00, "kitchen", "statement"],
+      ],
+      ["proposals (id, state, version, changes)", ["cash", "confirmed", 2, `[${allocate}, ${recordCash}]`]],
+      [
+        "proposals (id, state, version, changes)",
+        ["fix", "corrected", 2, '[{"kind":"assign-job","payment":"p","job":"x"}]'],
+      ],
+      [
+        "proposals (id, state, version, changes)",
+        ["job", "suggested", 1, '[ {"kind": "assign-job", "payment": "p", "job": "x"} ]'],
+      ],
+      [
+        "decisions (proposal, id, expected_version, author, at, action, changes)",
+        ["cash", "click-1", 1, "operator", at, "confirm", null],
+      ],
+      [
+        "decisions (proposal, id, expected_version, author, at, action, changes)",
+        [
+          "fix",
+          "click-2",
+          1,
+          "operator",
+          at,
+          "correct",
+          `[${`{"kind":"record-payment","payment":${paymentBeforeDocuments("tip", 1000)}}`}]`,
+        ],
+      ],
+    ];
+    return made(11, rows);
+  }
+
+  it("accept-payment-documents: opens a database of the eleventh version with every payment, kept or proposed, having no documents", () => {
+    const file = versionEleven();
+    const store = openStore(file);
+    const records = store.read();
+    const cash = paid("cash", 30);
+
+    expect(records.ledger.payments).toStrictEqual([reimbursed(), paid("instalment", 5000, { origin: "statement" })]);
+    expect(records.ledger.bankEvidence).toEqual([firstEvidence]);
+    expect(records.proposals).toEqual([
+      {
+        id: "cash",
+        state: "confirmed",
+        version: 2,
+        changes: [
+          { kind: "allocate", allocation: { id: "a", payment: "cash", obligation: "stage", amount: 100 } },
+          { kind: "record-payment", payment: cash },
+        ],
+        decisions: [click("click-1", "cash", "confirm")],
+      },
+      {
+        id: "fix",
+        state: "corrected",
+        version: 2,
+        changes: [{ kind: "assign-job", payment: "p", job: "x" }],
+        decisions: [
+          { ...click("click-2", "fix", "correct"), changes: [{ kind: "record-payment", payment: paid("tip", 10) }] },
+        ],
+      },
+      {
+        id: "job",
+        state: "suggested",
+        version: 1,
+        changes: [{ kind: "assign-job", payment: "p", job: "x" }],
+        decisions: [],
+      },
+    ]);
+    const change = records.proposals[0]?.changes[1];
+
+    expect(change?.kind === "record-payment" && change.payment.documents).toEqual([]);
+    store.close();
+    const database = new Database(file);
+
+    expect(database.prepare("SELECT changes FROM proposals WHERE id = 'job'").pluck().get()).toBe(
+      '[ {"kind": "assign-job", "payment": "p", "job": "x"} ]',
+    );
+    expect(database.pragma("user_version", { simple: true })).toBe(12);
+    database.close();
+  });
+
+  it("accept-payment-documents: brings it to the latest version, which keeps a payment's documents across a reopening", () => {
+    const file = versionEleven();
+    const shown = paid("shown", 250, { documents: [hashOf(2), hashOf(1)] });
+    const step = onLedger((ledger) => recordPayment(ledger, shown));
+    const store = openStore(file);
+    const before = store.read();
+
+    expect(store.change(step).ok).toBe(true);
+    store.close();
+    const reopened = openStore(file);
+
+    expect(reopened.read()).toEqual(run([step], before));
+    expect(reopened.read().ledger.payments.at(-1)).toStrictEqual(shown);
+    reopened.close();
+  });
+
+  it("accept-undo-payment: undoes, in a database of the eleventh version, the payment a decision kept then recorded", () => {
+    const file = versionEleven();
+    const store = openStore(file);
+    const record = onBooks((books) =>
+      suggest(books, { id: "again", changes: [{ kind: "record-payment", payment: paid("cash", 30) }] }),
+    );
+    const confirm = onBooks((books) => decide(books, click("click-3", "again", "confirm") as Command));
+    const undo = onBooks((books) => decide(books, click("click-4", "again", "undo", 2) as Command));
+
+    for (const step of [record, confirm, undo]) {
+      expect(store.change(step).ok).toBe(true);
+    }
+    expect(store.read().ledger.payments.map((each) => each.id)).toEqual(["reimbursed", "instalment"]);
+    store.close();
   });
 
   it("gives a migrated database the same schema as a new one", () => {
@@ -3166,6 +3529,7 @@ describe("accept-store-migrates: a database made by an earlier version opens int
       versionEight(),
       versionNine(),
       versionTen(),
+      versionEleven(),
     ];
     for (const file of migrated) {
       openStore(file).close();
@@ -3186,6 +3550,7 @@ describe("accept-store-migrates: a database made by an earlier version opens int
         "readings",
         "items",
         "item_evidence",
+        "payment_documents",
         "obligations",
         "people",
         "person_identifiers",
@@ -3202,7 +3567,7 @@ describe("opening a database", () => {
     database.pragma("user_version = 99");
     database.close();
 
-    expect(() => openStore(file)).toThrow("the database is at schema version 99; this program knows up to version 11");
+    expect(() => openStore(file)).toThrow("the database is at schema version 99; this program knows up to version 12");
   });
 
   it("cannot be used once it is closed", () => {

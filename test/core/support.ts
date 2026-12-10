@@ -28,7 +28,10 @@ export function accepted<Value>(outcome: Outcome<Value, unknown>): Value {
   return outcome.value;
 }
 
-/** A bank-confirmed payment from the client to the contractor for the kitchen job, unless `fields` says otherwise. */
+/**
+ * A bank-confirmed payment from the client to the contractor for the kitchen job, with no document read to show it,
+ * unless `fields` says otherwise.
+ */
 export function paid(id: string, amount: number, fields: Partial<Payment> = {}): Payment {
   return {
     id,
@@ -37,6 +40,7 @@ export function paid(id: string, amount: number, fields: Partial<Payment> = {}):
     amount: reais(amount),
     job: "kitchen",
     origin: "bank",
+    documents: [],
     ...fields,
   };
 }

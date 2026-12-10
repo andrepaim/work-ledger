@@ -9,6 +9,7 @@ import {
   bankEvidenceOf,
   linkBankEvidence,
   relinkBankEvidence,
+  unlinkBankEvidence,
 } from "../../src/core/evidence.ts";
 import {
   available,
@@ -370,6 +371,41 @@ describe("accept-relink-replaces-evidence: replacing a payment's evidence keeps 
     expect(relinkBankEvidence(ledger, monday(), second(), first().id)).toEqual(
       refusal({ reason: "evidence-of-another-payment", payment: twin().id }),
     );
+  });
+});
+
+describe("accept-undo-payment: a payment's only link to the bank is taken out, and no other", () => {
+  it("takes out the first link, never replaced, leaving the payment with no evidence and no confirmation", () => {
+    expect(unlinkBankEvidence(linked(), first().id)).toEqual({ ok: true, value: friday() });
+    expect(bankConfirmation(friday(), saturday(), reimbursed().id)).toBe("none");
+  });
+
+  it("takes out a link whose transaction the bank no longer brings, if it was never replaced", () => {
+    const unlinked = accepted(unlinkBankEvidence(linked(), first().id));
+
+    expect(bankConfirmation(linked(), monday(), reimbursed().id)).toBe("to-re-link");
+    expect(bankConfirmation(unlinked, monday(), reimbursed().id)).toBe("none");
+  });
+
+  it("takes out one payment's link and leaves another payment's, in its order", () => {
+    const twinFirst = evidence("twin-first", reissued(), twin().id);
+    const both = accepted(linkBankEvidence(withTwin(linked()), tuesday(), twinFirst));
+
+    expect(accepted(unlinkBankEvidence(both, first().id)).bankEvidence).toEqual([twinFirst]);
+    expect(accepted(unlinkBankEvidence(both, twinFirst.id)).bankEvidence).toEqual([first()]);
+  });
+
+  it("refuses a link once the payment's evidence was re-linked, naming the other link, the first or the replacement", () => {
+    expect(unlinkBankEvidence(relinked(), first().id)).toEqual(
+      refusal({ reason: "evidence-relinked", evidence: "first", other: "second" }),
+    );
+    expect(unlinkBankEvidence(relinked(), second().id)).toEqual(
+      refusal({ reason: "evidence-relinked", evidence: "second", other: "first" }),
+    );
+  });
+
+  it("refuses a link the ledger does not hold", () => {
+    expect(unlinkBankEvidence(friday(), first().id)).toEqual(refusal({ reason: "unknown-evidence", id: "first" }));
   });
 });
 

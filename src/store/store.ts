@@ -35,12 +35,14 @@ type Columns = {
 /**
  * Each table with its columns, in the order rows must be written for a row to exist before another refers to it. The
  * identifiers of people are written whole: one given by mistake is taken away, and one taken from a person and given to
- * another, or to the same one again, comes after the identifiers that person had. An item with its evidence, and a
- * person, may go, as undoing the decision that recorded them takes them out.
+ * another, or to the same one again, comes after the identifiers that person had. An item with its evidence, a payment
+ * with its documents, a payment's bank evidence and a person may go, as undoing the decision that recorded them takes
+ * them out.
  */
 function tables(): Readonly<Record<keyof Rows, Columns>> {
   return {
-    payments: { key: ["id"], rest: ["payer", "receiver", "amount", "job", "origin"] },
+    payments: { key: ["id"], rest: ["payer", "receiver", "amount", "job", "origin"], removable: true },
+    payment_documents: { key: ["payment", "hash"], rest: [], removable: true },
     items: {
       key: ["id"],
       rest: ["job", "amount", "description", "day", "supplier_name", "supplier_tax_number"],
@@ -92,7 +94,7 @@ function tables(): Readonly<Record<keyof Rows, Columns>> {
         "previous",
       ],
     },
-    bank_evidence: { key: ["id"], rest: ["payment", "source", "transaction_id"] },
+    bank_evidence: { key: ["id"], rest: ["payment", "source", "transaction_id"], removable: true },
     conversation_imports: {
       key: ["id"],
       rest: [
@@ -193,6 +195,7 @@ function read(connection: Connection): Records {
   };
   return fromRows({
     payments: select("payments"),
+    payment_documents: select("payment_documents"),
     items: select("items"),
     item_evidence: select("item_evidence"),
     obligations: select("obligations"),

@@ -1,6 +1,7 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import type { Message } from "../../src/core/conversation.ts";
+import { ownSide } from "../../src/core/ledger.ts";
 import {
   addIdentifier,
   type Identifier,
@@ -505,5 +506,20 @@ describe("accept-person-identifiers: a person is known by the identifiers they a
         }
       }),
     );
+  });
+});
+
+describe("accept-own-side: no person is recorded under the business's own side", () => {
+  it("refuses a person whose id is the business's own side, whatever their name and identifiers", () => {
+    const own = refusal({ reason: "own-side", person: ownSide });
+
+    expect(recordPerson([], person(ownSide, "Empreiteiro Inventado"))).toEqual(own);
+    expect(recordPerson(peopleOf(depot()), person(ownSide, "", depotTax))).toEqual(own);
+  });
+
+  it("records a person under any other id, one that only holds the words too", () => {
+    expect(accepted(recordPerson([], person("own side", "Pessoa Inventada")))).toEqual([
+      person("own side", "Pessoa Inventada"),
+    ]);
   });
 });

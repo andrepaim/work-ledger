@@ -2,7 +2,14 @@ import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { emptyBank, type Movement, recordImport } from "../../src/core/bank.ts";
 import { bankConfirmation } from "../../src/core/evidence.ts";
-import { available, type BankEvidence, emptyLedger, openBalance } from "../../src/core/ledger.ts";
+import {
+  available,
+  type BankEvidence,
+  emptyLedger,
+  openBalance,
+  ownSide,
+  recordOfParty,
+} from "../../src/core/ledger.ts";
 import { type Outcome, refused } from "../../src/core/outcome.ts";
 import {
   addIdentifier,
@@ -36,6 +43,7 @@ import {
   allocation,
   bought,
   fridayMovements,
+  fridayTransactions,
   gravelReceipt,
   ledgerOf,
   owed,
@@ -1199,11 +1207,12 @@ describe("accept-undo-refused-when-rested-on: an undo is refused, changing nothi
       reverseRefused(0, { reason: "person-changed", person: "depot" }),
     );
 
-    const chatting = confirmedIn(proposedIn(start(), [{ kind: "record-person", person: contractor }], "chat"), "chat");
+    const mason: Person = { id: "mason", name: "Pedreiro Inventado", identifiers: [contractorChat] };
+    const chatting = confirmedIn(proposedIn(start(), [{ kind: "record-person", person: mason }], "chat"), "chat");
     const elsewhere = { ...contractorChat, source: "another" } as unknown as Identifier;
 
-    expect(refusedUndo({ ...chatting, people: [{ ...contractor, identifiers: [elsewhere] }] }, "chat")).toEqual(
-      reverseRefused(0, { reason: "person-changed", person: "contractor" }),
+    expect(refusedUndo({ ...chatting, people: [{ ...mason, identifiers: [elsewhere] }] }, "chat")).toEqual(
+      reverseRefused(0, { reason: "person-changed", person: "mason" }),
     );
   });
 
@@ -1276,6 +1285,228 @@ describe("accept-undo-refused-when-rested-on: an undo is refused, changing nothi
   });
 });
 
+describe("accept-undo-payment: undoing takes out a payment recorded and its bank evidence linked, unless something rests on them", () => {
+  // The client's R$ 5.000,00 stage of the invented Friday, received on the business's own account and shown by two
+  // documents read, recorded and linked to the bank's observation of it in one proposal. Every identifier is invented.
+  const saturday = perTest(() => accepted(recordImport(emptyBank, reading("saturday", fridayMovements()))));
+  const stageReceived = () => fridayMovements()[1];
+  const deposit = perTest(() =>
+    paid("deposit", 5000, { receiver: ownSide, job: undefined, documents: [hashOf(2), hashOf(1)] }),
+  );
+  const depositLink = perTest(
+    (): BankEvidence => ({
+      id: "deposit-link",
+      payment: "deposit",
+      source: "saldo",
+      transaction: stageReceived().transaction,
+    }),
+  );
+  const recordAndLink = perTest((): readonly Change[] => [
+    { kind: "record-payment", payment: deposit() },
+    { kind: "link-bank-evidence", evidence: depositLink() },
+  ]);
+  const paying = perTest(() => proposedIn({ ...known(), bank: saturday() }, recordAndLink(), "payment"));
+  const recorded = perTest(() => decidedIn(paying(), on("payment", 1, "confirm-payment", "confirm")));
+
+  /** `books` with the proposal `id` of `changes` suggested and confirmed. */
+  const confirmedIn = (books: Books, id: string, changes: readonly Change[]) =>
+    decidedIn(proposedIn(books, changes, id), on(id, 1, `confirm-${id}`, "confirm"));
+
+  /** The undo of the proposal `id`, at the version kept, on `books`; refused, and `books` the same after it. */
+  const refusedUndo = (books: Books, id: string) => {
+    const before = structuredClone(books);
+    const outcome = decide(books, on(id, proposalIn(books, id).version, "undo-click"));
+
+    expect(books).toEqual(before);
+    expect(outcome.ok).toBe(false);
+    expect(undoRefusal(books, id)).toEqual(outcome.ok ? undefined : outcome.refusal);
+    return outcome;
+  };
+
+  it("takes the link out and then the payment, giving back the ledger exactly, the payment with no evidence", () => {
+    const undone = decidedIn(recorded(), on("payment", 2, "undo-payment"));
+
+    expect(recorded().ledger.payments.at(-1)).toEqual(deposit());
+    expect(recorded().ledger.bankEvidence).toEqual([depositLink()]);
+    expect(bankConfirmation(recorded().ledger, saturday(), "deposit")).toBe("confirmed");
+    expect(undone.ledger).toEqual(paying().ledger);
+    expect(undone.people).toEqual(paying().people);
+    expect(bankConfirmation(undone.ledger, saturday(), "deposit")).toBe("none");
+    expect(proposalIn(undone, "payment")).toMatchObject({ state: "suggested", version: 3 });
+  });
+
+  it("records them again once the proposal is confirmed again, and undoes that too", () => {
+    const again = decidedIn(recorded(), on("payment", 2, "undo-1"), on("payment", 3, "confirm-2", "confirm"));
+
+    expect(again.ledger).toEqual(recorded().ledger);
+    expect(decidedIn(again, on("payment", 4, "undo-2")).ledger).toEqual(paying().ledger);
+  });
+
+  it("takes back the link alone, the payment recorded by another decision staying with its confirmation none", () => {
+    const books = confirmedIn(
+      confirmedIn({ ...known(), bank: saturday() }, "record", [{ kind: "record-payment", payment: deposit() }]),
+      "link",
+      [{ kind: "link-bank-evidence", evidence: depositLink() }],
+    );
+    const undone = decidedIn(books, on("link", 2, "undo-link"));
+
+    expect(undone.ledger.payments.at(-1)).toEqual(deposit());
+    expect(undone.ledger.bankEvidence).toEqual([]);
+    expect(bankConfirmation(undone.ledger, saturday(), "deposit")).toBe("none");
+  });
+
+  it("refuses, both or neither, a payment whose bank evidence was re-linked since, at the link, the payment kept", () => {
+    const reissued = { ...stageReceived(), transaction: "00000000-0000-4000-8000-000000000106" };
+    const monday = accepted(
+      recordImport(saturday(), reading("monday", [reissued, fridayMovements()[0], fridayMovements()[2]])),
+    );
+    const replacement: BankEvidence = { ...depositLink(), id: "deposit-link-2", transaction: reissued.transaction };
+    const books = confirmedIn({ ...recorded(), bank: monday }, "relink", [
+      { kind: "relink-bank-evidence", evidence: replacement, replaces: depositLink().id },
+    ]);
+
+    expect(refusedUndo(books, "payment")).toEqual(
+      reverseRefused(1, { reason: "evidence-relinked", evidence: "deposit-link", other: "deposit-link-2" }),
+    );
+    expect(books.ledger.payments.at(-1)).toEqual(deposit());
+  });
+
+  it("refuses, both or neither, a payment refunded since, at the payment, after its link was taken out", () => {
+    const books = confirmedIn(recorded(), "refund", [
+      { kind: "refund", refund: { id: "back", payment: "deposit", amount: reais(100) } },
+    ]);
+
+    expect(refusedUndo(books, "payment")).toEqual(
+      reverseRefused(0, { reason: "payment-rested-on", payment: "deposit", record: "refund", id: "back" }),
+    );
+    expect(books.ledger.bankEvidence).toEqual([depositLink()]);
+  });
+
+  /** The deposit recorded alone, by the proposal `record`, with its job confirmed to the kitchen. */
+  const recordedAlone = perTest(() =>
+    confirmedIn({ ...known(), bank: saturday() }, "record", [
+      { kind: "record-payment", payment: { ...deposit(), job: "kitchen" } },
+    ]),
+  );
+
+  it.each<[string, () => readonly Change[], unknown]>([
+    [
+      "an allocation in force",
+      () => [{ kind: "allocate", allocation: allocation({ ...deposit(), job: "kitchen" }, owed("stage", 5000), 100) }],
+      { reason: "payment-rested-on", payment: "deposit", record: "allocation", id: "deposit-to-stage" },
+    ],
+    [
+      "an allocation withdrawn, which the ledger keeps as its history",
+      () => [
+        { kind: "allocate", allocation: allocation({ ...deposit(), job: "kitchen" }, owed("stage", 5000), 100) },
+        { kind: "withdraw", allocation: "deposit-to-stage" },
+      ],
+      { reason: "payment-rested-on", payment: "deposit", record: "allocation", id: "deposit-to-stage" },
+    ],
+    [
+      "a bank evidence linked by another decision",
+      () => [{ kind: "link-bank-evidence", evidence: depositLink() }],
+      { reason: "payment-rested-on", payment: "deposit", record: "bank-evidence", id: "deposit-link" },
+    ],
+  ])("refuses to take out a payment that %s names", (_what, changes, refusal) => {
+    const owing = { ...recordedAlone(), ledger: { ...recordedAlone().ledger, obligations: [owed("stage", 5000)] } };
+    const books = confirmedIn(owing, "rest", changes());
+
+    expect(refusedUndo(books, "record")).toEqual(reverseRefused(0, refusal));
+  });
+
+  it("refuses to take out a payment whose job was confirmed since, or one the ledger no longer holds", () => {
+    const recordedWithoutJob = confirmedIn({ ...known(), bank: saturday() }, "record", [
+      { kind: "record-payment", payment: deposit() },
+    ]);
+    const assigned = confirmedIn(recordedWithoutJob, "job", [
+      { kind: "assign-job", payment: "deposit", job: "kitchen" },
+    ]);
+
+    expect(refusedUndo(assigned, "record")).toEqual(
+      reverseRefused(0, { reason: "payment-changed", payment: "deposit" }),
+    );
+    expect(refusedUndo({ ...recordedWithoutJob, ledger: known().ledger }, "record")).toEqual(
+      reverseRefused(0, { reason: "unknown-payment", id: "deposit" }),
+    );
+  });
+
+  it("refuses to take out a link the ledger no longer holds", () => {
+    const books = { ...recorded(), ledger: { ...recorded().ledger, bankEvidence: [] } };
+
+    expect(refusedUndo(books, "payment")).toEqual(
+      reverseRefused(1, { reason: "unknown-evidence", id: "deposit-link" }),
+    );
+  });
+
+  /** A mason, recorded as a person by the proposal `person`. */
+  const mason: Person = { id: "mason", name: "Pedreiro Inventado", identifiers: [clientTax] };
+  const masonRecorded = perTest(() =>
+    confirmedIn({ ...known(), bank: saturday() }, "person", [{ kind: "record-person", person: mason }]),
+  );
+
+  it.each<[string, () => Change, unknown]>([
+    [
+      "the payer of a payment",
+      () => ({ kind: "record-payment", payment: paid("cash", 250, { payer: "mason", receiver: ownSide }) }),
+      { record: "payment", id: "cash" },
+    ],
+    [
+      "the receiver of a payment",
+      () => ({ kind: "record-payment", payment: paid("cash", 250, { payer: ownSide, receiver: "mason" }) }),
+      { record: "payment", id: "cash" },
+    ],
+    [
+      "the debtor of an obligation",
+      () => ({ kind: "record-obligation", obligation: owed("wall", 250, { debtor: "mason", creditor: ownSide }) }),
+      { record: "obligation", id: "wall" },
+    ],
+    [
+      "the creditor of an obligation",
+      () => ({ kind: "record-obligation", obligation: owed("wall", 250, { debtor: ownSide, creditor: "mason" }) }),
+      { record: "obligation", id: "wall" },
+    ],
+  ])("refuses to take out a person who is %s the ledger holds, naming it", (_what, change, record) => {
+    const books = confirmedIn(masonRecorded(), "naming", [change()]);
+
+    expect(refusedUndo(books, "person")).toEqual(
+      reverseRefused(0, { reason: "person-rested-on", person: "mason", ...(record as object) }),
+    );
+  });
+
+  it("asks the ledger, so a party is found however it came to be recorded, the payment before the obligation", () => {
+    const ledger = ledgerOf(
+      [paid("cash", 250, { payer: "mason", receiver: ownSide })],
+      [owed("wall", 250, { debtor: "mason", creditor: ownSide })],
+    );
+
+    expect(refusedUndo({ ...masonRecorded(), ledger }, "person")).toEqual(
+      reverseRefused(0, { reason: "person-rested-on", person: "mason", record: "payment", id: "cash" }),
+    );
+  });
+
+  it("takes out a person and the payment naming them that one proposal recorded, the payment first", () => {
+    const changes: readonly Change[] = [
+      { kind: "record-person", person: mason },
+      { kind: "record-payment", payment: paid("cash", 250, { payer: "mason", receiver: ownSide }) },
+    ];
+    const books = confirmedIn({ ...known(), bank: saturday() }, "both", changes);
+    const undone = decidedIn(books, on("both", 2, "undo-both"));
+
+    expect(books.people).toEqual([contractor, depot, mason]);
+    expect(undone.people).toEqual(known().people);
+    expect(undone.ledger).toEqual(known().ledger);
+  });
+
+  it("takes out a person when the ledger names only someone else, or the business's own side", () => {
+    const books = confirmedIn(masonRecorded(), "elsewhere", [
+      { kind: "record-payment", payment: paid("cash", 250, { payer: "depot", receiver: ownSide }) },
+    ]);
+
+    expect(accepted(decide(books, on("person", 2, "undo-person"))).people).toEqual(known().people);
+  });
+});
+
 /** One change of each kind there is, by its kind; the reverse of none of them is tried here. */
 function oneOfEachKind(): Readonly<Record<Change["kind"], Change>> {
   const evidence: BankEvidence = { id: "evidence", payment: "transfer", source: "saldo", transaction: "t-1" };
@@ -1296,27 +1527,28 @@ function oneOfEachKind(): Readonly<Record<Change["kind"], Change>> {
   };
 }
 
-/** The kinds of change whose undoing this slice builds. */
-const reversibleKinds: readonly Change["kind"][] = ["record-item", "record-person", "add-identifier"];
+/** The kinds of change that have a reverse. */
+const reversibleKinds = [
+  "record-item",
+  "record-payment",
+  "link-bank-evidence",
+  "record-person",
+  "add-identifier",
+] as const satisfies readonly Change["kind"][];
 
 /** Every other kind of change, which has no reverse; the type below fails to check when one is left out. */
 const irreversibleKinds = [
-  "record-payment",
   "record-obligation",
   "allocate",
   "assign-job",
   "withdraw",
   "refund",
-  "link-bank-evidence",
   "relink-bank-evidence",
   "remove-identifier",
   "rename-person",
 ] as const satisfies readonly Change["kind"][];
 const everyKindListed: Readonly<
-  Record<
-    Exclude<Change["kind"], (typeof irreversibleKinds)[number] | "record-item" | "record-person" | "add-identifier">,
-    never
-  >
+  Record<Exclude<Change["kind"], (typeof irreversibleKinds)[number] | (typeof reversibleKinds)[number]>, never>
 > = {};
 
 describe("accept-undo-no-reverse: an undo that would need the reverse of a change that has none is refused whole", () => {
@@ -1347,13 +1579,13 @@ describe("accept-undo-no-reverse: an undo that would need the reverse of a chang
     },
   );
 
-  it("has a reverse for recording an item, recording a person and giving an identifier, and for no other kind", () => {
+  it("has a reverse for recording an item, a payment or a person, linking bank evidence and giving an identifier, and for no other kind", () => {
     expect(everyKindListed).toEqual({});
     expect([...reversibleKinds, ...irreversibleKinds].toSorted()).toEqual(Object.keys(oneOfEachKind()).toSorted());
     for (const [kind, change] of Object.entries(oneOfEachKind())) {
       const refusal = undoRefusal(confirmedAs([change]), "p");
 
-      expect(refusal?.reason === "no-reverse").toBe(!reversibleKinds.includes(change.kind));
+      expect(refusal?.reason === "no-reverse").toBe(!(reversibleKinds as readonly string[]).includes(change.kind));
       expect(change.kind).toBe(kind);
     }
   });
@@ -1375,6 +1607,7 @@ describe("accept-undo-no-reverse: an undo that would need the reverse of a chang
 describe("accept-undo-is-a-decision: for any books and any proposal they can decide", () => {
   const ids = fc.constantFrom("contractor", "depot", "client");
   const identifier = fc.constantFrom<Identifier>(contractorChat, clientChat, depotName, depotTax, clientTax);
+  const payments = fc.constantFrom("cash", "deposit");
   const reversibleChange: fc.Arbitrary<Change> = fc.oneof(
     fc
       .record({
@@ -1390,6 +1623,24 @@ describe("accept-undo-is-a-decision: for any books and any proposal they can dec
         amount: fc.integer({ min: 1, max: 900 }),
       })
       .map(({ id, amount }) => ({ kind: "record-item" as const, item: bought(id, amount) })),
+    fc
+      .record({
+        id: payments,
+        payer: fc.constantFrom(...["client", "depot", ownSide]),
+        receiver: fc.constantFrom(...["contractor", ownSide]),
+        amount: fc.constantFrom(800, 5000),
+        job: fc.constantFrom("kitchen", undefined),
+        documents: fc.uniqueArray(fc.nat(3).map(hashOf), { maxLength: 2 }),
+      })
+      .map(({ id, amount, ...fields }) => ({ kind: "record-payment" as const, payment: paid(id, amount, fields) })),
+    fc
+      .record({
+        id: fc.constantFrom("first-link", "second-link"),
+        payment: payments,
+        source: fc.constant("saldo" as const),
+        transaction: fc.constantFrom(fridayTransactions.transfer, fridayTransactions.stage),
+      })
+      .map((evidence) => ({ kind: "link-bank-evidence" as const, evidence })),
   );
   const anyChange: fc.Arbitrary<Change> = fc.oneof(
     reversibleChange,
@@ -1404,6 +1655,7 @@ describe("accept-undo-is-a-decision: for any books and any proposal they can dec
     .map(({ people, items, waiting }) => ({
       ...start(),
       ledger: { ...start().ledger, items: [...start().ledger.items, ...items.map((id) => bought(id, 10))] },
+      bank: accepted(recordImport(emptyBank, reading("saturday", fridayMovements()))),
       people,
       proposals: [{ id: "waiting", state: "suggested", version: 1, changes: waiting, decisions: [] }],
     }));
@@ -1414,7 +1666,19 @@ describe("accept-undo-is-a-decision: for any books and any proposal they can dec
         const books = proposedIn(start, changes, "p");
         const confirmed = decide(books, on("p", 1, "click-1", "confirm"));
         fc.pre(confirmed.ok);
-        const undone = accepted(decide(accepted(confirmed), on("p", 2, "click-2")));
+        const outcome = decide(accepted(confirmed), on("p", 2, "click-2"));
+        // When a person's reverse runs, the ledger holds what it held before the proposal and the payments the
+        // proposal recorded before that person; a person who is a party of one of them is never taken out.
+        const partyBefore = (index: number, id: string) =>
+          recordOfParty(books.ledger, id) !== undefined ||
+          changes
+            .slice(0, index)
+            .some((each) => each.kind === "record-payment" && [each.payment.payer, each.payment.receiver].includes(id));
+        if (changes.some((change, index) => change.kind === "record-person" && partyBefore(index, change.person.id))) {
+          expect(outcome).toMatchObject({ ok: false, refusal: { refusal: { reason: "person-rested-on" } } });
+          return;
+        }
+        const undone = accepted(outcome);
 
         expect(undone.ledger).toEqual(books.ledger);
         expect(undone.people).toEqual(books.people);

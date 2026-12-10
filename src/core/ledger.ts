@@ -31,6 +31,12 @@ export type Purpose =
   | { readonly kind: "contract" }
   | { readonly kind: "service" };
 
+/**
+ * The business's own side among the parties of a payment or an obligation: the payer or the receiver, the debtor or the
+ * creditor, that is the business itself, whatever it is called. No person is recorded under it.
+ */
+export const ownSide = "own-side";
+
 /** What the debtor owes the creditor, within one job. */
 export type Obligation = {
   readonly id: string;
@@ -51,7 +57,15 @@ export type Payment = {
   readonly job: string | undefined;
   /** Whether a bank movement confirms the payment or only someone's statement does. */
   readonly origin: "bank" | "statement";
+  /**
+   * The documents read that show the payment, such as a proof of payment or a receipt, each by the SHA-256 in hex of
+   * the content read, in order, each once; possibly none. They are its document evidence, as an item's `evidence` is.
+   */
+  readonly documents: readonly string[];
 };
+
+/** A field of a payment that may be malformed. */
+export type PaymentField = "documents";
 
 /** The part of a payment that goes towards an obligation. */
 export type Allocation = {
@@ -89,7 +103,11 @@ export type Ledger = {
   readonly allocations: readonly Allocation[];
   readonly withdrawals: readonly string[];
   readonly refunds: readonly Refund[];
-  /** Every bank evidence ever given to a payment, oldest first. A replacement is added; nothing is removed. */
+  /**
+   * Every bank evidence ever given to a payment, oldest first. A replacement is added; nothing is removed, but for one
+   * exception: a payment's only link, its first and never replaced, is taken out when the decision that linked it is
+   * undone (`unlinkBankEvidence`).
+   */
   readonly bankEvidence: readonly BankEvidence[];
 };
 
@@ -108,10 +126,17 @@ export type Refusal =
   | { readonly reason: "exceeds-available"; readonly available: Centavos }
   | { readonly reason: "exceeds-open-balance"; readonly open: Centavos }
   | { readonly reason: "reimbursement-incomplete"; readonly missing: readonly ReimbursementFact[] }
-  | { readonly reason: "malformed"; readonly field: ItemField }
+  | { readonly reason: "malformed"; readonly field: ItemField | PaymentField }
   | { readonly reason: "unknown-item"; readonly id: string }
   | { readonly reason: "item-of-another-job"; readonly job: string }
-  | { readonly reason: "item-rested-on"; readonly item: string; readonly obligation: string };
+  | { readonly reason: "item-rested-on"; readonly item: string; readonly obligation: string }
+  | { readonly reason: "payment-changed"; readonly payment: string }
+  | {
+      readonly reason: "payment-rested-on";
+      readonly payment: string;
+      readonly record: OnPayment;
+      readonly id: string;
+    };
 
 /** A request to be repaid, as far as it is known. A receipt alone does not say who paid or who repays. */
 export type ReimbursementRequest = {
@@ -156,9 +181,47 @@ export function openBalance(ledger: Ledger, obligation: Obligation): Centavos {
   return centavos(obligation.amount - sum(allocated.map((allocation) => allocation.amount)));
 }
 
+/** Records a payment, with documents of SHA-256 hashes, none twice. */
 export function recordPayment(ledger: Ledger, payment: Payment): Outcome<Ledger, Refusal> {
-  const refusal = refusalToRecord(ledger.payments, payment, payment.payer, payment.receiver);
+  const refusal: Refusal | undefined =
+    refusalToRecord(ledger.payments, payment, payment.payer, payment.receiver) ??
+    (areHashes(payment.documents) ? undefined : { reason: "malformed", field: "documents" });
   return refusal ? refused(refusal) : accepted({ ...ledger, payments: [...ledger.payments, payment] });
+}
+
+/**
+ * Takes out the payment recorded as `payment`, as undoing the decision that recorded it does. Refused when the ledger
+ * holds no payment of its id; when the one it holds is no longer exactly `payment`, as when its job was confirmed
+ * since; or when a record names it: an allocation, in force or withdrawn, since the ledger keeps every allocation ever
+ * made as its history; a refund; or a bank evidence, current or earlier. A closed settlement counts a payment only
+ * through its allocations, so a payment a settlement counts is never taken out either.
+ */
+export function removePayment(ledger: Ledger, payment: Payment): Outcome<Ledger, Refusal> {
+  const kept = ledger.payments.find((each) => each.id === payment.id);
+  if (kept === undefined) {
+    return refused({ reason: "unknown-payment", id: payment.id });
+  }
+  if (!samePayment(kept, payment)) {
+    return refused({ reason: "payment-changed", payment: payment.id });
+  }
+  const resting = recordOnPayment(ledger, payment.id);
+  if (resting !== undefined) {
+    return refused({ reason: "payment-rested-on", payment: payment.id, ...resting });
+  }
+  return accepted({ ...ledger, payments: ledger.payments.filter((each) => each !== kept) });
+}
+
+/** The first payment, else the first obligation, of which `party` is one of the two parties, if any. */
+export function recordOfParty(
+  ledger: Ledger,
+  party: string,
+): { readonly record: "payment" | "obligation"; readonly id: string } | undefined {
+  const payment = ledger.payments.find(({ payer, receiver }) => payer === party || receiver === party);
+  if (payment !== undefined) {
+    return { record: "payment", id: payment.id };
+  }
+  const obligation = ledger.obligations.find(({ debtor, creditor }) => debtor === party || creditor === party);
+  return obligation === undefined ? undefined : { record: "obligation", id: obligation.id };
 }
 
 /** Records an obligation. A reimbursement is recorded only for an item of its own job that the ledger holds. */
@@ -300,6 +363,38 @@ export function recordRefund(ledger: Ledger, refund: Refund): Outcome<Ledger, Re
   return accepted({ ...ledger, refunds: [...ledger.refunds, refund] });
 }
 
+/** A kind of record that names a payment. */
+export type OnPayment = "allocation" | "refund" | "bank-evidence";
+
+/** The first allocation, else refund, else bank evidence, that names the payment `id`, if any. */
+function recordOnPayment(ledger: Ledger, id: string): { readonly record: OnPayment; readonly id: string } | undefined {
+  const records: readonly (readonly [OnPayment, readonly { readonly id: string; readonly payment: string }[]])[] = [
+    ["allocation", ledger.allocations],
+    ["refund", ledger.refunds],
+    ["bank-evidence", ledger.bankEvidence],
+  ];
+  for (const [record, entries] of records) {
+    const naming = entries.find((each) => each.payment === id);
+    if (naming !== undefined) {
+      return { record, id: naming.id };
+    }
+  }
+  return undefined;
+}
+
+/** Whether two payments are the same in every field, their documents in the same order. */
+function samePayment(left: Payment, right: Payment): boolean {
+  return (
+    left.payer === right.payer &&
+    left.receiver === right.receiver &&
+    left.amount === right.amount &&
+    left.job === right.job &&
+    left.origin === right.origin &&
+    left.documents.length === right.documents.length &&
+    left.documents.every((hash, index) => hash === right.documents[index])
+  );
+}
+
 type Entry = { readonly id: string; readonly amount: Centavos };
 
 function refusalToRecord(recorded: readonly Entry[], entry: Entry, from: string, to: string): Refusal | undefined {
@@ -336,9 +431,14 @@ function malformedField(item: Item): ItemField | undefined {
     ["day", day === undefined || isDay(day)],
     ["supplierName", supplierName === undefined || isBounded(supplierName, longestName)],
     ["supplierTaxNumber", supplierTaxNumber === undefined || /^(\d{11}|\d{14})$/.test(supplierTaxNumber)],
-    ["evidence", evidence.every((hash, index) => sha256.test(hash) && evidence.indexOf(hash) === index)],
+    ["evidence", areHashes(evidence)],
   ];
   return rules.find(([, holds]) => !holds)?.[0];
+}
+
+/** Whether each of `hashes` is a SHA-256 in lowercase hex, and none comes twice. */
+function areHashes(hashes: readonly string[]): boolean {
+  return hashes.every((hash, index) => sha256.test(hash) && hashes.indexOf(hash) === index);
 }
 
 function isNamed(value: string | undefined): value is string {

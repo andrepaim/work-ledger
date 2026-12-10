@@ -354,4 +354,33 @@ export const migrations: readonly string[] = [
   INSERT INTO decisions SELECT * FROM decisions_before_undo;
   DROP TABLE decisions_before_undo;
   `,
+  // A payment now names the documents read that show it, in order, each once, as an item names its evidence; no earlier
+  // version kept any, so each payment kept has none. A proposal or a correction kept with a change that records a
+  // payment wrote the payment without them, so each such payment is given none too, the other changes of the list
+  // written as they were. A payment, its documents and its bank evidence may now go, when an undo takes back what
+  // recorded them: the store deletes their rows, and the keys that refer to them still refuse it while anything does.
+  `
+  CREATE TABLE payment_documents (
+    position INTEGER PRIMARY KEY,
+    payment  TEXT NOT NULL REFERENCES payments (id),
+    hash     TEXT NOT NULL CHECK (length(hash) = 64 AND hash NOT GLOB '*[^0-9a-f]*'),
+    UNIQUE (payment, hash)
+  ) STRICT;
+
+  UPDATE proposals SET changes = (
+    SELECT json_group_array(json(CASE WHEN value ->> '$.kind' = 'record-payment'
+                                      THEN json_insert(value, '$.payment.documents', json('[]'))
+                                      ELSE value END) ORDER BY key)
+    FROM json_each(proposals.changes)
+  )
+  WHERE EXISTS (SELECT 1 FROM json_each(proposals.changes) WHERE value ->> '$.kind' = 'record-payment');
+
+  UPDATE decisions SET changes = (
+    SELECT json_group_array(json(CASE WHEN value ->> '$.kind' = 'record-payment'
+                                      THEN json_insert(value, '$.payment.documents', json('[]'))
+                                      ELSE value END) ORDER BY key)
+    FROM json_each(decisions.changes)
+  )
+  WHERE EXISTS (SELECT 1 FROM json_each(decisions.changes) WHERE value ->> '$.kind' = 'record-payment');
+  `,
 ];

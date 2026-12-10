@@ -39,7 +39,9 @@ export type EvidenceRefusal =
   | { readonly reason: "transaction-missing"; readonly since: string }
   | { readonly reason: "other-amount"; readonly amount: Centavos }
   | { readonly reason: "other-direction"; readonly direction: Movement["direction"] }
-  | { readonly reason: "evidence-of-another-payment"; readonly payment: string };
+  | { readonly reason: "evidence-of-another-payment"; readonly payment: string }
+  | { readonly reason: "unknown-evidence"; readonly id: string }
+  | { readonly reason: "evidence-relinked"; readonly evidence: string; readonly other: string };
 
 /** What identifies a bank transaction: its source and the source's id for it. */
 export type Key = Pick<Movement, "source" | "transaction">;
@@ -105,6 +107,24 @@ export function relinkBankEvidence(
     return refused({ reason: "evidence-still-present" });
   }
   return linked(ledger, bank, payment.value, evidence, replaced);
+}
+
+/**
+ * Takes a payment's bank evidence out, as undoing the decision that linked it does: only the payment's only link, its
+ * first and never replaced, so that the payment is left with no evidence and its bank confirmation is `none` again.
+ * Refused when the ledger holds no evidence of that id, or once the payment's evidence was re-linked, naming the
+ * payment's first other link: what replaced it rests on it.
+ */
+export function unlinkBankEvidence(ledger: Ledger, id: string): Outcome<Ledger, EvidenceRefusal> {
+  const kept = ledger.bankEvidence.find((each) => each.id === id);
+  if (kept === undefined) {
+    return refused({ reason: "unknown-evidence", id });
+  }
+  const other = bankEvidenceOf(ledger, kept.payment).find((each) => each !== kept);
+  if (other !== undefined) {
+    return refused({ reason: "evidence-relinked", evidence: id, other: other.id });
+  }
+  return accepted({ ...ledger, bankEvidence: ledger.bankEvidence.filter((each) => each !== kept) });
 }
 
 function paymentToLink(ledger: Ledger, evidence: BankEvidence): Outcome<Payment, EvidenceRefusal> {
