@@ -247,10 +247,24 @@ describe("accept-pay-from-screen: the post's answers", () => {
   it("takes the same request again once undone as any other, refused with 409 since its id is taken", async () => {
     const { after } = await pay("pix-depot");
     const undone = decide(after, "paid:pedido-1", 2, "desfazer");
-    const { outcome, answer } = await pay("pix-depot", undone);
+    const another = { ...undone, ledger: { ...undone.ledger, payments: [payment("another", 1)] } };
 
-    expect(outcome).toMatchObject({ ok: false, refusal: { reason: "refused", refusal: { reason: "duplicate-id" } } });
+    for (const records of [undone, another]) {
+      const { outcome, answer } = await pay("pix-depot", records);
+
+      expect(outcome).toMatchObject({ ok: false, refusal: { reason: "refused", refusal: { reason: "duplicate-id" } } });
+      expect(answer.status).toBe(409);
+    }
+  });
+
+  it("never says, on the page of a payment refused, that the document was just paid, though a payment names it", async () => {
+    const { after } = await pay("pix-depot");
+    const { answer } = await pay("unnamed", after, { pedido: "pedido-2" });
+    const page = withoutIcons(mainOf(String(answer.body)));
+
     expect(answer.status).toBe(409);
+    expect(page).toContain('<div class="near-part" id="no-banco"><p class="alert" role="alert">');
+    expect(page).not.toContain("Pagamento registrado.");
   });
 
   it("answers a movement whose code is no candidate's, and a payment the core refuses, with 409, the page as it is and an alert, writing nothing", async () => {
@@ -353,6 +367,7 @@ describe("accept-pay-from-screen: a paid document's part of the bank shows its p
     );
     expect(part.match(/<tr role="row">/g)).toHaveLength(2);
     expect(part).toContain('<td class="who" role="cell">DEPOSITO EXEMPLO</td>');
+    expect(part).toContain('<td class="desc" role="cell">Pagamento<span class="bank-text">PAGAMENTO PIX</span></td>');
     expect(part).not.toMatch(/<form|Movimentos parecidos|É este o pagamento/);
   });
 
@@ -484,6 +499,7 @@ describe("accept-pay-from-screen: in A conferir, a payment of a document is a de
     expect(outcome.ok).toBe(true);
     expect(question).toContain(`href="/documentos/${contents.sand}`);
     expect(question).not.toContain(`href="/documentos/${contents.gravel}`);
+    expect(question).toContain('<h3 class="label">Por que estou perguntando</h3>');
     expect(question).toContain('<h3 class="label">A proposta</h3>');
     expect(question).toContain('<h3 class="label">As evidências</h3>');
     expect(await mainAt(decisionPage, lost)).toContain(

@@ -303,7 +303,8 @@ moved in the period, and *A receber* and *A pagar* show what was open at its end
   ligado a (chips naming the parts or costs, several when split, "sem explicação" in `--ask` when none); truth badge. A
   foot row with the totals in and out. A row opens the drawer. Until a movement is linked to what it pays, a movement
   of the same amount as a receipt or a proof, near its date, says so in a quiet line under its description, *Parece
-  com*, linking to the document: a likeness, never called a payment.
+  com*, linking to the document: a likeness, never called a payment. The owner makes the link on the document's page
+  (*É este o pagamento*); showing a linked movement as paid in this table is the next step.
 - **A receber.** Grouped by person, with aging columns: *Chegou, a conferir*, *Vencido*, *Próximos 7 dias*, *Depois*, *Total*. Each person row
   expands to its open parts. A foot row with totals.
 - **A pagar.** The same, mirrored, in `--pay`.
@@ -525,8 +526,9 @@ The prototype is one page that keeps everything in memory. The product is the lo
   ones: *Combinados*, *cliente*, *Fechamento*.
 - **A decision is a write.** It is a POST from the application's own page, checked as coming from it, carrying the
   version of what is decided; a stale one is refused and the page says the item changed meanwhile ([design.md](design.md),
-  rule 6). Whatever else the owner writes from a page goes through the same door: registering a person is a proposal
-  the owner makes and confirms at once, checked the same way, kept with its decision and undone like any other.
+  rule 6). Whatever else the owner writes from a page goes through the same door: registering a person, and saying which bank
+  movement paid a document, are each a proposal the owner makes and confirms at once, checked the same way, kept with
+  its decision and undone like any other.
 - **Undo.** In the engine a decision is never erased. *Desfazer* in the product is therefore a new decision that
   reverses the last one and is kept in the history: the proposal waits again and what confirming recorded is taken out.
   It is offered only while nothing else rests on what it reverses, and only for what has a reverse: an item from a

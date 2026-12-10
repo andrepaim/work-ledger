@@ -103,8 +103,8 @@ const changedMeanwhile = "Isto mudou enquanto você olhava. Confira de novo.";
 /**
  * The answer to a payment: once taken, or when its request was taken already, `303 See Other` to the page of the
  * document it paid, at its part of the bank, saying it was just paid; not found when the records hold no payment under
- * its request. When it was not taken, the page not found for an unknown document, and else `409` with the document's
- * page as it is kept and an alert that says it changed meanwhile.
+ * its request. When it was not taken, `409` with the document's page as it is kept and an alert that says it changed
+ * meanwhile, never that it was just paid; for an unknown document that page is the page not found.
  */
 export async function paymentAnswer(
   outcome: Outcome<Records, NotPaid>,
@@ -116,8 +116,6 @@ export async function paymentAnswer(
     const [document] = payment?.documents ?? [];
     return document === undefined ? notFound(frameOf(outcome.value, view)) : seeOther(paidAddress(document));
   }
-  const why = outcome.refusal;
-  return why.reason === "unknown"
-    ? notFound(frameOf(why.records, view))
-    : documentAnswer(why.records, view, asked.hash, { keys: view.keys, paid: false, alert: changedMeanwhile }, 409);
+  const shown = { keys: view.keys, paid: false, alert: changedMeanwhile };
+  return documentAnswer(outcome.refusal.records, view, asked.hash, shown, 409);
 }

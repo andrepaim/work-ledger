@@ -123,21 +123,16 @@ export function payees(
 
 /**
  * The entry among `entries` that holds the other side of a payment of the document read as `reading` by `movement`, as
- * `payees` finds it; none when no identifier tells it or no entry holds it.
+ * `payees` finds it: the one with an appearance listed under that identifier, wherever it is, since the documents and
+ * the bank list an identifier they share in the same entry; none when no identifier tells it or no entry holds it.
  */
 function holderOf(entries: readonly Someone[], reading: Reading, movement: Movement): Someone | undefined {
-  const documented = partyIdentifier(movement.direction === "out" ? reading.receiver : reading.payer);
-  const [place, under] =
-    documented === undefined
-      ? (["bank", underName(movement.counterparty)] as const)
-      : (["documents", documented] as const);
+  const under =
+    partyIdentifier(movement.direction === "out" ? reading.receiver : reading.payer) ??
+    underName(movement.counterparty);
   return under === undefined
     ? undefined
-    : entries.find((each) =>
-        appearancesIn(each).some(
-          (appearance) => appearance.in === place && sameIdentifier(appearance.identifiers[0], under),
-        ),
-      );
+    : entries.find((each) => appearancesIn(each).some(({ identifiers }) => sameIdentifier(identifiers[0], under)));
 }
 
 /**
