@@ -40,10 +40,14 @@ jobs:
         include:
           - part: core conversations
             files: "src/core/conversation.ts,src/core/kept-readings.ts"
+          - part: core readings
+            files: "src/core/reading.ts,src/core/shape.ts"
           - part: core records
-            files: "src/core/reading.ts,src/core/shape.ts,src/core/bank.ts,src/core/days.ts,src/core/fields.ts"
+            files: "src/core/bank.ts,src/core/days.ts,src/core/fields.ts"
           - part: core ledger
-            files: "src/core/ledger.ts,src/core/proposals.ts,src/core/item-proposals.ts,src/core/evidence.ts,src/core/relink.ts"
+            files: "src/core/ledger.ts"
+          - part: core proposals
+            files: "src/core/proposals.ts,src/core/item-proposals.ts,src/core/evidence.ts,src/core/relink.ts"
           - part: core
             files: "src/core/**/*.ts,!src/core/conversation.ts,!src/core/kept-readings.ts,!src/core/reading.ts,!src/core/shape.ts,!src/core/bank.ts,!src/core/days.ts,!src/core/fields.ts,!src/core/ledger.ts,!src/core/proposals.ts,!src/core/item-proposals.ts,!src/core/evidence.ts,!src/core/relink.ts"
           - part: connectors
@@ -52,8 +56,10 @@ jobs:
             files: "src/extraction/chatgpt/**/*.ts"
           - part: extraction
             files: "src/extraction/*.ts"
+          - part: store
+            files: "src/store/**/*.ts"
           - part: rest
-            files: "src/**/*.ts,scripts/acceptance.ts,!src/core/**/*.ts,!src/connectors/**/*.ts,!src/extraction/**/*.ts"
+            files: "src/**/*.ts,scripts/acceptance.ts,!src/core/**/*.ts,!src/connectors/**/*.ts,!src/extraction/**/*.ts,!src/store/**/*.ts"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
