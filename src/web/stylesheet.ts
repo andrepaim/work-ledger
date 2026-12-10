@@ -462,6 +462,15 @@ function review(): string {
 .done-line a { min-width: 0; color: rgba(255, 255, 255, .78); overflow-wrap: anywhere; text-underline-offset: 2px; }
 .done-line a:hover { color: #fff; }
 .done-line a:focus-visible { outline-color: #9FD8C1; }
+.done-line form { margin-left: auto; }
+.done-line .btn {
+  min-height: 32px; padding: 0 12px; border-color: rgba(255, 255, 255, .45); background: transparent; color: #fff;
+  font-weight: 600;
+}
+.done-line .btn:hover { background: rgba(255, 255, 255, .12); border-color: rgba(255, 255, 255, .45); }
+.done-line .btn:focus-visible { outline-color: #9FD8C1; }
+.q-detail .undo, .q-detail .undo-none { margin: -16px 0 0; }
+.undo-none { font-size: 14px; color: var(--ink-2); }
 .q-detail .question { font-size: 22px; line-height: 1.3; overflow-wrap: anywhere; }
 .q-section { display: grid; gap: 12px; min-width: 0; }
 .q-section > .label { margin: 0 0 -2px; font-size: 12px; font-weight: 600; line-height: 1.4; color: var(--ink-2); }

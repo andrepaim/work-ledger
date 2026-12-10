@@ -56,6 +56,21 @@ describe("accept-home-waiting: what waits for a decision, counted by kind", () =
     }
   });
 
+  it("accept-undo-is-a-decision: waits again, and is counted, once its last decision was undone", () => {
+    const undo = (action: "confirm" | "reject" | "defer", at: string) => [
+      { id: `${action}-1`, proposal: "p", expectedVersion: 1, author: "owner", at, action },
+      { id: "undo-1", proposal: "p", expectedVersion: 2, author: "owner", at, action: "undo" as const },
+    ];
+    const undone = { ...proposal(["record-item"]), version: 3, decisions: undo("confirm", "2026-12-10T17:05:00.000Z") };
+
+    expect(waits(undone)).toBe(true);
+    expect(waitingByKind([undone, { ...undone, decisions: undo("reject", "x") }])).toEqual({
+      ...nothing,
+      total: 2,
+      items: 2,
+    });
+  });
+
   it("takes a proposal with an item recorded among its changes for an item read from a receipt, whatever else it holds", () => {
     expect(waitingKindOf(proposal(["record-item"]))).toBe("items");
     expect(waitingKindOf(proposal(["record-obligation", "record-item"]))).toBe("items");

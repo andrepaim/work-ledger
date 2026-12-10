@@ -59,6 +59,7 @@ type Texts = {
   readonly supplierName: string;
   readonly supplierTaxNumber: string;
   readonly personName: string;
+  /** The id of a person not recorded, which no page shows. */
   readonly personId: string;
   readonly identifier: string;
 };
@@ -299,17 +300,17 @@ describe("accept-pages-show-text-as-text: what a reading, a message or a proposa
     );
     expect(queue).toContain(`<span class="qq">Empreiteiro Inventado e ${written} são a mesma pessoa?</span>`);
     expect(queue).toContain(`<span class="qq">${written} é ${written}?</span>`);
-    expect(queue).toContain('<span class="qq">&lt;&lt;s&gt;x&lt;/s&gt; é &lt;em&gt;sicrano&lt;/em&gt;?</span>');
+    expect(queue).toContain(
+      '<span class="qq">De quem é «&lt;&lt;s&gt;x&lt;/s&gt;»? A pessoa não está mais registrada.</span>',
+    );
     expect(newPerson).toContain(`<span class="m">${written}</span><span class="m">1 documento, como recebedor</span>`);
     expect(newPerson).toContain(`<span class="where"><strong>Nos documentos</strong>, como ${written}</span>`);
     expect(newPerson).toContain(`<span>Uma pessoa: ${written}</span>`);
     expect(recorded).toContain(`<span>${written} passa a ter também:</span>`);
-    expect(unrecorded).toContain(
-      '<span>&lt;em&gt;sicrano&lt;/em&gt; passa a ter também:</span><ul class="ids"><li>nome «&lt;&lt;s&gt;x&lt;/s&gt;»' +
-        "</li><li>CPF ou CNPJ &lt;&lt;s&gt;x&lt;/s&gt;</li></ul>",
-    );
+    expect(unrecorded).toContain('<div class="to-line"><span>A pessoa não está mais registrada.</span></div>');
     for (const page of [list, gravelPage, sandPage, queue, newPerson, recorded, unrecorded]) {
       expect(page).not.toMatch(/<script|<b>|<img src=x|<iframe src="\/\/|<a href='|<i>|<u>|<br>|<em>|<s>/);
+      expect(page).not.toContain("sicrano");
     }
   });
 
@@ -321,7 +322,8 @@ describe("accept-pages-show-text-as-text: what a reading, a message or a proposa
         const pages = await pagesOf(recordsHolding(texts));
 
         expect(pages.map(tagsOf)).toEqual(neutral.map(tagsOf));
-        for (const text of Object.values(texts)) {
+        const { personId: _never, ...shown } = texts;
+        for (const text of Object.values(shown)) {
           expect(pages.some((page) => page.includes(asText(text)))).toBe(true);
         }
       }),

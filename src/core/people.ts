@@ -24,10 +24,14 @@ export type People = readonly Person[];
 /**
  * Why a change to the people was refused: the person it names is not known, their id is a person's already, or their
  * name is blank or longer than `longestName`; an identifier is malformed; an identifier given is held already, by the
- * person named; or an identifier to remove is not held by the person named.
+ * person named; an identifier to remove is not held by the person named; or a person to take out is no longer as
+ * they were recorded.
  */
 export type PeopleRefusal =
-  | { readonly reason: "unknown-person" | "repeated-person" | "malformed-name"; readonly person: string }
+  | {
+      readonly reason: "unknown-person" | "repeated-person" | "malformed-name" | "person-changed";
+      readonly person: string;
+    }
   | { readonly reason: "malformed-identifier"; readonly identifier: Identifier }
   | {
       readonly reason: "identifier-taken" | "identifier-not-held";
@@ -127,6 +131,28 @@ export function renamePerson(people: People, id: string, name: string): Outcome<
   return changed(people, id, (person) =>
     isName(name) ? accepted({ ...person, name }) : refused({ reason: "malformed-name", person: id }),
   );
+}
+
+/**
+ * Takes out the person recorded as `person`, as undoing the decision that recorded them does. Refused when nobody has
+ * their id, or when the person kept is no longer exactly `person`: renamed since, or holding other identifiers, fewer,
+ * more or in another order.
+ */
+export function removePerson(people: People, person: Person): Outcome<People, PeopleRefusal> {
+  const kept = people.find((each) => each.id === person.id);
+  if (kept === undefined) {
+    return refused({ reason: "unknown-person", person: person.id });
+  }
+  const same =
+    kept.name === person.name &&
+    kept.identifiers.length === person.identifiers.length &&
+    kept.identifiers.every((identifier, index) => {
+      const recorded = person.identifiers[index];
+      return recorded !== undefined && sameIdentifier(identifier, recorded);
+    });
+  return same
+    ? accepted(people.filter((each) => each !== kept))
+    : refused({ reason: "person-changed", person: person.id });
 }
 
 /** The person who holds `identifier`, if anyone does. */

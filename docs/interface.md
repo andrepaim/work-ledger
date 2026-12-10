@@ -231,7 +231,8 @@ Purpose: clear the queue fast and safely. This is the product.
   | fact with no payment | "A torta de R$ 90,00 foi paga em dinheiro?" | "Sim, em dinheiro" / "Ainda não pagou" |
   | request with no document | "Reembolsar R$ 60,00 de frete sem recibo?" | "Sim, registrar" / "Pedir o recibo antes" |
 - **Deciding changes the data.** Confirming turns suggested links into confirmed ones, gives an unexplained movement its
-  person, records a declared payment, creates the combinado. Every figure on every screen follows. Undo restores it.
+  person, records a declared payment, creates the combinado. Every figure on every screen follows. Undo restores it,
+  while nothing else rests on what was decided (section 11).
 
 ### 6.3 Pessoas (`#pessoas`) and one person
 
@@ -522,9 +523,11 @@ The prototype is one page that keeps everything in memory. The product is the lo
 - **A decision is a write.** It is a POST from the application's own page, checked as coming from it, carrying the
   version of what is decided; a stale one is refused and the page says the item changed meanwhile ([design.md](design.md),
   rule 6).
-- **Undo.** In the engine a decided proposal stays decided and keeps its history. *Desfazer* in the product is
-  therefore a new decision that reverses the last one and is kept in the history, offered only while nothing else
-  rests on what it reverses. Its design is part of slice 2.
+- **Undo.** In the engine a decision is never erased. *Desfazer* in the product is therefore a new decision that
+  reverses the last one and is kept in the history: the proposal waits again and what confirming recorded is taken out.
+  It is offered only while nothing else rests on what it reverses, and only for what has a reverse: an item from a
+  receipt, a person, an identifier. Otherwise the page says why not. What was decided is found again under
+  *Decididas* in *A conferir*.
 - **Real content is text.** Names, messages and what was read from documents are shown as text, escaped, as the
   documents screen already does.
 

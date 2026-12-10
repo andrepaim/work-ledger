@@ -552,6 +552,18 @@ describe("accept-item-proposed-once: the same content is proposed once, whatever
     );
   });
 
+  it("accept-undo-is-a-decision: does not make again a proposal whose decision was undone, which waits as it is", () => {
+    const sandOnly = kept(allFetched(), readFile(contentOf(sand), sandReading()));
+    const confirmed = accepted(decide(propose(sandOnly).books, decision(proposing(sandItem()), "confirm")));
+    const undone = accepted(decide(confirmed, decision(confirmed.proposals[0] as Proposal, "undo")));
+    const again = propose(sandOnly, allFetched(), {}, undone);
+
+    expect(undone.proposals[0]).toMatchObject({ state: "suggested", version: 3 });
+    expect(undone.ledger.items).toEqual([]);
+    expect(again.books).toBe(undone);
+    expect(again.report).toEqual(report({ readings: 1, alreadyProposed: 1 }));
+  });
+
   it("adds nothing when proposing again after any decisions on what was proposed, for any job", () => {
     const actions = fc.constantFrom<Verdict>("confirm", "reject", "defer");
 

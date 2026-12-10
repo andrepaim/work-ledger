@@ -613,8 +613,9 @@ describe("accept-decide-answers: after a decision the browser goes on to the nex
     );
     expect(next.status).toBe(200);
     expect(mainOf(next.body)).toContain(
-      `<p class="done-line" role="status"><span>Decidido: Registrar.</span> <a href="/conferir/` +
-        `${encodeURIComponent(ids.gravel)}?tipo=itens">Registrar este recibo de R$ 480,00 em cozinha?</a></p>`,
+      `<div class="done-line" role="status"><span>Decidido: Registrar.</span> <a href="/conferir/` +
+        `${encodeURIComponent(ids.gravel)}?tipo=itens">Registrar este recibo de R$ 480,00 em cozinha?</a>` +
+        `<form class="undo" method="post" action="/conferir/${encodeURIComponent(ids.gravel)}?tipo=itens">`,
     );
   });
 
@@ -650,7 +651,7 @@ describe("accept-decide-answers: after a decision the browser goes on to the nex
     expect(keptIn(store)).toBe(kept);
   });
 
-  it("says a proposal decided in another window was decided already, not that it changed, the page there showing no buttons", async () => {
+  it("says a proposal decided in another window was decided already, not that it changed, the page there showing no bar", async () => {
     const { store, own } = await deciding();
     const page = (await ask(`${own}/conferir/${encodeURIComponent(ids.gravel)}`)).body;
     const other = (await ask(`${own}/conferir/${encodeURIComponent(ids.gravel)}`)).body;
@@ -676,6 +677,86 @@ describe("accept-decide-answers: after a decision the browser goes on to the nex
     expect(again.status).toBe(409);
     expect(again.body).toContain('<p class="alert" role="alert">Esta proposta já tinha sido deixada para depois.</p>');
     expect(again.body).toContain('<form class="q-actions"');
+    expect(keptIn(store)).toBe(kept);
+  });
+});
+
+describe("accept-undo-from-screen: Desfazer, sent from the page, undoes the last decision, written whole, once", () => {
+  /** The page at `address` of the application at `own`. */
+  const pageAt = async (own: string, address: string) => String((await ask(`${own}${address}`)).body);
+
+  /** The undo's form of `page`, as the browser sends it. */
+  const undoOf = (page: string) => ({
+    acao: "desfazer",
+    versao: String(fieldIn(page, "versao")),
+    pedido: String(fieldIn(page, "pedido")),
+  });
+
+  it("undoes a confirmation from the line of what was decided, back to the proposal itself, which waits again", async () => {
+    const { store, own } = await deciding();
+    const confirmed = await send(own, ids.gravel, { query: "?tipo=itens" });
+    const next = await pageAt(own, String(confirmed.headers.location));
+
+    const undone = await send(own, ids.gravel, { query: "?tipo=itens", fields: undoOf(next) });
+    const location = String(undone.headers.location);
+    const back = mainOf(await pageAt(own, location));
+
+    expect(undone.status).toBe(303);
+    expect(location).toBe(
+      `/conferir/${encodeURIComponent(ids.gravel)}?tipo=itens&feito=${encodeURIComponent(ids.gravel)}`,
+    );
+    expect(store.read().ledger).toEqual(toDecide().ledger);
+    expect(store.read().proposals[0]).toMatchObject({
+      state: "suggested",
+      version: 3,
+      decisions: [{ action: "confirm" }, { author: "owner", at: clock, action: "undo", expectedVersion: 2 }],
+    });
+    expect(back).toContain(
+      '<div class="done-line" role="status"><span>Desfeito. A pergunta voltou para a fila.</span>',
+    );
+    expect(back).toContain('<input type="hidden" name="versao" value="3">');
+    expect(back).toContain('<button class="btn primary" name="acao" value="confirmar">Registrar</button>');
+  });
+
+  it("undoes a rejection from the decided proposal's page under Decididas, back to the proposal with every kind", async () => {
+    const { store, own } = await deciding();
+    await send(own, ids.pair, { fields: { acao: "recusar" } });
+    const page = await pageAt(own, `/conferir/${encodeURIComponent(ids.pair)}?tipo=decididas`);
+
+    const undone = await send(own, ids.pair, { query: "?tipo=decididas", fields: undoOf(page) });
+
+    expect(undone.status).toBe(303);
+    expect(undone.headers.location).toBe(
+      `/conferir/${encodeURIComponent(ids.pair)}?feito=${encodeURIComponent(ids.pair)}`,
+    );
+    expect(store.read().people).toEqual(toDecide().people);
+    expect(store.read().proposals[1]?.state).toBe("suggested");
+  });
+
+  it("refuses the undo of a second window once the first undid it, saying it was undone already, writing nothing", async () => {
+    const { store, own } = await deciding();
+    await send(own, ids.gravel);
+    const address = `/conferir/${encodeURIComponent(ids.gravel)}`;
+    const first = await pageAt(own, address);
+    const second = await pageAt(own, address);
+    expect((await send(own, ids.gravel, { fields: undoOf(first) })).status).toBe(303);
+    const kept = keptIn(store);
+
+    const late = await send(own, ids.gravel, { fields: undoOf(second) });
+
+    expect(late.status).toBe(409);
+    expect(late.body).toContain('<p class="alert" role="alert">Esta decisão já tinha sido desfeita.</p>');
+    expect(late.body).toContain('<form class="q-actions"');
+    expect(keptIn(store)).toBe(kept);
+  });
+
+  it("refuses the undo of a proposal this screen cannot decide, writing nothing", async () => {
+    const { store, own } = await deciding();
+    const kept = keptIn(store);
+
+    const refused = await send(own, ids.other, { fields: { acao: "desfazer" } });
+
+    expect(refused.status).toBe(409);
     expect(keptIn(store)).toBe(kept);
   });
 });

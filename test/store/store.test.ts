@@ -1144,17 +1144,28 @@ describe("accept-people-kept: people and their identifiers are kept and read bac
     store.close();
   });
 
-  it("refuses a change that would drop a person already stored", () => {
-    const store = openStore(":memory:");
+  it("lets a person go with their identifiers, the others keeping their place, and after a reopening", () => {
+    const file = newFile();
+    const store = openStore(file);
     for (const step of peopleSteps) {
       store.change(step);
     }
     const before = store.read();
-    const dropping: Step = (records) => accepted({ ...records, people: records.people.slice(1) });
+    const dropping: Step = (records) =>
+      accepted({ ...records, people: records.people.filter((person) => person.id !== "client") });
 
-    expect(() => store.change(dropping)).toThrow("people: a stored row is missing from the new records");
-    expect(store.read()).toEqual(before);
+    expect(store.change(dropping).ok).toBe(true);
     store.close();
+    const reopened = openStore(file);
+
+    expect(reopened.read().people).toEqual(before.people.filter((person) => person.id !== "client"));
+    const again = onPeople((people) =>
+      recordPerson(people, { id: "client", name: "Cliente Inventado", identifiers: [clientChat] }),
+    );
+
+    expect(reopened.change(again).ok).toBe(true);
+    expect(reopened.read().people.map((person) => person.id)).toEqual(["contractor", "depot", "electrician", "client"]);
+    reopened.close();
   });
 });
 
@@ -1310,6 +1321,109 @@ describe("accept-proposal-people-kept: a proposal that changes the people, and t
     });
     expect(store.read()).toEqual(before);
     expect(store.read().proposals[0]).toMatchObject({ state: "suggested", version: 1 });
+    store.close();
+  });
+});
+
+describe("accept-undo-kept: an undo is kept in a decision's history, and the item or person it takes out goes", () => {
+  const cement = perTest(() => bought("cement-receipt", 150, { evidence: [hashOf(7), hashOf(8)] }));
+  const mason: Identifier = { kind: "tax-number", value: "00000000022" };
+
+  /** The steps that suggest `changes` as the proposal `id`, then take each decision of `actions` in turn. */
+  const deciding = (id: string, changes: readonly Change[], actions: readonly Action[]): readonly Step[] => [
+    onBooks((books) => suggest(books, { id, changes })),
+    ...actions.map((action, index) =>
+      onBooks((books) => decide(books, click(`${id}-${index}`, id, action, index + 1) as Command)),
+    ),
+  ];
+
+  /** The invented Friday's people and ledger, which an undo must leave as they were. */
+  const kept: readonly Step[] = [...fridaySteps.slice(0, 4), ...peopleSteps];
+
+  /** Runs `steps` on a new database, checks it reads back as a plain run after each and after a reopening. */
+  function roundTrip(steps: readonly Step[]): Records {
+    const file = newFile();
+    const store = openStore(file);
+    for (const step of steps) {
+      expect(store.change(step).ok).toBe(true);
+      expect(store.read()).toEqual(run(steps.slice(0, steps.indexOf(step) + 1)));
+    }
+    store.close();
+    const reopened = openStore(file);
+    const records = reopened.read();
+    reopened.close();
+
+    expect(records).toEqual(run(steps));
+    return records;
+  }
+
+  it("lets the item a confirmation recorded go, with its evidence, the others keeping their place, and records it again", () => {
+    const steps = [...kept, ...deciding("item", [{ kind: "record-item", item: cement() }], ["confirm", "undo"])];
+    const records = roundTrip(steps);
+
+    expect(records.ledger.items).toEqual([gravelReceipt(), sandReceipt()]);
+    expect(records.proposals.find(({ id }) => id === "item")?.decisions.map(({ action }) => action)).toEqual([
+      "confirm",
+      "undo",
+    ]);
+
+    const again = roundTrip([
+      ...steps,
+      onBooks((books) => decide(books, click("item-2", "item", "confirm", 3) as Command)),
+    ]);
+
+    expect(again.ledger.items).toEqual([gravelReceipt(), sandReceipt(), cement()]);
+  });
+
+  it("lets a person a confirmation recorded go, with their identifiers, and takes back an identifier given", () => {
+    const person = { id: "mason", name: "Pedreiro Inventado", identifiers: [mason] };
+    const records = roundTrip([
+      ...kept,
+      ...deciding("person", [{ kind: "record-person", person }], ["confirm", "undo"]),
+      ...deciding("given", [{ kind: "add-identifier", person: "depot", identifier: mason }], ["confirm", "undo"]),
+    ]);
+
+    expect(records.people).toEqual(run(kept).people);
+  });
+
+  it.each(["reject", "defer"] as const)(
+    "keeps an undo after a decision to %s, the proposal waiting again",
+    (action) => {
+      const records = roundTrip([
+        ...kept,
+        ...deciding("item", [{ kind: "record-item", item: cement() }], [action, "undo"]),
+      ]);
+
+      expect(records.proposals.find(({ id }) => id === "item")).toMatchObject({ state: "suggested", version: 3 });
+    },
+  );
+
+  it("refuses, in the database, an undo carrying changes or an action that is none, and takes one without", () => {
+    const file = newFile();
+    openStore(file).close();
+    const database = new Database(file);
+    database.prepare("INSERT INTO proposals (id, state, version, changes) VALUES ('p', 'suggested', 3, '[]')").run();
+    const insert = database.prepare(
+      "INSERT INTO decisions (proposal, id, expected_version, author, at, action, changes) VALUES ('p', ?, 2, 'owner', 'x', ?, ?)",
+    );
+
+    expect(() => insert.run("a", "undo", "[]")).toThrow(/CHECK/);
+    expect(() => insert.run("b", "redo", null)).toThrow(/CHECK/);
+    expect(() => insert.run("c", "undo", null)).not.toThrow();
+    database.close();
+  });
+
+  it("writes nothing of a change that would take out an item a reimbursement points at", () => {
+    const store = openStore(":memory:");
+    for (const step of kept) {
+      store.change(step);
+    }
+    const before = store.read();
+    const dropping: Step = (records) =>
+      accepted({ ...records, ledger: { ...records.ledger, items: records.ledger.items.slice(1) } });
+
+    expect(() => store.change(dropping)).toThrow(/FOREIGN KEY/);
+    expect(store.read()).toEqual(before);
     store.close();
   });
 });
@@ -2522,7 +2636,7 @@ describe("accept-store-migrates: a database made by an earlier version opens int
     reopened.close();
     const database = new Database(file);
 
-    expect(database.pragma("user_version", { simple: true })).toBe(10);
+    expect(database.pragma("user_version", { simple: true })).toBe(11);
     database.close();
   });
 
@@ -2575,7 +2689,7 @@ describe("accept-store-migrates: a database made by an earlier version opens int
     reopened.close();
     const database = new Database(file);
 
-    expect(database.pragma("user_version", { simple: true })).toBe(10);
+    expect(database.pragma("user_version", { simple: true })).toBe(11);
     database.close();
   });
 
@@ -2624,7 +2738,7 @@ describe("accept-store-migrates: a database made by an earlier version opens int
     reopened.close();
     const database = new Database(file);
 
-    expect(database.pragma("user_version", { simple: true })).toBe(10);
+    expect(database.pragma("user_version", { simple: true })).toBe(11);
     database.close();
   });
 
@@ -2674,7 +2788,7 @@ describe("accept-store-migrates: a database made by an earlier version opens int
     reopened.close();
     const database = new Database(file);
 
-    expect(database.pragma("user_version", { simple: true })).toBe(10);
+    expect(database.pragma("user_version", { simple: true })).toBe(11);
     database.close();
   });
 
@@ -2707,7 +2821,7 @@ describe("accept-store-migrates: a database made by an earlier version opens int
     reopened.close();
     const database = new Database(file);
 
-    expect(database.pragma("user_version", { simple: true })).toBe(10);
+    expect(database.pragma("user_version", { simple: true })).toBe(11);
     database.close();
   });
 
@@ -2754,7 +2868,7 @@ describe("accept-store-migrates: a database made by an earlier version opens int
     reopened.close();
     const database = new Database(file);
 
-    expect(database.pragma("user_version", { simple: true })).toBe(10);
+    expect(database.pragma("user_version", { simple: true })).toBe(11);
     database.close();
   });
 
@@ -2846,7 +2960,7 @@ describe("accept-store-migrates: a database made by an earlier version opens int
     reopened.close();
     const database = new Database(file);
 
-    expect(database.pragma("user_version", { simple: true })).toBe(10);
+    expect(database.pragma("user_version", { simple: true })).toBe(11);
     database.close();
   });
 
@@ -2887,7 +3001,7 @@ describe("accept-store-migrates: a database made by an earlier version opens int
     reopened.close();
     const database = new Database(file);
 
-    expect(database.pragma("user_version", { simple: true })).toBe(10);
+    expect(database.pragma("user_version", { simple: true })).toBe(11);
     database.close();
   });
 
@@ -2960,6 +3074,86 @@ describe("accept-store-migrates: a database made by an earlier version opens int
     store.close();
   });
 
+  /**
+   * A database of the tenth version, before an undo could be kept: two proposals, an item confirmed after being left for
+   * later, then a rejection and a correction of the second, their decisions kept between each other's.
+   */
+  function versionTen(): string {
+    const at = "2026-01-09T18:00:00-03:00";
+    const decisionRow = (proposal: string, id: string, version: number, action: string, changes: string | null) =>
+      [
+        "decisions (proposal, id, expected_version, author, at, action, changes)",
+        [proposal, id, version, "operator", at, action, changes],
+      ] as const;
+    const item =
+      '[{"kind":"record-item","item":{"id":"cement","job":"kitchen","amount":15000,"description":"Cimento","evidence":[]}}]';
+    const rows: Inserts = [
+      [
+        "items (id, job, amount, description, day, supplier_name, supplier_tax_number)",
+        ["cement", "kitchen", 15000, "Cimento", null, null, null],
+      ],
+      ["proposals (id, state, version, changes)", ["item", "confirmed", 3, item]],
+      [
+        "proposals (id, state, version, changes)",
+        ["stage", "corrected", 2, '[{"kind":"assign-job","payment":"p","job":"x"}]'],
+      ],
+      decisionRow("item", "click-1", 1, "defer", null),
+      decisionRow("stage", "click-2", 1, "correct", '[{"kind":"assign-job","payment":"p","job":"kitchen"}]'),
+      decisionRow("item", "click-3", 2, "confirm", null),
+    ];
+    return made(10, rows);
+  }
+
+  it("accept-undo-kept: opens a database of the tenth version with its decisions intact, each kind and in order, and then keeps an undo", () => {
+    const file = versionTen();
+    const store = openStore(file);
+    const records = store.read();
+    const cement = bought("cement", 150, { description: "Cimento" });
+
+    expect(records.ledger.items).toEqual([cement]);
+    expect(records.proposals).toEqual([
+      {
+        id: "item",
+        state: "confirmed",
+        version: 3,
+        changes: [{ kind: "record-item", item: cement }],
+        decisions: [click("click-1", "item", "defer"), click("click-3", "item", "confirm", 2)],
+      },
+      {
+        id: "stage",
+        state: "corrected",
+        version: 2,
+        changes: [{ kind: "assign-job", payment: "p", job: "x" }],
+        decisions: [
+          { ...click("click-2", "stage", "correct"), changes: [{ kind: "assign-job", payment: "p", job: "kitchen" }] },
+        ],
+      },
+    ]);
+    const database = new Database(file);
+
+    expect(database.prepare("SELECT id FROM decisions ORDER BY position").pluck().all()).toEqual([
+      "click-1",
+      "click-2",
+      "click-3",
+    ]);
+    database.close();
+
+    expect(store.change(onBooks((books) => decide(books, click("click-4", "item", "undo", 3) as Command))).ok).toBe(
+      true,
+    );
+    store.close();
+    const reopened = openStore(file);
+
+    expect(reopened.read().ledger.items).toEqual([]);
+    expect(reopened.read().proposals[0]).toMatchObject({ state: "suggested", version: 4 });
+    expect(reopened.read().proposals[0]?.decisions.map((each) => each.action)).toEqual(["defer", "confirm", "undo"]);
+    reopened.close();
+    const migrated = new Database(file);
+
+    expect(migrated.pragma("user_version", { simple: true })).toBe(11);
+    migrated.close();
+  });
+
   it("gives a migrated database the same schema as a new one", () => {
     const migrated = [
       versionOne(),
@@ -2971,6 +3165,7 @@ describe("accept-store-migrates: a database made by an earlier version opens int
       versionSeven(),
       versionEight(),
       versionNine(),
+      versionTen(),
     ];
     for (const file of migrated) {
       openStore(file).close();
@@ -3007,7 +3202,7 @@ describe("opening a database", () => {
     database.pragma("user_version = 99");
     database.close();
 
-    expect(() => openStore(file)).toThrow("the database is at schema version 99; this program knows up to version 10");
+    expect(() => openStore(file)).toThrow("the database is at schema version 99; this program knows up to version 11");
   });
 
   it("cannot be used once it is closed", () => {

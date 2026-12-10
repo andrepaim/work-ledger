@@ -21,9 +21,12 @@ import {
   type Command,
   decide,
   type PeopleChange,
+  type Proposal,
+  type ProposalRefusal,
   type ProposalState,
   proposalChart,
   suggest,
+  undoRefusal,
 } from "../../src/core/proposals.ts";
 import { jobTotals } from "../../src/core/totals.ts";
 import { perTest } from "../per-test.ts";
@@ -288,13 +291,16 @@ describe("accept-confirm-idempotent: confirming the same proposal twice leaves o
   });
 
   it("keeps the earlier decisions when every accepted command of any run is sent again", () => {
-    const actions = fc.constantFrom<Action>("confirm", "correct", "reject", "defer");
+    const actions = fc.constantFrom<Action>("confirm", "correct", "reject", "defer", "undo");
     const attempt = fc.record({
       action: actions,
       expectedVersion: fc.integer({ min: 1, max: 3 }),
       correction: fc.nat(2),
     });
-    /** What a correction may carry: an allocation; a person; or a person and an identifier the people refuse. */
+    /**
+     * What a correction may carry: an allocation; a person; or a person and an identifier the people refuse. An undo
+     * then takes back the person, or is refused for the allocation, which has no reverse.
+     */
     const corrections = (): readonly (readonly Change[])[] => [
       coversGravelOnly(),
       [{ kind: "record-person", person: depot }],
@@ -357,7 +363,13 @@ describe("accept-stale-version-refused: a change made against an outdated versio
 
 describe("the lifecycle of a proposal", () => {
   const states = Object.keys(proposalChart) as ProposalState[];
-  const actions: readonly Action[] = ["confirm", "correct", "reject", "defer"];
+  const actions: readonly Action[] = ["confirm", "correct", "reject", "defer", "undo"];
+
+  /** The suggestion of an item that confirming records, which a correction records under another id, both undoable. */
+  const reversible = perTest(() =>
+    accepted(suggest(start(), { id: "covers-both", changes: [{ kind: "record-item", item: bought("cement", 150) }] })),
+  );
+  const corrected = (): readonly Change[] => [{ kind: "record-item", item: bought("lime", 90) }];
 
   /** The actions that take a new proposal to each state, found by walking the chart from "suggested". */
   function paths(): Map<ProposalState, readonly Action[]> {
@@ -378,18 +390,18 @@ describe("the lifecycle of a proposal", () => {
   function reach(state: ProposalState): Books {
     const path = paths().get(state) ?? [];
     return path.reduce(
-      (books, action, index) => accepted(decide(books, command(`path-${index}`, action, index + 1))),
-      suggested(),
+      (books, action, index) => accepted(decide(books, command(`path-${index}`, action, index + 1, corrected()))),
+      reversible(),
     );
   }
 
-  it("is the one of the design document", () => {
+  it("is the one of the design document: a decision is never erased, and undoing one takes the proposal back to waiting", () => {
     expect(proposalChart).toEqual({
       suggested: { confirm: "confirmed", correct: "corrected", reject: "rejected", defer: "pending" },
-      pending: { confirm: "confirmed", correct: "corrected", reject: "rejected" },
-      confirmed: {},
-      corrected: {},
-      rejected: {},
+      pending: { confirm: "confirmed", correct: "corrected", reject: "rejected", undo: "suggested" },
+      confirmed: { undo: "suggested" },
+      corrected: { undo: "suggested" },
+      rejected: { undo: "suggested" },
     });
   });
 
@@ -405,7 +417,7 @@ describe("the lifecycle of a proposal", () => {
     (state, action) => {
       const books = reach(state);
       const version = only(books).version;
-      const outcome = decide(books, command("next", action, version));
+      const outcome = decide(books, command("next", action, version, corrected()));
       const target = proposalChart[state][action];
 
       if (target === undefined) {
@@ -842,5 +854,637 @@ describe("accept-proposal-people-whole-or-none: a change refused by the ledger o
     expect(
       deciding(suggestion, "correct", "who-is-who", [{ kind: "record-person", person: { ...depot, identifiers: [] } }]),
     ).toEqual(changeRefused(0, { reason: "repeated-person", person: "depot" }));
+  });
+});
+
+// Undoing: a decision is never erased, so taking one back is a decision of its own, kept in the history, which takes
+// back what the last decision applied, or nothing, and leaves the proposal waiting again.
+
+/** A decision on the proposal `proposal` at `version`, under the id `id`: an undo unless `action` says otherwise. */
+const on = (proposal: string, version: number, id: string, action: Action = "undo"): Command =>
+  action === "correct"
+    ? { ...command(id, action, version, []), proposal }
+    : { ...command(id, action, version), proposal };
+
+/** The books after each decision in turn, each expected to be accepted. */
+const decidedIn = (books: Books, ...commands: readonly Command[]) =>
+  commands.reduce((current, each) => accepted(decide(current, each)), books);
+
+/** The proposal `id` of `books`. */
+const proposalIn = (books: Books, id: string): Proposal => {
+  const found = books.proposals.find((each) => each.id === id);
+  if (found === undefined) {
+    throw new Error(`no proposal ${id}`);
+  }
+  return found;
+};
+
+const cementItem = perTest(() =>
+  bought("cement-receipt", 150, { description: "Cimento 50 kg", evidence: [hashOf(4)] }),
+);
+const cementOwed = perTest(() => owed("cement", 150, { purpose: { kind: "reimbursement", item: "cement-receipt" } }));
+
+/** The invented Friday with the people known, and the suggestion of recording the cement's receipt as `item`. */
+const cementSuggested = perTest(() => proposedIn(known(), [{ kind: "record-item", item: cementItem() }], "item"));
+
+/** The refusal of an undo whose reverse of the change at `index` was refused, and why. */
+const reverseRefused = (index: number, refusal: unknown) => ({
+  ok: false,
+  refusal: { reason: "reverse-refused", index, refusal },
+});
+
+describe("accept-undo-is-a-decision: undoing takes back what the last decision applied, and is kept in the history", () => {
+  it("takes the item a confirmation recorded out, the proposal waiting again two versions on with both decisions kept", () => {
+    const confirmed = decidedIn(cementSuggested(), on("item", 1, "click-1", "confirm"));
+    const undone = decidedIn(confirmed, on("item", 2, "click-2"));
+
+    expect(confirmed.ledger.items).toEqual([gravelReceipt(), sandReceipt(), cementItem()]);
+    expect(undone.ledger).toEqual(cementSuggested().ledger);
+    expect(undone.people).toEqual(cementSuggested().people);
+    expect(proposalIn(undone, "item")).toEqual({
+      id: "item",
+      state: "suggested",
+      version: 3,
+      changes: [{ kind: "record-item", item: cementItem() }],
+      decisions: [on("item", 1, "click-1", "confirm"), on("item", 2, "click-2")],
+    });
+  });
+
+  it("takes back a correction's own changes, not the suggested ones", () => {
+    const lime = bought("lime-receipt", 90);
+    const corrected = decidedIn(cementSuggested(), {
+      ...command("click-1", "correct", 1, [{ kind: "record-item", item: lime }]),
+      proposal: "item",
+    });
+    const undone = decidedIn(corrected, on("item", 2, "click-2"));
+
+    expect(corrected.ledger.items).toEqual([gravelReceipt(), sandReceipt(), lime]);
+    expect(undone.ledger).toEqual(cementSuggested().ledger);
+    expect(proposalIn(undone, "item").state).toBe("suggested");
+  });
+
+  it("takes back each change in the opposite order: the identifier given to a person, then the person", () => {
+    const books = proposedIn(start(), [
+      { kind: "record-person", person: depot },
+      { kind: "add-identifier", person: "depot", identifier: depotName },
+    ]);
+    const confirmed = decidedIn(books, on("who-is-who", 1, "click-1", "confirm"));
+
+    expect(confirmed.people).toEqual([{ ...depot, identifiers: [depotTax, depotName] }]);
+    expect(decidedIn(confirmed, on("who-is-who", 2, "click-2")).people).toEqual([]);
+  });
+
+  it("takes back an identifier given to someone recorded, who keeps the rest", () => {
+    const books = proposedIn(known(), [{ kind: "add-identifier", person: "depot", identifier: depotName }]);
+    const undone = decidedIn(books, on("who-is-who", 1, "click-1", "confirm"), on("who-is-who", 2, "click-2"));
+
+    expect(undone.people).toEqual([contractor, depot]);
+  });
+
+  it.each(["reject", "defer"] as const)(
+    "takes nothing back after a decision to %s, and the proposal waits again",
+    (action) => {
+      const decided = decidedIn(cementSuggested(), on("item", 1, "click-1", action));
+      const undone = decidedIn(decided, on("item", 2, "click-2"));
+
+      expect(undone.ledger).toBe(decided.ledger);
+      expect(undone.people).toBe(decided.people);
+      expect(proposalIn(undone, "item")).toMatchObject({ state: "suggested", version: 3 });
+      expect(proposalIn(undone, "item").decisions.map((each) => each.action)).toEqual([action, "undo"]);
+    },
+  );
+
+  it("takes nothing back of a proposal whose changes have no reverse, once rejected or left for later", () => {
+    for (const action of ["reject", "defer"] as const) {
+      const decided = decidedIn(suggested(), on("covers-both", 1, "click-1", action));
+
+      expect(proposalIn(decidedIn(decided, on("covers-both", 2, "click-2")), "covers-both").state).toBe("suggested");
+    }
+  });
+
+  it("lets the proposal be decided again, and that decision undone again, each kept in the history", () => {
+    const books = decidedIn(
+      cementSuggested(),
+      on("item", 1, "click-1", "confirm"),
+      on("item", 2, "click-2"),
+      on("item", 3, "click-3", "confirm"),
+    );
+
+    expect(books.ledger.items).toEqual([gravelReceipt(), sandReceipt(), cementItem()]);
+
+    const again = decidedIn(
+      books,
+      on("item", 4, "click-4"),
+      on("item", 5, "click-5", "reject"),
+      on("item", 6, "click-6"),
+    );
+
+    expect(again.ledger).toEqual(cementSuggested().ledger);
+    expect(proposalIn(again, "item")).toMatchObject({ state: "suggested", version: 7 });
+    expect(proposalIn(again, "item").decisions.map((each) => each.action)).toEqual([
+      "confirm",
+      "undo",
+      "confirm",
+      "undo",
+      "reject",
+      "undo",
+    ]);
+  });
+
+  it("changes nothing when the same undo arrives again, and refuses one made against an earlier version", () => {
+    const undone = decidedIn(cementSuggested(), on("item", 1, "click-1", "confirm"), on("item", 2, "click-2"));
+
+    expect(accepted(decide(undone, on("item", 2, "click-2")))).toBe(undone);
+    expect(accepted(decide(undone, on("item", 9, "click-2")))).toBe(undone);
+    expect(decide(decidedIn(cementSuggested(), on("item", 1, "click-1", "confirm")), on("item", 1, "click-2"))).toEqual(
+      {
+        ok: false,
+        refusal: { reason: "stale-version", current: 2 },
+      },
+    );
+  });
+
+  it("refuses an undo of a proposal never decided, or one whose last decision is an undo, as not allowed", () => {
+    const undone = decidedIn(cementSuggested(), on("item", 1, "click-1", "confirm"), on("item", 2, "click-2"));
+    const notAllowed = { ok: false, refusal: { reason: "not-allowed", state: "suggested", action: "undo" } };
+
+    expect(decide(cementSuggested(), on("item", 1, "click-1"))).toEqual(notAllowed);
+    expect(decide(undone, on("item", 3, "click-3"))).toEqual(notAllowed);
+    expect(decide(undone, on("absent", 1, "click-1"))).toEqual({
+      ok: false,
+      refusal: { reason: "unknown-proposal", id: "absent" },
+    });
+  });
+
+  it("leaves every other proposal as it was", () => {
+    const two = proposedIn(cementSuggested(), [{ kind: "rename-person", person: "depot", name: "Outro" }], "other");
+    const undone = decidedIn(two, on("item", 1, "click-1", "confirm"), on("item", 2, "click-2"));
+
+    expect(proposalIn(undone, "other")).toBe(proposalIn(two, "other"));
+  });
+
+  it("says, without deciding anything, whether the last decision can be undone now, as decide would answer", () => {
+    const confirmed = decidedIn(cementSuggested(), on("item", 1, "click-1", "confirm"));
+
+    expect(undoRefusal(confirmed, "item")).toBeUndefined();
+    expect(undoRefusal(cementSuggested(), "item")).toEqual({
+      reason: "not-allowed",
+      state: "suggested",
+      action: "undo",
+    });
+    expect(undoRefusal(confirmed, "absent")).toEqual({ reason: "unknown-proposal", id: "absent" });
+    expect(undoRefusal(decidedIn(suggested(), on("covers-both", 1, "click-1", "confirm")), "covers-both")).toEqual({
+      reason: "no-reverse",
+      index: 0,
+      kind: "allocate",
+    });
+  });
+});
+
+describe("accept-undo-refused-when-rested-on: an undo is refused, changing nothing, when something rests on what it takes back", () => {
+  /** `books` with the proposal `id` confirmed by a decision under the id `click` at version 1. */
+  const confirmedIn = (books: Books, id: string, click = `confirm-${id}`) =>
+    decidedIn(books, on(id, 1, click, "confirm"));
+
+  /** The undo of the proposal `id`, at the version kept, on `books`; refused, and `books` the same after it. */
+  const refusedUndo = (books: Books, id: string) => {
+    const before = structuredClone(books);
+    const outcome = decide(books, on(id, proposalIn(books, id).version, "undo-click"));
+
+    expect(books).toEqual(before);
+    expect(outcome.ok).toBe(false);
+    expect(undoRefusal(books, id)).toEqual(outcome.ok ? undefined : outcome.refusal);
+    return outcome;
+  };
+
+  it("refuses to take out an item a reimbursement recorded since points at", () => {
+    const recorded = confirmedIn(cementSuggested(), "item");
+    const books = confirmedIn(
+      proposedIn(recorded, [{ kind: "record-obligation", obligation: cementOwed() }], "repay"),
+      "repay",
+    );
+
+    expect(refusedUndo(books, "item")).toEqual(
+      reverseRefused(0, { reason: "item-rested-on", item: "cement-receipt", obligation: "cement" }),
+    );
+  });
+
+  it("refuses to take out an item a reimbursement of the same proposal points at, the reimbursement having no reverse", () => {
+    const books = confirmedIn(
+      proposedIn(start(), [
+        { kind: "record-item", item: cementItem() },
+        { kind: "record-obligation", obligation: cementOwed() },
+      ]),
+      "who-is-who",
+    );
+
+    expect(refusedUndo(books, "who-is-who")).toEqual({
+      ok: false,
+      refusal: { reason: "no-reverse", index: 1, kind: "record-obligation" },
+    });
+  });
+
+  it("refuses to take out an item the ledger no longer holds", () => {
+    const books = confirmedIn(cementSuggested(), "item");
+
+    expect(refusedUndo({ ...books, ledger: start().ledger }, "item")).toEqual(
+      reverseRefused(0, { reason: "unknown-item", id: "cement-receipt" }),
+    );
+  });
+
+  /** The books with the depot recorded by the proposal `record`, confirmed. */
+  const depotRecorded = perTest(() =>
+    confirmedIn(proposedIn(start(), [{ kind: "record-person", person: depot }], "record"), "record"),
+  );
+
+  it("refuses to take out a person another decision gave an identifier since, naming that proposal", () => {
+    const books = confirmedIn(
+      proposedIn(depotRecorded(), [{ kind: "add-identifier", person: "depot", identifier: depotName }], "give"),
+      "give",
+    );
+
+    expect(refusedUndo(books, "record")).toEqual(
+      reverseRefused(0, { reason: "person-referred-to", person: "depot", proposal: "give" }),
+    );
+  });
+
+  it("refuses to take out a person a decision named, even one that left them as they were recorded", () => {
+    const books = confirmedIn(
+      proposedIn(
+        depotRecorded(),
+        [
+          { kind: "add-identifier", person: "depot", identifier: depotName },
+          { kind: "remove-identifier", person: "depot", identifier: depotName },
+          { kind: "rename-person", person: "depot", name: depot.name },
+        ],
+        "touch",
+      ),
+      "touch",
+    );
+
+    expect(books.people).toEqual([depot]);
+    expect(refusedUndo(books, "record")).toEqual(
+      reverseRefused(0, { reason: "person-referred-to", person: "depot", proposal: "touch" }),
+    );
+  });
+
+  it("refuses to take out a person a correction's own changes named, and not for the changes it set aside", () => {
+    const naming = proposedIn(depotRecorded(), [{ kind: "rename-person", person: "client", name: "Outro" }], "fix");
+    const corrected = (changes: readonly Change[]) =>
+      decidedIn(naming, { ...command("fix-1", "correct", 1, changes), proposal: "fix" });
+    const renamed = corrected([{ kind: "rename-person", person: "depot", name: "Depósito Renomeado" }]);
+
+    expect(refusedUndo(renamed, "record")).toEqual(
+      reverseRefused(0, { reason: "person-referred-to", person: "depot", proposal: "fix" }),
+    );
+
+    const elsewhere = proposedIn(depotRecorded(), [{ kind: "rename-person", person: "depot", name: "Outro" }], "fix");
+    const aside = decidedIn(elsewhere, {
+      ...command("fix-1", "correct", 1, [{ kind: "record-person", person: client }]),
+      proposal: "fix",
+    });
+
+    expect(accepted(decide(aside, on("record", 2, "undo-click"))).people).toEqual([client]);
+  });
+
+  it("takes out a person whom only proposals not in force name: waiting, rejected, left for later or undone", () => {
+    const naming = (books: Books, id: string) =>
+      proposedIn(books, [{ kind: "add-identifier", person: "depot", identifier: depotName }], id);
+    const books = decidedIn(
+      naming(naming(naming(naming(depotRecorded(), "waiting"), "rejected"), "later"), "undone"),
+      on("rejected", 1, "reject-1", "reject"),
+      on("later", 1, "later-1", "defer"),
+      on("undone", 1, "undone-1", "confirm"),
+      on("undone", 2, "undone-2"),
+    );
+
+    expect(books.people).toEqual([depot]);
+    expect(accepted(decide(books, on("record", 2, "undo-click"))).people).toEqual([]);
+  });
+
+  it("takes out a person when a decision in force names only someone else, or no one", () => {
+    const books = confirmedIn(
+      proposedIn(
+        { ...depotRecorded(), people: [contractor, depot] },
+        [
+          { kind: "rename-person", person: "contractor", name: "Empreiteiro Renomeado" },
+          { kind: "record-payment", payment: paid("cash", 250) },
+        ],
+        "elsewhere",
+      ),
+      "elsewhere",
+    );
+
+    expect(accepted(decide(books, on("record", 2, "undo-click"))).people).toEqual([
+      { ...contractor, name: "Empreiteiro Renomeado" },
+    ]);
+  });
+
+  it.each<[string, Person]>([
+    ["renamed", { ...depot, name: "Depósito Renomeado" }],
+    ["holding one identifier more", { ...depot, identifiers: [depotTax, depotName] }],
+    ["holding one identifier fewer", { ...depot, identifiers: [] }],
+    ["holding another identifier", { ...depot, identifiers: [depotName] }],
+  ])("refuses to take out a person kept %s since they were recorded", (_what, kept) => {
+    expect(refusedUndo({ ...depotRecorded(), people: [kept] }, "record")).toEqual(
+      reverseRefused(0, { reason: "person-changed", person: "depot" }),
+    );
+  });
+
+  it("refuses to take out a person kept with their identifiers in another order, or a chat sender of another source", () => {
+    const both: Person = { ...depot, identifiers: [depotTax, depotName] };
+    const recorded = confirmedIn(proposedIn(start(), [{ kind: "record-person", person: both }], "record"), "record");
+
+    expect(refusedUndo({ ...recorded, people: [{ ...both, identifiers: [depotName, depotTax] }] }, "record")).toEqual(
+      reverseRefused(0, { reason: "person-changed", person: "depot" }),
+    );
+
+    const chatting = confirmedIn(proposedIn(start(), [{ kind: "record-person", person: contractor }], "chat"), "chat");
+    const elsewhere = { ...contractorChat, source: "another" } as unknown as Identifier;
+
+    expect(refusedUndo({ ...chatting, people: [{ ...contractor, identifiers: [elsewhere] }] }, "chat")).toEqual(
+      reverseRefused(0, { reason: "person-changed", person: "contractor" }),
+    );
+  });
+
+  it("refuses to take out a person no longer kept", () => {
+    expect(refusedUndo({ ...depotRecorded(), people: [] }, "record")).toEqual(
+      reverseRefused(0, { reason: "unknown-person", person: "depot" }),
+    );
+  });
+
+  it("refuses to take away an identifier the person no longer holds, or a person no longer kept", () => {
+    const books = confirmedIn(
+      proposedIn(known(), [{ kind: "add-identifier", person: "depot", identifier: depotName }], "give"),
+      "give",
+    );
+    const moved = confirmedIn(
+      proposedIn(
+        books,
+        [
+          { kind: "remove-identifier", person: "depot", identifier: depotName },
+          { kind: "add-identifier", person: "contractor", identifier: depotName },
+        ],
+        "move",
+      ),
+      "move",
+    );
+
+    expect(refusedUndo(moved, "give")).toEqual(
+      reverseRefused(0, { reason: "identifier-not-held", identifier: depotName, person: "depot" }),
+    );
+    expect(refusedUndo({ ...books, people: [contractor] }, "give")).toEqual(
+      reverseRefused(0, { reason: "unknown-person", person: "depot" }),
+    );
+  });
+
+  it("takes back all or nothing: a reverse refused leaves what the reverses before it took back in place", () => {
+    const books = confirmedIn(
+      proposedIn(known(), [
+        { kind: "record-item", item: cementItem() },
+        { kind: "add-identifier", person: "depot", identifier: depotName },
+      ]),
+      "who-is-who",
+    );
+    const restedOn = confirmedIn(
+      proposedIn(books, [{ kind: "record-obligation", obligation: cementOwed() }], "repay"),
+      "repay",
+    );
+
+    expect(refusedUndo(restedOn, "who-is-who")).toEqual(
+      reverseRefused(0, { reason: "item-rested-on", item: "cement-receipt", obligation: "cement" }),
+    );
+    expect(restedOn.people).toEqual([contractor, { ...depot, identifiers: [depotTax, depotName] }]);
+  });
+
+  it("names the change refused by its place among the changes the last decision applied", () => {
+    const books = confirmedIn(
+      proposedIn(known(), [
+        { kind: "add-identifier", person: "depot", identifier: depotName },
+        { kind: "record-item", item: cementItem() },
+        { kind: "add-identifier", person: "contractor", identifier: clientTax },
+      ]),
+      "who-is-who",
+    );
+
+    expect(refusedUndo({ ...books, people: [contractor, depot] }, "who-is-who")).toEqual(
+      reverseRefused(2, { reason: "identifier-not-held", identifier: clientTax, person: "contractor" }),
+    );
+    expect(refusedUndo({ ...books, ledger: start().ledger }, "who-is-who")).toEqual(
+      reverseRefused(1, { reason: "unknown-item", id: "cement-receipt" }),
+    );
+  });
+});
+
+/** One change of each kind there is, by its kind; the reverse of none of them is tried here. */
+function oneOfEachKind(): Readonly<Record<Change["kind"], Change>> {
+  const evidence: BankEvidence = { id: "evidence", payment: "transfer", source: "saldo", transaction: "t-1" };
+  return {
+    "record-item": { kind: "record-item", item: cementItem() },
+    "record-payment": { kind: "record-payment", payment: paid("cash", 250) },
+    "record-obligation": { kind: "record-obligation", obligation: owed("stage", 500) },
+    allocate: { kind: "allocate", allocation: allocation(transfer(), gravel(), 480) },
+    "assign-job": { kind: "assign-job", payment: "transfer", job: "kitchen" },
+    withdraw: { kind: "withdraw", allocation: "transfer-to-gravel" },
+    refund: { kind: "refund", refund: { id: "back", payment: "transfer", amount: reais(100) } },
+    "link-bank-evidence": { kind: "link-bank-evidence", evidence },
+    "relink-bank-evidence": { kind: "relink-bank-evidence", evidence, replaces: "earlier" },
+    "record-person": { kind: "record-person", person: client },
+    "add-identifier": { kind: "add-identifier", person: "depot", identifier: depotName },
+    "remove-identifier": { kind: "remove-identifier", person: "depot", identifier: depotTax },
+    "rename-person": { kind: "rename-person", person: "depot", name: "Depósito Renomeado" },
+  };
+}
+
+/** The kinds of change whose undoing this slice builds. */
+const reversibleKinds: readonly Change["kind"][] = ["record-item", "record-person", "add-identifier"];
+
+/** Every other kind of change, which has no reverse; the type below fails to check when one is left out. */
+const irreversibleKinds = [
+  "record-payment",
+  "record-obligation",
+  "allocate",
+  "assign-job",
+  "withdraw",
+  "refund",
+  "link-bank-evidence",
+  "relink-bank-evidence",
+  "remove-identifier",
+  "rename-person",
+] as const satisfies readonly Change["kind"][];
+const everyKindListed: Readonly<
+  Record<
+    Exclude<Change["kind"], (typeof irreversibleKinds)[number] | "record-item" | "record-person" | "add-identifier">,
+    never
+  >
+> = {};
+
+describe("accept-undo-no-reverse: an undo that would need the reverse of a change that has none is refused whole", () => {
+  /** `changes` confirmed as one proposal, as kept whatever the ledger and the people would say of them. */
+  const confirmedAs = (changes: readonly Change[]): Books => ({
+    ...known(),
+    proposals: [
+      {
+        id: "p",
+        state: "confirmed",
+        version: 2,
+        changes,
+        decisions: [{ ...command("confirm-1", "confirm"), proposal: "p" }],
+      },
+    ],
+  });
+
+  it.each(irreversibleKinds)(
+    "refuses to undo a confirmation that made a change of the kind %s, by its place and kind, and changes nothing",
+    (kind) => {
+      const books = confirmedAs([oneOfEachKind()["record-item"], oneOfEachKind()[kind]]);
+      const before = structuredClone(books);
+      const refusal = { reason: "no-reverse", index: 1, kind };
+
+      expect(decide(books, on("p", 2, "undo-click"))).toEqual({ ok: false, refusal });
+      expect(undoRefusal(books, "p")).toEqual(refusal);
+      expect(books).toEqual(before);
+    },
+  );
+
+  it("has a reverse for recording an item, recording a person and giving an identifier, and for no other kind", () => {
+    expect(everyKindListed).toEqual({});
+    expect([...reversibleKinds, ...irreversibleKinds].toSorted()).toEqual(Object.keys(oneOfEachKind()).toSorted());
+    for (const [kind, change] of Object.entries(oneOfEachKind())) {
+      const refusal = undoRefusal(confirmedAs([change]), "p");
+
+      expect(refusal?.reason === "no-reverse").toBe(!reversibleKinds.includes(change.kind));
+      expect(change.kind).toBe(kind);
+    }
+  });
+
+  it("names the first change with no reverse, before any reverse is tried", () => {
+    const changes = oneOfEachKind();
+
+    expect(undoRefusal(confirmedAs([changes.withdraw, changes.refund]), "p")).toEqual({
+      reason: "no-reverse",
+      index: 0,
+      kind: "withdraw",
+    });
+    expect(undoRefusal({ ...confirmedAs([changes["record-item"], changes.refund]), ledger: emptyLedger }, "p")).toEqual(
+      { reason: "no-reverse", index: 1, kind: "refund" },
+    );
+  });
+});
+
+describe("accept-undo-is-a-decision: for any books and any proposal they can decide", () => {
+  const ids = fc.constantFrom("contractor", "depot", "client");
+  const identifier = fc.constantFrom<Identifier>(contractorChat, clientChat, depotName, depotTax, clientTax);
+  const reversibleChange: fc.Arbitrary<Change> = fc.oneof(
+    fc
+      .record({
+        id: ids,
+        name: fc.constantFrom("Pessoa Inventada", "Outra Pessoa"),
+        identifiers: fc.array(identifier, { maxLength: 2 }),
+      })
+      .map((person) => ({ kind: "record-person" as const, person })),
+    fc.record({ kind: fc.constant("add-identifier" as const), person: ids, identifier }),
+    fc
+      .record({
+        id: fc.constantFrom("cement-receipt", "lime-receipt", "gravel-receipt"),
+        amount: fc.integer({ min: 1, max: 900 }),
+      })
+      .map(({ id, amount }) => ({ kind: "record-item" as const, item: bought(id, amount) })),
+  );
+  const anyChange: fc.Arbitrary<Change> = fc.oneof(
+    reversibleChange,
+    fc.constantFrom(...reversibleKinds, ...irreversibleKinds).map((kind) => oneOfEachKind()[kind]),
+  );
+  const someBooks: fc.Arbitrary<Books> = fc
+    .record({
+      people: fc.subarray([contractor, depot]),
+      items: fc.subarray(["cement-receipt", "lime-receipt"]),
+      waiting: fc.array(reversibleChange, { minLength: 1, maxLength: 2 }),
+    })
+    .map(({ people, items, waiting }) => ({
+      ...start(),
+      ledger: { ...start().ledger, items: [...start().ledger.items, ...items.map((id) => bought(id, 10))] },
+      people,
+      proposals: [{ id: "waiting", state: "suggested", version: 1, changes: waiting, decisions: [] }],
+    }));
+
+  it("gives back, after confirming and undoing, the ledger and the people exactly as they were, the proposal suggested two versions on", () => {
+    fc.assert(
+      fc.property(someBooks, fc.array(reversibleChange, { minLength: 1, maxLength: 4 }), (start, changes) => {
+        const books = proposedIn(start, changes, "p");
+        const confirmed = decide(books, on("p", 1, "click-1", "confirm"));
+        fc.pre(confirmed.ok);
+        const undone = accepted(decide(accepted(confirmed), on("p", 2, "click-2")));
+
+        expect(undone.ledger).toEqual(books.ledger);
+        expect(undone.people).toEqual(books.people);
+        expect(proposalIn(undone, "p")).toEqual({
+          ...proposalIn(books, "p"),
+          version: 3,
+          decisions: [on("p", 1, "click-1", "confirm"), on("p", 2, "click-2")],
+        });
+        expect(proposalIn(undone, "waiting")).toBe(proposalIn(books, "waiting"));
+      }),
+    );
+  });
+
+  it("gives back, after rejecting or leaving for later and undoing, the same ledger and people, whatever the changes", () => {
+    fc.assert(
+      fc.property(
+        someBooks,
+        fc.array(anyChange, { minLength: 1, maxLength: 4 }),
+        fc.constantFrom("reject" as const, "defer" as const),
+        (start, changes, action) => {
+          const books = proposedIn(start, changes, "p");
+          const undone = decidedIn(books, on("p", 1, "click-1", action), on("p", 2, "click-2"));
+
+          expect(undone.ledger).toBe(books.ledger);
+          expect(undone.people).toBe(books.people);
+          expect(proposalIn(undone, "p")).toMatchObject({ state: "suggested", version: 3 });
+          expect(proposalIn(undone, "p").decisions).toHaveLength(2);
+        },
+      ),
+    );
+  });
+
+  /**
+   * The books after `action` on the proposal `id`, at its version, under an id of `index`: unchanged by the decision
+   * itself, an undo answered as `undoRefusal` says, and one accepted followed by a second undo that is refused.
+   */
+  function step(books: Books, action: Action, id: string, index: number): Books {
+    const before = structuredClone(books);
+    const asked = undoRefusal(books, id);
+    const outcome = decide(books, on(id, proposalIn(books, id).version, `step-${index}`, action));
+
+    expect(books).toEqual(before);
+    if (action !== "undo") {
+      return outcome.ok ? outcome.value : books;
+    }
+    expect(outcome.ok ? undefined : outcome.refusal).toEqual(asked);
+    if (!outcome.ok) {
+      return books;
+    }
+    const refusal: ProposalRefusal = { reason: "not-allowed", state: "suggested", action: "undo" };
+
+    expect(decide(outcome.value, on(id, proposalIn(outcome.value, id).version, `again-${index}`))).toEqual({
+      ok: false,
+      refusal,
+    });
+    return outcome.value;
+  }
+
+  it("changes nothing on an undo it refuses, answers as undoRefusal says, and refuses a second undo in a row", () => {
+    fc.assert(
+      fc.property(
+        someBooks,
+        fc.array(anyChange, { minLength: 1, maxLength: 4 }),
+        fc.array(fc.tuple(fc.constantFrom<Action>("confirm", "undo"), fc.constantFrom("p", "waiting")), {
+          maxLength: 6,
+        }),
+        (start, changes, steps) => {
+          steps.reduce((books, [action, id], index) => step(books, action, id, index), proposedIn(start, changes, "p"));
+        },
+      ),
+    );
   });
 });

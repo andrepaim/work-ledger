@@ -160,8 +160,11 @@ latest movements that count. The page *A conferir*, at `/conferir`, lists every 
 question, filtered by kind with chips kept in its address, and shows one of them beside the list: why it is asked, what
 confirming would record and the evidence, what was read from a receipt or where the names and numbers of who is who
 appear, and under them the buttons that answer it: an item read from a receipt and who is who can be confirmed, refused
-or left for later there, and any other proposal says it cannot be decided there yet. A decision is the only thing the
-application writes: it is written to the database with its history, in one transaction, against the version of the
+or left for later there, and any other proposal says it cannot be decided there yet. Such a decision can be undone
+from the line that says what was just decided or from the proposal's page, found under the chip *Decididas*, which
+lists what was decided, the latest first: *Desfazer* takes back what the decision recorded and puts the question back
+in the queue, unless something recorded since rests on it, which the page then says. A decision, an undo among them, is
+the only thing the application writes: it is written to the database with its history, in one transaction, against the version of the
 proposal the page showed, the same form sent twice counting once, and a decision made meanwhile in another window is
 refused with the proposal shown again. It is taken only from the application's own page, as the browser tells it and as
 a secret made each time the server starts, carried by the page's form, shows; any other request that is not a GET is

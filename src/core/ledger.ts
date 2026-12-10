@@ -110,7 +110,8 @@ export type Refusal =
   | { readonly reason: "reimbursement-incomplete"; readonly missing: readonly ReimbursementFact[] }
   | { readonly reason: "malformed"; readonly field: ItemField }
   | { readonly reason: "unknown-item"; readonly id: string }
-  | { readonly reason: "item-of-another-job"; readonly job: string };
+  | { readonly reason: "item-of-another-job"; readonly job: string }
+  | { readonly reason: "item-rested-on"; readonly item: string; readonly obligation: string };
 
 /** A request to be repaid, as far as it is known. A receipt alone does not say who paid or who repays. */
 export type ReimbursementRequest = {
@@ -185,6 +186,23 @@ export function recordItem(ledger: Ledger, item: Item): Outcome<Ledger, Refusal>
     return refused({ reason: "duplicate-id", id: item.id });
   }
   return accepted({ ...ledger, items: [...ledger.items, item] });
+}
+
+/**
+ * Takes an item out of the ledger, as undoing the decision that recorded it does. Refused when the ledger holds no item
+ * of that id, or when something rests on it: a reimbursement that points at it, the one record of the ledger that
+ * refers to an item. An obligation is never taken out, and a closed settlement counts an item only through such an
+ * obligation, so an item a settlement counts is never taken out either.
+ */
+export function removeItem(ledger: Ledger, id: string): Outcome<Ledger, Refusal> {
+  if (!ledger.items.some((each) => each.id === id)) {
+    return refused({ reason: "unknown-item", id });
+  }
+  const resting = ledger.obligations.find(({ purpose }) => purpose.kind === "reimbursement" && purpose.item === id);
+  if (resting !== undefined) {
+    return refused({ reason: "item-rested-on", item: id, obligation: resting.id });
+  }
+  return accepted({ ...ledger, items: ledger.items.filter((each) => each.id !== id) });
 }
 
 /** Confirms the job of a payment that had none. A payment already confirmed to a job keeps it. */

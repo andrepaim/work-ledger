@@ -70,7 +70,7 @@ function proposalOf(
 }
 
 /** A decision on the proposal `id`, taken at `at`. */
-const decision = (id: string, action: "confirm" | "reject" | "defer", at: string): Command => ({
+const decision = (id: string, action: "confirm" | "reject" | "defer" | "undo", at: string): Command => ({
   id: `${action}-${at}`,
   proposal: id,
   expectedVersion: 1,
@@ -335,6 +335,16 @@ describe("accept-review-decided-and-unknown: a decided proposal says how and whe
     expect(decisionOf(proposalOf("p", changes, "pending", [decision("p", "defer", "2026-12-09T10:00:00.000Z")]))).toBe(
       undefined,
     );
+  });
+
+  it("accept-undo-is-a-decision: says nothing of a proposal whose last decision was undone, which waits and is asked again", () => {
+    const undone = proposalOf("p", changes, "suggested", [
+      decision("p", "confirm", "2026-12-09T10:00:00.000Z"),
+      decision("p", "undo", "2026-12-09T10:05:00.000Z"),
+    ]);
+
+    expect(decisionOf(undone)).toBeUndefined();
+    expect(waitingQuestions([undone], [], [])).toEqual([{ proposal: undone, question: questionOf(undone, [], []) }]);
   });
 
   it("says how a decided proposal was decided, and the instant of its last decision", () => {

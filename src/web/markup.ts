@@ -73,7 +73,8 @@ export type Icon =
   | "done"
   | "person"
   | "link"
-  | "arrow";
+  | "arrow"
+  | "undo";
 
 /** An icon, hidden from assistive technology: the words beside it say what it means. */
 export function icon(name: Icon): string {
@@ -125,5 +126,7 @@ function strokesOf(name: Icon): string {
       );
     case "arrow":
       return '<path d="M4 12h15M13 6l6 6-6 6"/>';
+    case "undo":
+      return '<path d="M9 7 4.5 11.5 9 16"/><path d="M5 11.5h9.5a5 5 0 0 1 0 10H11"/>';
   }
 }

@@ -65,20 +65,26 @@ export function questionWords(question: Question): string {
     case "identifiers": {
       const shown = question.appearances.flatMap((appearance) => appearance.names)[0];
       const who = shown === undefined ? shownAs(question.identifiers[0]) : escapeHtml(shown);
-      return `${who} é ${escapeHtml(question.recorded?.name ?? question.person)}?`;
+      return question.recorded === undefined
+        ? `De quem é «${who}»? ${notRecorded}`
+        : `${who} é ${escapeHtml(question.recorded.name)}?`;
     }
     case "changes":
       return question.kind === "relinks" ? "Religar um pagamento ao banco?" : `Uma proposta com ${changes(question)}`;
   }
 }
 
-/** What the two answers of a question say on their buttons, as text: confirming it and rejecting it. */
-export type Answers = { readonly confirm: string; readonly reject: string };
+/**
+ * What the answers of a question say on their buttons, as text: confirming it, when it can be confirmed, and rejecting
+ * it.
+ */
+export type Answers = { readonly confirm: string | undefined; readonly reject: string };
 
 /**
  * The answers of a question that can be decided on this screen: an item, a new person, said as the same person when it
- * appears more than once, and identifiers for someone, named as the question names them; none for any other proposal,
- * which has no screen of its own.
+ * appears more than once, and identifiers for someone, named as the question names them, or, when that someone is no
+ * longer recorded, only dismissing it, since the people would refuse to confirm it; none for any other proposal, which
+ * has no screen of its own.
  */
 export function answerWords(question: Question): Answers | undefined {
   switch (question.as) {
@@ -89,7 +95,9 @@ export function answerWords(question: Question): Answers | undefined {
         ? { confirm: "Sim, é a mesma pessoa", reject: "Não é a mesma pessoa" }
         : { confirm: "Sim, registrar", reject: "Não registrar" };
     case "identifiers":
-      return { confirm: `Sim, é ${escapeHtml(question.recorded?.name ?? question.person)}`, reject: "Não é" };
+      return question.recorded === undefined
+        ? { confirm: undefined, reject: "Dispensar" }
+        : { confirm: `Sim, é ${escapeHtml(question.recorded.name)}`, reject: "Não é" };
     case "changes":
       return undefined;
   }
@@ -132,20 +140,10 @@ export function detailWords(question: Question, documents: readonly KeptDocument
     }
     case "new-person":
     case "identifiers": {
-      const lead =
-        question.as === "new-person"
-          ? `Uma pessoa: ${escapeHtml(question.person.name)}`
-          : `${escapeHtml(question.recorded?.name ?? question.person)} passa a ter também:`;
-      const held = question.identifiers.map((identifier) => `<li>${identifierWords(identifier)}</li>`);
+      const gone = question.as === "identifiers" && question.recorded === undefined;
       return (
-        section("Por que estou perguntando", `<p>${why.people}</p>`) +
-        section(
-          "A proposta",
-          strip(
-            appearanceCards(question.appearances),
-            `<div class="to-line"><span>${lead}</span><ul class="ids">${held.join("")}</ul></div>`,
-          ),
-        ) +
+        section("Por que estou perguntando", `<p>${gone ? why.gone : why.people}</p>`) +
+        section("A proposta", strip(appearanceCards(question.appearances), personLine(question))) +
         section("As evidências", appearanceFacts(question.appearances, documents))
       );
     }
@@ -159,6 +157,23 @@ export function detailWords(question: Question, documents: readonly KeptDocument
   }
 }
 
+/**
+ * What confirming who is who would record: one person with the identifiers in words, or the person recorded holding
+ * them too; or, when the person they were proposed for is no longer recorded, that they are not.
+ */
+function personLine(question: Extract<Question, { readonly as: "new-person" | "identifiers" }>): string {
+  const holder = question.as === "new-person" ? question.person : question.recorded;
+  if (holder === undefined) {
+    return `<div class="to-line"><span>${notRecorded}</span></div>`;
+  }
+  const lead =
+    question.as === "new-person"
+      ? `Uma pessoa: ${escapeHtml(holder.name)}`
+      : `${escapeHtml(holder.name)} passa a ter também:`;
+  const held = question.identifiers.map((identifier) => `<li>${identifierWords(identifier)}</li>`).join("");
+  return `<div class="to-line"><span>${lead}</span><ul class="ids">${held}</ul></div>`;
+}
+
 /** Why each form of question is asked. */
 const why = {
   item: "Este valor foi lido de um recibo recebido na conversa. Nada foi registrado ainda.",
@@ -166,7 +181,13 @@ const why = {
     "Os nomes são parecidos ou apareceram juntos num documento. Nomes sozinhos não provam quem é quem: por isso a " +
     "pergunta.",
   changes: "Esta proposta ainda não tem uma tela própria.",
+  gone:
+    "Esta pergunta dava este nome ou número a uma pessoa que foi retirada. Dispense a pergunta; se a pessoa voltar a " +
+    "ser registrada, ela pode ser respondida.",
 } as const;
+
+/** What the page says of the person an identifier was proposed for, once they are no longer recorded. */
+const notRecorded = "A pessoa não está mais registrada.";
 
 /** A part of the detail: its label, as a heading under the question, then its content. */
 function section(label: string, content: string): string {

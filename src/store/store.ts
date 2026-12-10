@@ -21,15 +21,22 @@ type Connection = InstanceType<typeof Database>;
 type Row = Readonly<Record<string, string | number | null>>;
 
 /**
- * The columns that identify a row of a table and the rest of its columns, and whether the table is written whole: its
- * rows all removed and written again, so that one may go.
+ * The columns that identify a row of a table and the rest of its columns; whether the table is written whole, its rows
+ * all removed and written again, so that one may go and those that stay take the order of the new records; and whether
+ * a row the new records no longer hold may go, deleted while the others keep their place.
  */
-type Columns = { readonly key: readonly string[]; readonly rest: readonly string[]; readonly whole?: true };
+type Columns = {
+  readonly key: readonly string[];
+  readonly rest: readonly string[];
+  readonly whole?: true;
+  readonly removable?: true;
+};
 
 /**
  * Each table with its columns, in the order rows must be written for a row to exist before another refers to it. The
  * identifiers of people are written whole: one given by mistake is taken away, and one taken from a person and given to
- * another, or to the same one again, comes after the identifiers that person had.
+ * another, or to the same one again, comes after the identifiers that person had. An item with its evidence, and a
+ * person, may go, as undoing the decision that recorded them takes them out.
  */
 function tables(): Readonly<Record<keyof Rows, Columns>> {
   return {
@@ -37,8 +44,9 @@ function tables(): Readonly<Record<keyof Rows, Columns>> {
     items: {
       key: ["id"],
       rest: ["job", "amount", "description", "day", "supplier_name", "supplier_tax_number"],
+      removable: true,
     },
-    item_evidence: { key: ["item", "hash"], rest: [] },
+    item_evidence: { key: ["item", "hash"], rest: [], removable: true },
     obligations: { key: ["id"], rest: ["debtor", "creditor", "amount", "job", "purpose", "item"] },
     allocations: { key: ["id"], rest: ["payment", "obligation", "amount"] },
     withdrawals: { key: ["allocation"], rest: [] },
@@ -132,7 +140,7 @@ function tables(): Readonly<Record<keyof Rows, Columns>> {
       rest: ["state", "hash", "bytes", "mime_type", "status", "at"],
     },
     readings: { key: ["hash"], rest: ["state", "reading", "model", "problem", "field", "at"] },
-    people: { key: ["id"], rest: ["name"] },
+    people: { key: ["id"], rest: ["name"], removable: true },
     person_identifiers: { key: ["kind", "value"], rest: ["person", "source"], whole: true },
   };
 }
@@ -208,21 +216,18 @@ function read(connection: Connection): Records {
 }
 
 /**
- * Writes every row of `after`: a new one is added and an existing one takes its new values. Nothing is ever removed,
- * so `after` must still hold every row of `before`, except in a table written whole, whose rows are all removed and
- * added again, in the order of `after`, so that the database refuses two rows under the same key there too.
+ * Writes every row of `after`: a new one is added and an existing one takes its new values. Rows go first (`clear`),
+ * then every table, in order, is written: a table written whole has its rows added again, in the order of `after`, so
+ * that the database refuses two rows under the same key there too.
  */
 function write(connection: Connection, before: Rows, after: Rows): void {
   const layout = tables();
-  for (const name of Object.keys(layout) as readonly (keyof Rows)[]) {
+  const names = Object.keys(layout) as readonly (keyof Rows)[];
+  for (const name of names.toReversed()) {
+    clear(connection, name, layout[name], before[name], after[name]);
+  }
+  for (const name of names) {
     const { key, rest, whole } = layout[name];
-    const keyOf = (row: Row) => JSON.stringify(key.map((column) => row[column]));
-    const kept = new Set(after[name].map(keyOf));
-    if (whole) {
-      connection.prepare(`DELETE FROM ${name}`).run();
-    } else if (before[name].some((row) => !kept.has(keyOf(row)))) {
-      throw new Error(`${name}: a stored row is missing from the new records`);
-    }
     const columns = [...key, ...rest];
     const update =
       rest.length === 0 ? "NOTHING" : `UPDATE SET ${rest.map((column) => `${column} = excluded.${column}`).join(", ")}`;
@@ -233,5 +238,35 @@ function write(connection: Connection, before: Rows, after: Rows): void {
     for (const row of after[name] as readonly Row[]) {
       upsert.run(...columns.map((column) => row[column]));
     }
+  }
+}
+
+/**
+ * Removes the rows of the table `name` that go, before anything is written, the tables taken from the last to the
+ * first so that no row is removed before a row that refers to it: all of them in a table written whole, and those
+ * `after` no longer holds in a table whose rows may go. A row of any other table is never removed, so `after` must
+ * still hold every row of `before` there.
+ */
+function clear(
+  connection: Connection,
+  name: keyof Rows,
+  { key, whole, removable }: Columns,
+  before: readonly Row[],
+  after: readonly Row[],
+): void {
+  const keyOf = (row: Row) => JSON.stringify(key.map((column) => row[column]));
+  const kept = new Set(after.map(keyOf));
+  const gone = before.filter((row) => !kept.has(keyOf(row)));
+  if (whole) {
+    connection.prepare(`DELETE FROM ${name}`).run();
+  } else if (removable) {
+    const remove = connection.prepare(
+      `DELETE FROM ${name} WHERE ${key.map((column) => `${column} = ?`).join(" AND ")}`,
+    );
+    for (const row of gone) {
+      remove.run(...key.map((column) => row[column]));
+    }
+  } else if (gone.length > 0) {
+    throw new Error(`${name}: a stored row is missing from the new records`);
   }
 }

@@ -15,6 +15,7 @@ import {
   tooLarge,
 } from "../../src/web/decision.ts";
 import type { Response, View } from "../../src/web/respond.ts";
+import { owed } from "../core/support.ts";
 import { week } from "./money-support.ts";
 import { contents, friday, holding, itemProposal, keys, mainOf, proposedItem } from "./support.ts";
 
@@ -242,6 +243,7 @@ describe("accept-decide-request-limits: a decision is a small form with the bar'
       ["confirmar", "confirm"],
       ["recusar", "reject"],
       ["depois", "defer"],
+      ["desfazer", "undo"],
     ] as const) {
       expect(ask(ids.pair, form(acao, { versao: "7", pedido: "pedido-a" }), "?tipo=pessoas")).toEqual({
         ok: true,
@@ -274,20 +276,30 @@ describe("accept-decide-request-limits: a decision is a small form with the bar'
     });
   });
 
-  it.each([undefined, "", "Confirmar", "confirm", "reject", "defer", "correct", "corrigir", "constructor", "toString"])(
-    "refuses an acao of %j as malformed",
-    (acao) => {
-      const fields: [string, string][] = [
-        ["versao", "1"],
-        ["pedido", "p"],
-        ["chave", keys.secret],
-      ];
-      expect(ask(ids.gravel, body(acao === undefined ? fields : [...fields, ["acao", acao]]))).toEqual({
-        ok: false,
-        refusal: malformed,
-      });
-    },
-  );
+  it.each([
+    undefined,
+    "",
+    "Confirmar",
+    "confirm",
+    "reject",
+    "defer",
+    "correct",
+    "corrigir",
+    "undo",
+    "Desfazer",
+    "constructor",
+    "toString",
+  ])("refuses an acao of %j as malformed", (acao) => {
+    const fields: [string, string][] = [
+      ["versao", "1"],
+      ["pedido", "p"],
+      ["chave", keys.secret],
+    ];
+    expect(ask(ids.gravel, body(acao === undefined ? fields : [...fields, ["acao", acao]]))).toEqual({
+      ok: false,
+      refusal: malformed,
+    });
+  });
 
   it("reads a version written in plain digits, as many as there are", () => {
     for (const [versao, version] of [
@@ -596,11 +608,29 @@ describe("accept-decide-answers: after a decision the browser goes on to the nex
     expect(main).toContain(`<input type="hidden" name="pedido" value="${keys.decisionId}">`);
   });
 
-  it("shows one decided already with how it was decided, and no form", () => {
+  it("shows one decided already with how it was decided, and no bar but the form that undoes it", () => {
     const main = mainOf(String(answerTo(records(), ids.done, form("recusar", { versao: "2" })).body));
 
-    expect(main).toContain('<p class="decided-line">Já decidida: confirmada</p>');
-    expect(main).not.toContain("<form");
+    expect(main).toContain('<p class="decided-line">Já decidida: confirmada</p><form class="undo" method="post"');
+    expect(main).not.toContain("q-actions");
+    expect(main.match(/<form/g)).toHaveLength(1);
+  });
+
+  it("refuses a forged confirmation of identifiers for someone no longer recorded as the engine does, writing nothing", () => {
+    const gone = proposal("who-is-who:gone", [
+      { kind: "add-identifier", person: "person:sicrano", identifier: tax("11111111111") },
+    ]);
+    const before: Records = { ...records(), proposals: [...records().proposals, gone] };
+    const outcome = decided(before, asked(gone.id, form("confirmar")));
+    const answer = answerTo(before, gone.id, form("confirmar"));
+
+    expect(outcome).toMatchObject({ ok: false, refusal: { records: before, reason: "refused" } });
+    expect(answer.status).toBe(409);
+    expect(alertIn(answer)).toBe(
+      "Não foi possível registrar o que esta proposta pede. Nada foi alterado. Se ela não vale mais, recuse.",
+    );
+    expect(String(answer.body)).toContain('<button class="btn" name="acao" value="recusar">Dispensar</button>');
+    expect(String(answer.body)).not.toContain('value="confirmar"');
   });
 
   it("answers a proposal this screen cannot decide with 409 and the page that says so, with no alert", () => {
@@ -656,7 +686,7 @@ describe("accept-decide-only-from-own-page: whatever is sent, only a decision fr
           .array(
             fc.tuple(
               someField(["chave", "acao", "versao", "pedido"]),
-              someField([keys.secret, "confirmar", "recusar", "depois", "1", "2", "pedido-1"]),
+              someField([keys.secret, "confirmar", "recusar", "depois", "desfazer", "1", "2", "pedido-1"]),
             ),
             { maxLength: 8 },
           )
@@ -684,6 +714,197 @@ describe("accept-decide-only-from-own-page: whatever is sent, only a decision fr
         expect(engine?.ok).toBe(true);
         expect(after).toEqual(engine?.ok ? { ...before, ...engine.value } : undefined);
       }),
+    );
+  });
+});
+
+/** `before` after the form `bytes` sent to `id` with `query`, as the tests expect it was taken. */
+const takenOn = (before: Records, id: string, bytes: Uint8Array, query = ""): Records => {
+  const outcome = decided(before, asked(id, bytes, query));
+  if (!outcome.ok) {
+    throw new Error(`refused: ${JSON.stringify(outcome.refusal)}`);
+  }
+  return outcome.value;
+};
+
+/** The undo's form of the proposal at `versao`, sent under `pedido`. */
+const undoForm = (versao: string, pedido = "pedido-desfazer") => form("desfazer", { versao, pedido });
+
+/** The records with the gravel's item confirmed from the page. */
+const gravelConfirmed = () => takenOn(records(), ids.gravel, form("confirmar"));
+
+describe("accept-undo-from-screen: Desfazer undoes the last decision as the engine does, and answers on the proposal itself", () => {
+  it("takes back what a confirmation recorded, as the engine does, the proposal waiting again with both decisions kept", () => {
+    const confirmed = gravelConfirmed();
+    const value = asked(ids.gravel, undoForm("2"));
+    const engine = decide(confirmed, commandOf(value, ids.gravel));
+    const undone = takenOn(confirmed, ids.gravel, undoForm("2"));
+
+    expect(engine.ok && { ...confirmed, ...engine.value }).toEqual(undone);
+    expect({ ...undone, proposals: records().proposals }).toEqual(records());
+    expect(undone.proposals.find(({ id }) => id === ids.gravel)).toMatchObject({
+      state: "suggested",
+      version: 3,
+      decisions: [{ action: "confirm" }, { id: "pedido-desfazer", author: "owner", at, action: "undo" }],
+    });
+  });
+
+  it("takes back a rejection, a leaving for later and a new person, changing only what the decision changed", () => {
+    for (const [id, acao] of [
+      [ids.gravel, "recusar"],
+      [ids.gravel, "depois"],
+      [ids.pair, "confirmar"],
+      [ids.pair, "recusar"],
+    ] as const) {
+      const undone = takenOn(takenOn(records(), id, form(acao)), id, undoForm("2"));
+
+      expect({ ...undone, proposals: records().proposals }).toEqual(records());
+      expect(undone.proposals.find((each) => each.id === id)?.state).toBe("suggested");
+    }
+  });
+
+  it("takes the same undo arriving twice as one", () => {
+    const undone = takenOn(gravelConfirmed(), ids.gravel, undoForm("2"));
+
+    expect(decided(undone, asked(ids.gravel, undoForm("2")))).toEqual({ ok: true, value: undone });
+  });
+
+  it("undoes nothing of a proposal this screen cannot decide", () => {
+    const corrected: Records = {
+      ...records(),
+      proposals: records().proposals.map((each) =>
+        each.id === ids.relink ? { ...each, state: "confirmed", version: 2 } : each,
+      ),
+    };
+
+    expect(decided(corrected, asked(ids.relink, undoForm("2")))).toMatchObject({
+      ok: false,
+      refusal: { reason: "undecidable" },
+    });
+  });
+
+  it("sends the browser, with 303, to the proposal undone, naming it as done, keeping the kind listed when it lists it", () => {
+    for (const [query, kept] of [
+      ["", ""],
+      ["?tipo=itens", "tipo=itens&"],
+      ["?tipo=pessoas", ""],
+      ["?tipo=decididas", ""],
+    ] as const) {
+      expect(answerTo(gravelConfirmed(), ids.gravel, undoForm("2"), query)).toEqual({
+        status: 303,
+        type: "text/plain; charset=utf-8",
+        body: "",
+        location: `/conferir/${address(ids.gravel)}?${kept}feito=${address(ids.gravel)}`,
+      });
+    }
+  });
+
+  it("sends the same undo arriving again to the same place", () => {
+    const undone = takenOn(gravelConfirmed(), ids.gravel, undoForm("2"));
+
+    expect(answerTo(undone, ids.gravel, undoForm("2"), "?tipo=itens")).toMatchObject({
+      status: 303,
+      location: `/conferir/${address(ids.gravel)}?tipo=itens&feito=${address(ids.gravel)}`,
+    });
+  });
+
+  it("keeps the kind listed by the kind of the proposal undone, not of another kept before it", () => {
+    const confirmed = takenOn(records(), ids.pair, form("confirmar"));
+
+    for (const [query, kept] of [
+      ["?tipo=pessoas", "tipo=pessoas&"],
+      ["?tipo=itens", ""],
+    ] as const) {
+      expect(answerTo(confirmed, ids.pair, undoForm("2"), query)).toMatchObject({
+        status: 303,
+        location: `/conferir/${address(ids.pair)}?${kept}feito=${address(ids.pair)}`,
+      });
+    }
+  });
+});
+
+describe("accept-undo-from-screen: an undo the engine refuses is answered 409, saying why, and nothing is written", () => {
+  /** The alert of the detail of `answer`, as the page shows it. */
+  const alertOf = (answer: Response) => /<p class="alert" role="alert">([^<]*)<\/p>/.exec(String(answer.body))?.[1];
+
+  const changed = "Esta proposta mudou enquanto você olhava. Confira de novo antes de decidir.";
+
+  /** The gravel's item confirmed, then a reimbursement recorded that rests on it. */
+  const restedOn = (): Records => {
+    const confirmed = gravelConfirmed();
+    const reimbursement = owed("brita", 480, {
+      job: "cozinha",
+      purpose: { kind: "reimbursement", item: proposedItem(contents.gravel).id },
+    });
+    return {
+      ...confirmed,
+      ledger: { ...confirmed.ledger, obligations: [...confirmed.ledger.obligations, reimbursement] },
+    };
+  };
+
+  /** The gravel's proposal corrected elsewhere, by another, with a change that has no reverse. */
+  const correctedElsewhere = (): Records => ({
+    ...records(),
+    proposals: records().proposals.map((each) =>
+      each.id === ids.gravel
+        ? {
+            ...each,
+            state: "corrected",
+            version: 2,
+            decisions: [
+              {
+                id: "correcao",
+                proposal: ids.gravel,
+                expectedVersion: 1,
+                author: "intake",
+                at,
+                action: "correct",
+                changes: [{ kind: "record-obligation", obligation: owed("x", 1) }],
+              },
+            ],
+          }
+        : each,
+    ),
+  });
+
+  it.each([
+    [
+      "one undone already",
+      () => takenOn(gravelConfirmed(), ids.gravel, undoForm("2")),
+      "2",
+      "Esta decisão já tinha sido desfeita.",
+    ],
+    [
+      "one undone already, at the version kept",
+      () => takenOn(gravelConfirmed(), ids.gravel, undoForm("2")),
+      "3",
+      "Esta decisão já tinha sido desfeita.",
+    ],
+    [
+      "one decided again since, at the version the page showed",
+      () =>
+        takenOn(
+          takenOn(gravelConfirmed(), ids.gravel, undoForm("2")),
+          ids.gravel,
+          form("recusar", { versao: "3", pedido: "outra" }),
+        ),
+      "2",
+      changed,
+    ],
+    ["one never decided", records, "1", changed],
+    ["one a record rests on", restedOn, "2", "Não dá para desfazer: outro registro já depende deste."],
+    ["one whose change has no reverse", correctedElsewhere, "2", "Não dá para desfazer por aqui."],
+  ])("answers an undo of %s with 409 and the alert, writing nothing", (_what, before, versao, alert) => {
+    const kept = before();
+    const value = asked(ids.gravel, undoForm(versao, "pedido-novo"), "?tipo=itens");
+    const outcome = decided(kept, value);
+    const answer = decisionAnswer(outcome, value, view());
+
+    expect(outcome).toMatchObject({ ok: false, refusal: { records: kept, reason: "refused" } });
+    expect(answer).toMatchObject({ status: 409, type: "text/html; charset=utf-8" });
+    expect(alertOf(answer)).toBe(alert);
+    expect(mainOf(String(answer.body))).toContain(
+      '<a href="/conferir?tipo=itens" aria-current="true">Itens de recibos',
     );
   });
 });

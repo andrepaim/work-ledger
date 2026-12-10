@@ -331,4 +331,27 @@ export const migrations: readonly string[] = [
   ALTER TABLE bank_observations ADD COLUMN rail TEXT;
   ALTER TABLE bank_observations ADD COLUMN classification TEXT;
   `,
+  // Undoing a decision is a decision of its own, kept in the history, so a decision's action may now be an undo, which
+  // carries no changes. SQLite cannot change a table's checks, so `decisions` is built again with every row it held, in
+  // its order; nothing refers to a decision, so nothing else needs building. An item and a person may now go, when an
+  // undo takes back what recorded them: the store deletes their rows, and the keys that refer to them still refuse it
+  // while anything does.
+  `
+  CREATE TEMP TABLE decisions_before_undo AS SELECT * FROM decisions;
+  DROP TABLE decisions;
+  CREATE TABLE decisions (
+    position         INTEGER PRIMARY KEY,
+    proposal         TEXT NOT NULL REFERENCES proposals (id),
+    id               TEXT NOT NULL,
+    expected_version INTEGER NOT NULL,
+    author           TEXT NOT NULL,
+    at               TEXT NOT NULL,
+    action           TEXT NOT NULL CHECK (action IN ('confirm', 'correct', 'reject', 'defer', 'undo')),
+    changes          TEXT CHECK (changes IS NULL OR json_valid(changes)),
+    UNIQUE (proposal, id),
+    CHECK ((action = 'correct') = (changes IS NOT NULL))
+  ) STRICT;
+  INSERT INTO decisions SELECT * FROM decisions_before_undo;
+  DROP TABLE decisions_before_undo;
+  `,
 ];

@@ -15,6 +15,7 @@ import {
   recordObligation,
   recordPayment,
   recordRefund,
+  removeItem,
   withdraw,
 } from "./ledger.ts";
 import { accepted, type Outcome, refused } from "./outcome.ts";
@@ -26,6 +27,7 @@ import {
   type Person,
   recordPerson,
   removeIdentifier,
+  removePerson,
   renamePerson,
 } from "./people.ts";
 
@@ -56,19 +58,25 @@ type ChangeRefusal = Refusal | EvidenceRefusal | PeopleRefusal;
 
 export type ProposalState = "suggested" | "pending" | "confirmed" | "corrected" | "rejected";
 
-export type Action = "confirm" | "correct" | "reject" | "defer";
+export type Action = "confirm" | "correct" | "reject" | "defer" | "undo";
 
 /**
  * The lifecycle of a proposal: for each state, where each action leads. An action a state does not list is refused.
- * A decided proposal stays decided.
+ * A decision is never erased: undoing the last one is itself a decision, kept in the history, which takes a proposal
+ * decided or left for later back to waiting as suggested, to be decided again.
  */
 export const proposalChart: Readonly<Record<ProposalState, Readonly<Partial<Record<Action, ProposalState>>>>> = {
   suggested: { confirm: "confirmed", correct: "corrected", reject: "rejected", defer: "pending" },
-  pending: { confirm: "confirmed", correct: "corrected", reject: "rejected" },
-  confirmed: {},
-  corrected: {},
-  rejected: {},
+  pending: { confirm: "confirmed", correct: "corrected", reject: "rejected", undo: "suggested" },
+  confirmed: { undo: "suggested" },
+  corrected: { undo: "suggested" },
+  rejected: { undo: "suggested" },
 };
+
+/** What a decision asks: an action, and for a correction the changes it applies in place of the proposal's. */
+type Asked =
+  | { readonly action: "confirm" | "reject" | "defer" | "undo" }
+  | { readonly action: "correct"; readonly changes: readonly Change[] };
 
 /**
  * A person's decision on a proposal. `id` identifies the request, so that the same one arriving twice counts once.
@@ -80,10 +88,7 @@ export type Command = {
   readonly expectedVersion: number;
   readonly author: string;
   readonly at: string;
-} & (
-  | { readonly action: "confirm" | "reject" | "defer" }
-  | { readonly action: "correct"; readonly changes: readonly Change[] }
-);
+} & Asked;
 
 /**
  * Changes suggested for the ledger and the people, and what was decided about them. `changes` stays as suggested; a
@@ -99,8 +104,8 @@ export type Proposal = {
 
 /**
  * The ledger and the people together with the proposals about them, and the bank that a change linking evidence is
- * checked against. Only a confirmed or corrected proposal changes the ledger or the people, and no decision changes the
- * bank.
+ * checked against. Only confirming or correcting a proposal, and undoing that, changes the ledger or the people, and no
+ * decision changes the bank.
  */
 export type Books = {
   readonly ledger: Ledger;
@@ -118,7 +123,19 @@ export type ProposalRefusal =
   | { readonly reason: "unknown-proposal"; readonly id: string }
   | { readonly reason: "stale-version"; readonly current: number }
   | { readonly reason: "not-allowed"; readonly state: ProposalState; readonly action: Action }
-  | { readonly reason: "change-refused"; readonly index: number; readonly refusal: ChangeRefusal };
+  | { readonly reason: "change-refused"; readonly index: number; readonly refusal: ChangeRefusal }
+  | { readonly reason: "no-reverse"; readonly index: number; readonly kind: Change["kind"] }
+  | { readonly reason: "reverse-refused"; readonly index: number; readonly refusal: ReverseRefusal };
+
+/**
+ * Why what a change did cannot be taken back now: the ledger or the people refuse it, because what it recorded is not
+ * there, changed since or something rests on it; or another proposal whose last decision applied its changes names the
+ * person it would take out.
+ */
+export type ReverseRefusal =
+  | Refusal
+  | PeopleRefusal
+  | { readonly reason: "person-referred-to"; readonly person: string; readonly proposal: string };
 
 /** Adds a proposal for someone to decide on. The ledger and the people stay as they are. */
 export function suggest(
@@ -139,7 +156,8 @@ export function suggest(
 /**
  * Takes a decision on a proposal. Confirming applies all of its changes, in order, to the ledger and the people
  * together, each seeing what those before it did, or none if one is refused; correcting applies the command's changes
- * instead. A command already taken changes nothing, and one made on an outdated version is refused.
+ * instead. Undoing takes back what the proposal's last decision applied (`undone`). A command already taken changes
+ * nothing, and one made on an outdated version is refused.
  */
 export function decide(books: Books, command: Command): Outcome<Books, ProposalRefusal> {
   const proposal = books.proposals.find((each) => each.id === command.proposal);
@@ -152,14 +170,11 @@ export function decide(books: Books, command: Command): Outcome<Books, ProposalR
   if (command.expectedVersion !== proposal.version) {
     return refused({ reason: "stale-version", current: proposal.version });
   }
-  const state = proposalChart[proposal.state][command.action];
-  if (state === undefined) {
-    return refused({ reason: "not-allowed", state: proposal.state, action: command.action });
+  const taken = take(books, proposal, command);
+  if (!taken.ok) {
+    return taken;
   }
-  const applied = apply(books, changesToApply(proposal, command));
-  if (!applied.ok) {
-    return applied;
-  }
+  const { state, ...changed } = taken.value;
   const decided: Proposal = {
     ...proposal,
     state,
@@ -168,20 +183,125 @@ export function decide(books: Books, command: Command): Outcome<Books, ProposalR
   };
   return accepted({
     ...books,
-    ...applied.value,
+    ...changed,
     proposals: books.proposals.map((each) => (each === proposal ? decided : each)),
   });
 }
 
+/**
+ * Why the last decision on the proposal `id` cannot be undone on `books` now, as `decide` would refuse an undo made
+ * against the proposal's version under an id not taken before; nothing when it can be. It changes nothing.
+ */
+export function undoRefusal(books: Books, id: string): ProposalRefusal | undefined {
+  const proposal = books.proposals.find((each) => each.id === id);
+  if (proposal === undefined) {
+    return { reason: "unknown-proposal", id };
+  }
+  const taken = take(books, proposal, { action: "undo" });
+  return taken.ok ? undefined : taken.refusal;
+}
+
+/** The state `asked` takes `proposal` to, with the ledger and the people as it leaves them; or why it is refused. */
+function take(
+  books: Books,
+  proposal: Proposal,
+  asked: Asked,
+): Outcome<Changed & { readonly state: ProposalState }, ProposalRefusal> {
+  const state = proposalChart[proposal.state][asked.action];
+  if (state === undefined) {
+    return refused({ reason: "not-allowed", state: proposal.state, action: asked.action });
+  }
+  const changed = asked.action === "undo" ? undone(books, proposal) : apply(books, changesToApply(proposal, asked));
+  return changed.ok ? accepted({ ...changed.value, state }) : changed;
+}
+
 /** The changes a decision applies, or `undefined` for a correction that proposes nothing. */
-function changesToApply(proposal: Proposal, command: Command): readonly Change[] | undefined {
-  if (command.action === "confirm") {
+function changesToApply(proposal: Proposal, asked: Asked): readonly Change[] | undefined {
+  if (asked.action === "confirm") {
     return proposal.changes;
   }
-  if (command.action === "correct") {
-    return command.changes.length === 0 ? undefined : command.changes;
+  if (asked.action === "correct") {
+    return asked.changes.length === 0 ? undefined : asked.changes;
   }
   return [];
+}
+
+/**
+ * The changes the last decision on `proposal` applied and that are in force: the proposal's own for a confirmation,
+ * the command's own for a correction, and none for a rejection, a leaving for later or an undo, or with no decision.
+ */
+function lastApplied(proposal: Proposal): readonly Change[] {
+  const last = proposal.decisions.at(-1);
+  if (last?.action === "confirm") {
+    return proposal.changes;
+  }
+  return last?.action === "correct" ? last.changes : [];
+}
+
+/** What takes back what a change did, given the ledger and the people as they are then. */
+type Reverse = (changed: Changed) => Outcome<Changed, ReverseRefusal>;
+
+/**
+ * The ledger and the people with what the last decision on `proposal` applied taken back: the reverse of each of its
+ * changes, from the last to the first, each seeing what those after it took back, or none. Refused, before anything is
+ * taken back, when a change has no reverse, naming the first such by its place among the changes; else at the first
+ * reverse refused, naming its change by its place, and why.
+ */
+function undone(books: Books, proposal: Proposal): Outcome<Changed, ProposalRefusal> {
+  const others = books.proposals.filter((each) => each !== proposal);
+  const changes = lastApplied(proposal);
+  const reverses = changes.map((change) => reverseOf(change, others));
+  const index = reverses.indexOf(undefined);
+  const without = changes[index];
+  if (without !== undefined) {
+    return refused({ reason: "no-reverse", index, kind: without.kind });
+  }
+  return reverses.reduceRight<Outcome<Changed, ProposalRefusal>>(
+    (outcome, reverse, at) => {
+      if (!outcome.ok || reverse === undefined) {
+        return outcome;
+      }
+      const reversed = reverse(outcome.value);
+      return reversed.ok ? reversed : refused({ reason: "reverse-refused", index: at, refusal: reversed.refusal });
+    },
+    accepted({ ledger: books.ledger, people: books.people }),
+  );
+}
+
+/**
+ * What takes back what `change` did, or nothing for a change that has no reverse yet. Recording an item is taken back
+ * by taking it out (`removeItem`); giving an identifier by taking it away (`removeIdentifier`); recording a person by
+ * taking them out (`removePerson`), unless `others`, the other proposals, hold one whose last decision applied a change
+ * that names the person. Every other kind of change has none.
+ */
+function reverseOf(change: Change, others: readonly Proposal[]): Reverse | undefined {
+  switch (change.kind) {
+    case "record-item":
+      return (changed) => replaced(changed, "ledger", removeItem(changed.ledger, change.item.id));
+    case "add-identifier":
+      return (changed) =>
+        replaced(changed, "people", removeIdentifier(changed.people, change.person, change.identifier));
+    case "record-person": {
+      const { person } = change;
+      const naming = others.find((other) =>
+        lastApplied(other).some((each) => "person" in each && each.person === person.id),
+      );
+      return naming === undefined
+        ? (changed) => replaced(changed, "people", removePerson(changed.people, person))
+        : () => refused({ reason: "person-referred-to", person: person.id, proposal: naming.id });
+    }
+    case "record-payment":
+    case "record-obligation":
+    case "allocate":
+    case "assign-job":
+    case "withdraw":
+    case "refund":
+    case "link-bank-evidence":
+    case "relink-bank-evidence":
+    case "remove-identifier":
+    case "rename-person":
+      return undefined;
+  }
 }
 
 /** The ledger and the people after each change in turn, or the first change refused, by its index, and why. */
@@ -217,11 +337,11 @@ function applyOne(changed: Changed, bank: Bank, change: Change): Outcome<Changed
 }
 
 /** What was changed, with the part `key` as `outcome` gives it, or why that part was not changed. */
-function replaced<Key extends keyof Changed>(
+function replaced<Key extends keyof Changed, Why>(
   changed: Changed,
   key: Key,
-  outcome: Outcome<Changed[Key], ChangeRefusal>,
-): Outcome<Changed, ChangeRefusal> {
+  outcome: Outcome<Changed[Key], Why>,
+): Outcome<Changed, Why> {
   return outcome.ok ? accepted({ ...changed, [key]: outcome.value }) : outcome;
 }
 

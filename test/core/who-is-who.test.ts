@@ -503,6 +503,21 @@ describe("accept-who-proposed-once: a finding is proposed under an identifier de
     );
   });
 
+  it("accept-undo-is-a-decision: does not make again a proposal whose rejection was undone, which waits as it is", () => {
+    const once = proposeWhoIsWho(start(), listed()).books;
+    const undone = once.proposals.reduce((current, each) => {
+      const rejected = accepted(decide(current, decision(each, "reject")));
+      const proposal = rejected.proposals.find(({ id }) => id === each.id) as Proposal;
+      return accepted(decide(rejected, decision(proposal, "undo")));
+    }, once);
+    const again = proposeWhoIsWho(undone, listed());
+
+    expect(undone.proposals.map((each) => [each.state, each.version])).toEqual(
+      once.proposals.map(() => ["suggested", 3]),
+    );
+    expect(again.books).toBe(undone);
+  });
+
   it("counts every entry it looked at: the people, the ambiguous and everyone else", () => {
     const ambiguous = inDocuments([depotTax, worksName], "Obras Inventadas");
 
