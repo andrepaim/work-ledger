@@ -8,8 +8,8 @@ import { folderOrExit, print } from "./model-access.ts";
 
 // Serves the database kept in the data folder, and the files kept beside it, on the loopback address only: the
 // documents read, each beside what was read from it, and with a business named, the summary of each job as that
-// business sees it. It reads the fonts the pages use once, from their packages, and changes nothing; it reads nothing
-// else, and reaches neither wacli nor OpenAI.
+// business sees it. It reads the fonts the pages use once, from their packages, and changes nothing but the decisions
+// taken on A conferir from its own pages; it reads nothing else, and reaches neither wacli nor OpenAI.
 // Usage: node bin/serve.ts [--business <name>] [--port <n>] [--dry-run]
 //   --business   the business whose view a job's summary shows; without it the summaries are left out
 //   --port       the port on 127.0.0.1, by default 4320; 0 takes any free one

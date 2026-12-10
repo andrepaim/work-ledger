@@ -6,7 +6,7 @@ import type { Records } from "../../src/store/rows.ts";
 import type { Fonts } from "../../src/web/fonts.ts";
 import { type Response, respond } from "../../src/web/respond.ts";
 import { week } from "./money-support.ts";
-import { contents, friday, gif, holding, jpeg, pdf, png } from "./support.ts";
+import { contents, friday, gif, holding, jpeg, keys, pdf, png } from "./support.ts";
 
 // The records, files and fonts here are invented: the demonstration's ledger with the invented Friday's documents and
 // the invented week at the bank, a few bytes that start as a PNG, a JPEG, a PDF or a GIF, and five runs of bytes
@@ -66,7 +66,7 @@ const fridayFiles = () =>
 function get(address: string, ...fonts: [Fonts | undefined] | []): Promise<Response> {
   const given = fonts.length === 0 ? inventedFonts() : fonts[0];
   const [path = "", query = ""] = address.split(/(?=\?)/);
-  const view = { business: "Empreiteiro", file: fridayFiles(), fonts: given, today: "2026-01-10" };
+  const view = { business: "Empreiteiro", file: fridayFiles(), fonts: given, today: "2026-01-10", keys };
   return respond(everything(), view, { method: "GET", path, query });
 }
 
@@ -128,6 +128,9 @@ describe("accept-nothing-from-outside: a page asks no other machine for anything
         `/conferir/${encodeURIComponent(whoIsWho.id)}`,
       ]),
     );
+    expect(
+      [...pages.values()].filter((page) => page.includes('<form class="q-actions" method="post"')).length,
+    ).toBeGreaterThan(0);
     for (const [path, page] of pages) {
       for (const address of addressesIn(page)) {
         expect([path, ownAddress(address)]).toEqual([path, true]);
@@ -140,7 +143,7 @@ describe("accept-nothing-from-outside: a page asks no other machine for anything
     }
   });
 
-  it("carries no script in any page: no script element, no handler of an event and no address that runs one", async () => {
+  it("carries no script in any page, the pages with a form included: no script element, no handler of an event and no address that runs one", async () => {
     for (const page of (await everyPage()).values()) {
       expect(page).not.toMatch(/<script|javascript:/i);
       for (const tag of page.match(/<[^>]*>/g) ?? []) {

@@ -89,7 +89,7 @@ Agenda                       ← only when the profile has the Agenda module
 Fontes                       ← separated, at the bottom group
 Perfil do negócio
 
-"Só leitura: nada é enviado nem pago por aqui."      ← small, muted, at the very bottom
+"Nada é enviado nem pago por aqui. Suas decisões ficam neste computador."      ← small, muted, at the very bottom
 ```
 
 In the prototype, routes are plain hashes (`#hoje`, `#conferir`, `#pessoas`, `#combinados`, `#dinheiro`, `#agenda`,

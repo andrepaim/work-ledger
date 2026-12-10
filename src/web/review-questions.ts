@@ -72,6 +72,29 @@ export function questionWords(question: Question): string {
   }
 }
 
+/** What the two answers of a question say on their buttons, as text: confirming it and rejecting it. */
+export type Answers = { readonly confirm: string; readonly reject: string };
+
+/**
+ * The answers of a question that can be decided on this screen: an item, a new person, said as the same person when it
+ * appears more than once, and identifiers for someone, named as the question names them; none for any other proposal,
+ * which has no screen of its own.
+ */
+export function answerWords(question: Question): Answers | undefined {
+  switch (question.as) {
+    case "item":
+      return { confirm: "Registrar", reject: "Não registrar" };
+    case "new-person":
+      return question.appearances.length > 1
+        ? { confirm: "Sim, é a mesma pessoa", reject: "Não é a mesma pessoa" }
+        : { confirm: "Sim, registrar", reject: "Não registrar" };
+    case "identifiers":
+      return { confirm: `Sim, é ${escapeHtml(question.recorded?.name ?? question.person)}`, reject: "Não é" };
+    case "changes":
+      return undefined;
+  }
+}
+
 /**
  * The muted line under a question in the list: for an item, its supplier and its day, each when known, or else what it
  * is; for who is who, where the appearances are; for the rest, how many changes.

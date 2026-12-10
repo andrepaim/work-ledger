@@ -148,17 +148,24 @@ order, the data folder cannot be used, Saldo is not ready or the import was not 
 week of the [recorded answers](test/connectors/fixtures/saldo/README.md) from a scripted Saldo into the database of the
 folder `WORK_LEDGER_DATA` names. Only the owner can run it for real: it is not one of the checks.
 
-`npm run serve [-- [--business <name>] [--port <n>] [--dry-run]]` shows what the runs kept, read-only, in your browser:
-it opens the database of the data folder, refusing it as `npm run import` does, and serves it at
-<http://127.0.0.1:4320/>, or on the port named, printing the address. Every page sits in the same frame: a rail, a bar at
-the top on a narrow screen, with the navigation, *Hoje*, *A conferir*, with how many decisions wait for you, *Obras*,
-*Dinheiro* and *Documentos*, the business when one is named, and the promise that nothing is sent or paid from there. The first page, *Hoje*, at `/`, says today's date, what came
+`npm run serve [-- [--business <name>] [--port <n>] [--dry-run]]` shows what the runs kept in your browser, and takes
+your decisions on what waits for them: it opens the database of the data folder, refusing it as `npm run import` does,
+and serves it at <http://127.0.0.1:4320/>, or on the port named, printing the address. Every page sits in the same
+frame: a rail, a bar at the top on a narrow screen, with the navigation, *Hoje*, *A conferir*, with how many decisions
+wait for you, *Obras*, *Dinheiro* and *Documentos*, the business when one is named, and the promise that nothing is sent
+or paid from there and that your decisions stay on this computer. The first page, *Hoje*, at `/`, says today's date, what came
 in and what went out in the period chosen in it, as *Dinheiro* says it and each a link to it, how many decisions wait
 for you and of what kind, how far the bank, the conversations and the documents were imported or read, and the five
 latest movements that count. The page *A conferir*, at `/conferir`, lists every decision that waits for you as a
 question, filtered by kind with chips kept in its address, and shows one of them beside the list: why it is asked, what
 confirming would record and the evidence, what was read from a receipt or where the names and numbers of who is who
-appear. It decides nothing: there is nothing to press. The page *Dinheiro* lists the bank's movements kept for the
+appear, and under them the buttons that answer it: an item read from a receipt and who is who can be confirmed, refused
+or left for later there, and any other proposal says it cannot be decided there yet. A decision is the only thing the
+application writes: it is written to the database with its history, in one transaction, against the version of the
+proposal the page showed, the same form sent twice counting once, and a decision made meanwhile in another window is
+refused with the proposal shown again. It is taken only from the application's own page, as the browser tells it and as
+a secret made each time the server starts, carried by the page's form, shows; any other request that is not a GET is
+refused. The page *Dinheiro* lists the bank's movements kept for the
 period chosen in it, newest first: the day, the week, the fifteen days or the month that end today in São Paulo,
 everything imported, or two days of your choice. It says what came in and what went out, counting only what counts,
 and apart what only moved between your own accounts, such as a card's bill paid or an investment redeemed, with
@@ -170,8 +177,9 @@ beside what the model read from it, with the messages that brought it and the it
 summaries are left out. The stylesheet and its fonts, IBM Plex Sans and IBM Plex
 Mono, which it reads once at start from the packages `@fontsource/ibm-plex-sans` and `@fontsource/ibm-plex-mono`, come
 from the application itself: a page asks no other machine for anything. It reaches neither wacli nor OpenAI, and
-stops with Ctrl-C. It listens on 127.0.0.1 only, but any program of the machine can reach that address and
-read what it shows, real documents included: do not leave it running on a machine you share. `--dry-run` serves the
+stops with Ctrl-C. It listens on 127.0.0.1 only, but any program of the machine can reach that address, read what it
+shows, real documents included, and, reading a page's form, decide as you would: do not leave it running on a machine
+you share. `--dry-run` serves the
 database of the folder `WORK_LEDGER_DATA` names, the one a dry run of the import fills, never the real one.
 
 ### Keeping the sign-in

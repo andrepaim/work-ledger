@@ -2,7 +2,21 @@ import { describe, expect, it } from "vitest";
 import type { Records } from "../../src/store/rows.ts";
 import { type FileReader, respond } from "../../src/web/respond.ts";
 import { fetchedFile, hashOf, unavailableFile } from "../core/conversation-support.ts";
-import { contents, friday, gif, gravel, holding, jpeg, kept, pdf, png, recordsOf, sand, voice } from "./support.ts";
+import {
+  contents,
+  friday,
+  gif,
+  gravel,
+  holding,
+  jpeg,
+  kept,
+  keys,
+  pdf,
+  png,
+  recordsOf,
+  sand,
+  voice,
+} from "./support.ts";
 
 // The records and files here are invented: the Friday's messages and a few bytes that start as a PNG, a JPEG, a PDF or
 // a GIF. The records say the gravel's photo is a JPEG, the quote a PDF and the voice message an audio; what a file is
@@ -22,7 +36,7 @@ const fridayFiles = () =>
 const fileAt = (hash: string, records: Records = friday(), file: FileReader = fridayFiles()) =>
   respond(
     records,
-    { business: undefined, file, today: "2026-01-10" },
+    { business: undefined, file, today: "2026-01-10", keys },
     { method: "GET", path: `/arquivos/${hash}`, query: "" },
   );
 

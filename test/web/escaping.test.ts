@@ -14,6 +14,7 @@ import {
   holding,
   itemProposal,
   kept,
+  keys,
   png,
   proposedItem,
   readingOf,
@@ -161,7 +162,7 @@ async function pagesOf(records: Records): Promise<readonly string[]> {
   const paths = ["/documentos", `/documentos/${contents.gravel}`, `/documentos/${contents.sand}`, ...reviewPaths];
   const answers = await Promise.all(
     paths.map((path) =>
-      respond(records, { business: undefined, file, today: "2026-01-10" }, { method: "GET", path, query: "" }),
+      respond(records, { business: undefined, file, today: "2026-01-10", keys }, { method: "GET", path, query: "" }),
     ),
   );
   return answers.map(({ body }) => String(body));
@@ -346,7 +347,7 @@ async function moneyPagesOf(texts: BankTexts): Promise<readonly string[]> {
     queries.map((query) =>
       respond(
         records,
-        { business: undefined, file: holding({}), today: "2026-01-10" },
+        { business: undefined, file: holding({}), today: "2026-01-10", keys },
         { method: "GET", path: "/dinheiro", query },
       ),
     ),
@@ -406,7 +407,7 @@ async function homePageOf(texts: BankTexts): Promise<string> {
   );
   const answer = await respond(
     records,
-    { business: undefined, file: holding({}), today: "2026-01-10" },
+    { business: undefined, file: holding({}), today: "2026-01-10", keys },
     { method: "GET", path: "/", query: "?de=2026-01-05&ate=2026-01-11" },
   );
   return String(answer.body);

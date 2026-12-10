@@ -19,6 +19,7 @@ import {
   itemProposal,
   jpeg,
   kept,
+  keys,
   mainOf,
   pdf,
   png,
@@ -42,7 +43,7 @@ const fridayFiles = () =>
 async function pageAt(path: string, records: Records = friday(), file: FileReader = fridayFiles()): Promise<string> {
   const answer = await respond(
     records,
-    { business: undefined, file, today: "2026-01-10" },
+    { business: undefined, file, today: "2026-01-10", keys },
     { method: "GET", path, query: "" },
   );
   expect(answer).toMatchObject({ status: 200, type: "text/html; charset=utf-8" });
@@ -55,7 +56,7 @@ async function wholePageAt(path: string): Promise<string> {
     (
       await respond(
         friday(),
-        { business: undefined, file: fridayFiles(), today: "2026-01-10" },
+        { business: undefined, file: fridayFiles(), today: "2026-01-10", keys },
         { method: "GET", path, query: "" },
       )
     ).body,
@@ -205,7 +206,7 @@ describe("accept-documents-listed: the documents page lists every file read or t
     expect(await wholePageAt("/")).toMatch(link);
     const named = await respond(
       friday(),
-      { business: "contractor", file: fridayFiles(), today: "2026-01-10" },
+      { business: "contractor", file: fridayFiles(), today: "2026-01-10", keys },
       { method: "GET", path: "/", query: "" },
     );
     expect(named.body).toMatch(link);
@@ -297,7 +298,7 @@ describe("accept-document-beside-reading: a document's page shows the document b
   it("keeps the line breaks of an excerpt and of a message's words with the stylesheet, not with markup", async () => {
     const sheet = await respond(
       friday(),
-      { business: undefined, file: fridayFiles(), today: "2026-01-10" },
+      { business: undefined, file: fridayFiles(), today: "2026-01-10", keys },
       { method: "GET", path: "/estilo.css", query: "" },
     );
 
@@ -528,7 +529,7 @@ describe("accept-document-beside-reading: a document's page shows the document b
     const file = fridayFiles();
     const answer = await respond(
       friday(),
-      { business: undefined, file, today: "2026-01-10" },
+      { business: undefined, file, today: "2026-01-10", keys },
       { method: "GET", path: `/documentos/${hash}`, query: "" },
     );
 

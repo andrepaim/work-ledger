@@ -272,6 +272,12 @@ function money(): string {
   font: 500 14px/1.2 var(--font-ui); white-space: nowrap; cursor: pointer;
 }
 .btn:hover { background: var(--sheet-2); border-color: var(--rule-strong); }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.btn.primary:hover {
+  background: color-mix(in srgb, var(--accent) 86%, black); border-color: color-mix(in srgb, var(--accent) 86%, black);
+}
+.btn.quiet { background: transparent; border-color: transparent; color: var(--accent); padding: 0 10px; }
+.btn.quiet:hover { background: var(--accent-soft); }
 .figures.two { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-bottom: 16px; }
 .figures.two .figure { margin: 4px 0 2px; }
 .count { font-size: 13px; color: var(--ink-2); }
@@ -397,7 +403,10 @@ function home(): string {
  * A conferir: the title with the count of what waits; the queue, one sheet of two panes, the list of 380 px at the left
  * and the detail filling the rest, and below 1100 px one column, the detail first; a row of the list with the icon of its
  * kind, its question cut at two lines and its muted line, the one in the detail marked with the accent's edge and soft
- * fill; in the detail the question, then each part under its label, the "from → to" strip and the evidence.
+ * fill, and tagged when left for later; in the detail the alert of a refused decision, the question, then each part
+ * under its label, the "from → to" strip and the evidence, and the bar of answers kept at the foot of the pane as it
+ * scrolls, the primary first and the quiet one at the far end, each as wide as it can on a phone; above the panes, the
+ * line that says what was just decided, as the prototype draws it.
  */
 function review(): string {
   return `
@@ -429,7 +438,30 @@ function review(): string {
 }
 .qm { font-size: 13px; color: var(--ink-2); overflow-wrap: anywhere; }
 .q-list .empty-state p { font-size: 14px; }
-.q-detail { grid-column: 2; grid-row: 1; min-width: 0; display: grid; gap: 28px; align-content: start; padding: 24px 32px 32px; }
+.q-detail {
+  grid-column: 2; grid-row: 1; min-width: 0; display: flex; flex-direction: column; gap: 28px; padding: 24px 32px 32px;
+}
+.q-detail .later { margin: -20px 0 0; }
+.q-text .tag { justify-self: start; margin-top: 4px; }
+.alert {
+  margin: 0; padding: 10px 14px; border: 1px solid color-mix(in srgb, var(--ask) 30%, var(--ask-soft));
+  border-radius: var(--r-ctl); background: var(--ask-soft); color: var(--ask); font-size: 14px; font-weight: 500;
+}
+.q-actions {
+  position: sticky; bottom: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+  margin: auto -32px -32px; padding: 16px 32px; background: var(--sheet); border-top: 1px solid var(--rule);
+  border-bottom-right-radius: var(--r-sheet);
+}
+.q-actions .btn.quiet { margin-left: auto; }
+.q-actions.none { font-size: 14px; color: var(--ink-2); }
+.done-line {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-height: 48px; margin: 0 0 16px;
+  padding: 8px 16px; border-radius: var(--r-ctl); background: var(--ink); color: #fff; font-size: 14px;
+}
+.done-line .ic { width: 18px; height: 18px; color: #9FD8C1; }
+.done-line a { min-width: 0; color: rgba(255, 255, 255, .78); overflow-wrap: anywhere; text-underline-offset: 2px; }
+.done-line a:hover { color: #fff; }
+.done-line a:focus-visible { outline-color: #9FD8C1; }
 .q-detail .question { font-size: 22px; line-height: 1.3; overflow-wrap: anywhere; }
 .q-section { display: grid; gap: 12px; min-width: 0; }
 .q-section > .label { margin: 0 0 -2px; font-size: 12px; font-weight: 600; line-height: 1.4; color: var(--ink-2); }
@@ -476,6 +508,7 @@ a.ev-card:hover { border-color: var(--rule-strong); background: var(--sheet-2); 
   .q-list { grid-column: 1; grid-row: 2; border-right: 0; border-top: 1px solid var(--rule); }
   .q-list li:first-child .q-item { border-top-left-radius: 0; }
   .q-list li:last-child .q-item { border-bottom: 0; border-radius: 0 0 var(--r-sheet) var(--r-sheet); }
+  .q-actions { border-radius: 0; }
 }
 `;
 }
@@ -549,6 +582,10 @@ function narrow(): string {
   .sheet-head, .lead-line { padding-left: 16px; padding-right: 16px; }
   .kinds li { padding: 0 16px; }
   .q-detail { gap: 24px; padding: 16px; }
+  .q-detail .later { margin-top: -16px; }
+  .q-actions { margin: auto -16px -16px; padding: 12px 16px; }
+  .q-actions .btn { flex: 1 1 auto; }
+  .q-actions .btn.quiet { margin-left: 0; }
   .q-item { padding: 12px 16px; }
   .strip { grid-template-columns: minmax(0, 1fr); }
   .strip .arrow { transform: rotate(90deg); height: 24px; }

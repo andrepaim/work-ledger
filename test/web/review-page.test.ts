@@ -5,8 +5,9 @@ import type { Records } from "../../src/store/rows.ts";
 import { respond } from "../../src/web/respond.ts";
 import { stylesheet } from "../../src/web/stylesheet.ts";
 import { allocation, bought, owed, paid, reais } from "../core/support.ts";
+import { perTest } from "../per-test.ts";
 import { week } from "./money-support.ts";
-import { contents, friday, holding, itemProposal, mainOf, png, proposedItem } from "./support.ts";
+import { contents, friday, holding, itemProposal, keys, mainOf, png, proposedItem } from "./support.ts";
 
 // A conferir over the invented Friday: its files, what reading them gave, the bank's invented week, and proposals of
 // every kind and form made of invented names, numbers and changes.
@@ -96,20 +97,29 @@ const decided = {
   undated: proposalOf("decided:undated", [{ kind: "withdraw", allocation: "a" }], "rejected"),
 } as const;
 
-/** The invented Friday with the bank's week, Fulana recorded, and every proposal above. */
-const queue = (more: readonly Proposal[] = []): Records => ({
-  ...friday(),
-  bank: week(),
-  people: [fulana],
-  proposals: [...Object.values(proposals), ...Object.values(decided), ...more],
-});
+/**
+ * The invented Friday with the bank's week, Fulana recorded, and every proposal above, each of `more` in the place of
+ * the one of its id or after them all.
+ */
+const queue = (more: readonly Proposal[] = []): Records => {
+  const kept = [...Object.values(proposals), ...Object.values(decided)];
+  return {
+    ...friday(),
+    bank: week(),
+    people: [fulana],
+    proposals: [
+      ...kept.map((proposal) => more.find(({ id }) => id === proposal.id) ?? proposal),
+      ...more.filter(({ id }) => !kept.some((proposal) => proposal.id === id)),
+    ],
+  };
+};
 
 /** The answer to a request of `address`, a path and maybe a query, of `records`. */
 const ask = (address: string, records: Records = queue(), method = "GET") => {
   const [path = "", query = ""] = address.split(/(?=\?)/);
   return respond(
     records,
-    { business: "Empreiteiro", file: holding({ [contents.gravel]: png }), today: "2026-01-10" },
+    { business: "Empreiteiro", file: holding({ [contents.gravel]: png }), today: "2026-01-10", keys },
     { method, path, query },
   );
 };
@@ -133,9 +143,36 @@ const listAt = async (address: string, records?: Records) => {
 };
 
 /** A row of the list, without its icon: a link to `href`, its question and its muted line, marked when `current`. */
-const row = (href: string, question: string, muted: string, current = false) =>
+const row = (href: string, question: string, muted: string, current = false, pending = false) =>
   `<li><a class="q-item" href="${href}"${current ? ' aria-current="true"' : ""}><span class="kind-ic"></span>` +
-  `<span class="q-text"><span class="qq">${question}</span><span class="qm">${muted}</span></span></a></li>`;
+  `<span class="q-text"><span class="qq">${question}</span><span class="qm">${muted}</span>` +
+  `${pending ? later : ""}</span></a></li>`;
+
+/** The muted tag of a proposal left for later. */
+const later = '<span class="tag">deixada para depois</span>';
+
+/**
+ * The bar of the proposal `id` at `version`, sent to its address with `query`: the hidden fields, then a button for
+ * the answers `confirm` and `reject`, and for leaving it for later unless it was already.
+ */
+const bar = (
+  id: string,
+  confirm: string,
+  reject: string,
+  options: { query?: string; version?: number; pending?: boolean } = {},
+) => {
+  const { query = "", version = 1, pending = false } = options;
+  return (
+    `<form class="q-actions" method="post" action="${at(id, query)}"><input type="hidden" name="versao" ` +
+    `value="${version}"><input type="hidden" name="pedido" value="${keys.decisionId}"><input type="hidden" ` +
+    `name="chave" value="${keys.secret}"><button class="btn primary" name="acao" value="confirmar">${confirm}</button>` +
+    `<button class="btn" name="acao" value="recusar">${reject}</button>` +
+    `${pending ? "" : '<button class="btn quiet" name="acao" value="depois">Decidir depois</button>'}</form>`
+  );
+};
+
+/** The line where the bar would be, for a proposal this screen cannot decide. */
+const undecidable = '<p class="q-actions none">Esta proposta ainda não pode ser decidida por aqui.</p>';
 
 const nbsp = "\u00a0";
 
@@ -187,7 +224,9 @@ describe("accept-review-queue: A conferir lists every proposal that waits as a q
     expect(await listAt("/conferir")).toBe(
       '<nav class="q-list" aria-label="Decisões que esperam"><ol>' +
         questions
-          .map(([proposal, question, muted], index) => row(at(proposal.id), question, muted, index === 0))
+          .map(([proposal, question, muted], index) =>
+            row(at(proposal.id), question, muted, index === 0, proposal.state === "pending"),
+          )
           .join("") +
         "</ol></nav></div>",
     );
@@ -279,7 +318,7 @@ describe("accept-review-filters: the chips list one kind of decision, and every 
     expect(await detailAt("/conferir?tipo=pessoas")).toContain(`id="pergunta">${people[0]?.[1]}</h2>`);
     expect(await listAt("/conferir?tipo=outras")).toBe(
       '<nav class="q-list" aria-label="Decisões que esperam"><ol>' +
-        row(at(proposals.mixed.id, "?tipo=outras"), "Uma proposta com 3 mudanças", "3 mudanças", true) +
+        row(at(proposals.mixed.id, "?tipo=outras"), "Uma proposta com 3 mudanças", "3 mudanças", true, true) +
         "</ol></nav></div>",
     );
   });
@@ -336,7 +375,7 @@ describe("accept-review-item: an item read from a receipt asks to record it, wit
         'de <span class="amt"><span class="cur">R$ </span>480,00</span> em cozinha</span><span class="m">Brita 2 m³</span>' +
         '<span class="m">Depósito Exemplo Ltda · 14/01/2026</span></div></div></div></section><section class="q-section">' +
         `<h3 class="label">As evidências</h3>${await readingOnItsPage()}<p class="open"><a href="${page}">Abrir o ` +
-        "documento</a></p></section></section>",
+        `documento</a></p></section>${bar(proposals.gravel.id, "Registrar", "Não registrar")}</section>`,
     );
   });
 
@@ -388,7 +427,8 @@ describe("accept-review-item: an item read from a receipt asks to record it, wit
     );
     expect(detail).toContain(
       '<span class="m">Brita 2 m³</span></div></div></div></section><section class="q-section"><h3 class="label">As ' +
-        'evidências</h3><p class="missing">A leitura deste documento não está mais guardada.</p></section></section>',
+        'evidências</h3><p class="missing">A leitura deste documento não está mais guardada.</p></section>' +
+        `${bar(lost.id, "Registrar", "Não registrar")}</section>`,
     );
     expect(detail).not.toContain("Abrir o documento");
   });
@@ -460,7 +500,8 @@ describe("accept-review-who-is-who: who is who shows where the names and numbers
         `</a></span><span><a href="/documentos/${contents.quote}">Orçamento, <span class="amt">` +
         '<span class="cur">R$ </span>480,00</span></a></span><span>' +
         `<a href="/documentos/${contents.late}">Comprovante de pagamento, <span class="amt"><span class="cur">R$ </span>` +
-        "480,00</span></a></span></li></ul></section></section>",
+        "480,00</span></a></span></li></ul></section>" +
+        `${bar(proposals.pair.id, "Sim, é a mesma pessoa", "Não é a mesma pessoa")}</section>`,
     );
   });
 
@@ -506,7 +547,8 @@ describe("accept-review-who-is-who: who is who shows where the names and numbers
         '<p class="m">Nada do que foi importado traz estes nomes ou números.</p></div><span class="arrow"></span>' +
         '<div class="to"><div class="to-line"><span>person:sicrano passa a ter também:</span><ul class="ids">' +
         '<li>CPF ou CNPJ 11111111111</li></ul></div></div></div></section><section class="q-section"><h3 class="label">' +
-        'As evidências</h3><p class="m">Nenhuma evidência guardada.</p></section></section>',
+        'As evidências</h3><p class="m">Nenhuma evidência guardada.</p></section>' +
+        `${bar(proposals.nobody.id, "Sim, é person:sicrano", "Não é")}</section>`,
     );
   });
 
@@ -560,7 +602,8 @@ describe("accept-review-other: a re-link and any other proposal list their chang
       '<section class="q-detail" aria-labelledby="pergunta"><h2 class="question" id="pergunta">Religar um pagamento ao ' +
         'banco?</h2><section class="q-section"><h3 class="label">Por que estou perguntando</h3><p>Esta proposta ainda ' +
         'não tem uma tela própria.</p></section><section class="q-section"><h3 class="label">A proposta</h3>' +
-        '<ol class="changes"><li>Religar um pagamento a outro movimento do banco</li></ol></section></section>',
+        `<ol class="changes"><li>Religar um pagamento a outro movimento do banco</li></ol></section>${undecidable}` +
+        "</section>",
     );
   });
 
@@ -601,7 +644,7 @@ describe("accept-review-decided-and-unknown: a decided proposal says how and whe
 
     expect(list).toBe(
       '<nav class="q-list" aria-label="Decisões que esperam"><ol>' +
-        row(at(proposals.mixed.id, "?tipo=outras"), "Uma proposta com 3 mudanças", "3 mudanças") +
+        row(at(proposals.mixed.id, "?tipo=outras"), "Uma proposta com 3 mudanças", "3 mudanças", false, true) +
         "</ol></nav></div>",
     );
   });
@@ -635,31 +678,289 @@ describe("accept-review-decided-and-unknown: a decided proposal says how and whe
   });
 });
 
-describe("accept-review-decides-nothing: A conferir only reads; it has no form or button, and a request to change is refused", () => {
-  it("has no form, button or field on any of its pages", async () => {
-    const addresses = [
-      "/conferir",
-      ...["itens", "pessoas", "religar", "outras"].map((kind) => `/conferir?tipo=${kind}`),
-      ...[...Object.values(proposals), ...Object.values(decided)].map((proposal) => at(proposal.id)),
-    ];
-    for (const address of addresses) {
-      const body = await bodyAt(address);
-      expect(body).not.toMatch(/<form|<button|<input|<select|<textarea|method=/);
+/** A decision by `author` on the proposal `id`, the button `action` pressed, under the id `pedido`. */
+const pressed = (id: string, action: Command["action"], author = "owner", pedido = `pedido-${action}`): Command =>
+  action === "correct"
+    ? { id: pedido, proposal: id, expectedVersion: 1, author, at: "2026-12-10T17:05:00.000Z", action, changes: [] }
+    : { id: pedido, proposal: id, expectedVersion: 1, author, at: "2026-12-10T17:05:00.000Z", action };
+
+/** `proposal` decided by `decisions`, in `state`, at the version that follows them. */
+const decidedAs = (proposal: Proposal, state: ProposalState, decisions: readonly Command[]): Proposal => ({
+  ...proposal,
+  state,
+  version: proposal.version + decisions.length,
+  decisions,
+});
+
+/** An item proposal left for later, at version 2. */
+const pendingItem = () =>
+  decidedAs(itemProposal(proposedItem(contents.quote)), "pending", [
+    pressed(itemProposal(proposedItem(contents.quote)).id, "defer"),
+  ]);
+
+describe("accept-decide-from-screen: each question that can be decided here carries its buttons; any other says it cannot", () => {
+  it("answers an item with Registrar, Não registrar and Decidir depois, in a bar at the foot of the detail", async () => {
+    expect(await detailAt(at(proposals.gravel.id))).toMatch(
+      new RegExp(`${escapeRegExp(bar(proposals.gravel.id, "Registrar", "Não registrar"))}</section>$`),
+    );
+  });
+
+  it("answers a new person seen more than once as the same person, and one seen once or never as one to record", async () => {
+    const never = newPerson("who-is-who:never", {
+      id: "person:nunca",
+      name: "Nunca Visto",
+      identifiers: [tax("22222222222")],
+    });
+    const records = queue([never]);
+
+    for (const proposal of [proposals.pair, proposals.trio]) {
+      expect(await detailAt(at(proposal.id), records)).toContain(
+        bar(proposal.id, "Sim, é a mesma pessoa", "Não é a mesma pessoa"),
+      );
+    }
+    for (const proposal of [proposals.alone, never]) {
+      expect(await detailAt(at(proposal.id), records)).toContain(bar(proposal.id, "Sim, registrar", "Não registrar"));
     }
   });
 
-  it("refuses any method but GET, and leaves the records as they were", async () => {
+  it("answers identifiers for someone with the person's name, or their id when they are not recorded, as text", async () => {
+    const hostile: Person = { id: "person:hostil", name: 'Marina <b>"L."</b>', identifiers: [name("hostil")] };
+    const giving = added("who-is-who:hostil", hostile.id, tax("33333333333"));
+    const records: Records = { ...queue([giving]), people: [fulana, hostile] };
+
+    expect(await detailAt(at(proposals.known.id))).toContain(bar(proposals.known.id, "Sim, é Fulana Exemplo", "Não é"));
+    expect(await detailAt(at(proposals.silent.id))).toContain(
+      bar(proposals.silent.id, "Sim, é Fulana Exemplo", "Não é"),
+    );
+    expect(await detailAt(at(proposals.nobody.id))).toContain(
+      bar(proposals.nobody.id, "Sim, é person:sicrano", "Não é"),
+    );
+    expect(await detailAt(at(giving.id), records)).toContain(
+      bar(giving.id, "Sim, é Marina &lt;b&gt;&quot;L.&quot;&lt;/b&gt;", "Não é"),
+    );
+  });
+
+  it("sends the form to the proposal's own address, keeping the kind listed, with the version shown, the id of the request and the secret", async () => {
+    const later = decidedAs(proposals.alone, "pending", [pressed(proposals.alone.id, "defer")]);
+    const records = queue([]);
+    const withLater: Records = {
+      ...records,
+      proposals: records.proposals.map((each) => (each.id === later.id ? later : each)),
+    };
+    const page = await respond(
+      withLater,
+      {
+        business: undefined,
+        file: holding({}),
+        today: "2026-01-10",
+        keys: { secret: 'segredo <"inventado">', decisionId: "pedido-inventado-2" },
+      },
+      { method: "GET", path: at(later.id), query: "?tipo=pessoas" },
+    );
+
+    expect(String(page.body)).toContain(
+      `<form class="q-actions" method="post" action="${at(later.id, "?tipo=pessoas")}"><input type="hidden" ` +
+        'name="versao" value="2"><input type="hidden" name="pedido" value="pedido-inventado-2"><input ' +
+        'type="hidden" name="chave" value="segredo &lt;&quot;inventado&quot;&gt;"><button class="btn primary" ' +
+        'name="acao" value="confirmar">Sim, registrar</button><button class="btn" name="acao" value="recusar">Não ' +
+        "registrar</button></form>",
+    );
+  });
+
+  it("offers no Decidir depois for a proposal left for later, and tags it in its row and under its question", async () => {
+    const pending = pendingItem();
+    const records = queue([pending]);
+    const detail = await detailAt(at(pending.id), records);
+
+    expect(detail).toContain(
+      `<h2 class="question" id="pergunta">Registrar este recibo de R$${nbsp}480,00 em cozinha?</h2>` +
+        `<p class="later">${later}</p><section class="q-section">`,
+    );
+    expect(detail).toContain(bar(pending.id, "Registrar", "Não registrar", { version: 2, pending: true }));
+    expect(detail).not.toContain("Decidir depois");
+    expect(await listAt(at(pending.id), records)).toContain(
+      row(
+        at(pending.id),
+        `Registrar este recibo de R$${nbsp}480,00 em cozinha?`,
+        "Depósito Exemplo Ltda · 14/01/2026",
+        true,
+        true,
+      ),
+    );
+    expect(await detailAt(at(proposals.gravel.id), records)).not.toContain('class="later"');
+  });
+
+  it("carries no form for a re-link or any other proposal, saying in its place that it cannot be decided here", async () => {
+    for (const proposal of [proposals.relink, proposals.mixed]) {
+      const detail = await detailAt(at(proposal.id));
+
+      expect(detail).toMatch(new RegExp(`${escapeRegExp(undecidable)}</section>$`));
+      expect(detail).not.toMatch(/<form|<button|<input/);
+    }
+  });
+
+  it("carries no form, and no line in its place, for a decided proposal", async () => {
+    const confirmed = decidedAs(proposals.gravel, "confirmed", [pressed(proposals.gravel.id, "confirm")]);
+    for (const proposal of [...Object.values(decided), confirmed]) {
+      const detail = await detailAt(at(proposal.id), queue([confirmed]));
+
+      expect(detail).not.toMatch(/<form|<button|<input|q-actions/);
+    }
+  });
+
+  it("has a form on a page only for the proposal in its detail, and a button nowhere else", async () => {
+    for (const address of ["/conferir", ...[...Object.values(proposals)].map((proposal) => at(proposal.id))]) {
+      const body = await bodyAt(address);
+      const forms = body.match(/<form[\s\S]*?<\/form>/g) ?? [];
+
+      expect(forms.length).toBeLessThanOrEqual(1);
+      expect(forms.join("").match(/<button/g)?.length ?? 0).toBe(body.match(/<button/g)?.length ?? 0);
+      expect(body).not.toMatch(/<select|<textarea/);
+    }
+  });
+});
+
+describe("accept-decide-nothing-else-writes: the pages answer only a GET, and leave the records as they were", () => {
+  it("refuses any other method with 405, at every address of A conferir, a proposal's among them", async () => {
     const records = queue();
     const before = structuredClone(records);
     for (const method of ["POST", "PUT", "PATCH", "DELETE", "HEAD"]) {
-      for (const address of ["/conferir", at(proposals.gravel.id)]) {
-        const answer = await ask(address, records, method);
-        expect(answer.status).toBe(405);
+      for (const address of ["/conferir", at(proposals.gravel.id), `${at(proposals.gravel.id)}?tipo=itens`]) {
+        expect([method, address, (await ask(address, records, method)).status]).toEqual([method, address, 405]);
       }
     }
     expect(records).toEqual(before);
   });
 });
+
+/** The line above the panes that says what was just decided, without its icon, saying `said` of `id` asked by `question`. */
+const doneLine = (said: string, href: string, question: string) =>
+  `<p class="done-line" role="status"><span>${said}</span> <a href="${href}">${question}</a></p>`;
+
+describe("accept-decide-answers: the page after a decision says what was decided, from the records", () => {
+  const item = perTest(() => itemProposal(proposedItem(contents.quote)));
+  const itemQuestion = `Registrar este recibo de R$${nbsp}480,00 em cozinha?`;
+
+  it("says the words of the button the last decision of the proposal named by feito records, then its question as a link, above the panes", async () => {
+    const records = queue([decidedAs(item(), "confirmed", [pressed(item().id, "confirm")])]);
+    const main = await mainAt(`/conferir?tipo=itens&feito=${encodeURIComponent(item().id)}`, records);
+
+    expect(main).toContain(
+      `</div>${doneLine("Decidido: Registrar.", at(item().id, "?tipo=itens"), itemQuestion)}<div class="queue">`,
+    );
+    expect(main.split('role="status"')).toHaveLength(2);
+  });
+
+  it("draws the check mark before the words", async () => {
+    const records = queue([decidedAs(item(), "confirmed", [pressed(item().id, "confirm")])]);
+
+    expect(await bodyAt(`/conferir?feito=${encodeURIComponent(item().id)}`, records)).toContain(
+      '<p class="done-line" role="status"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false">' +
+        '<circle cx="12" cy="12" r="8.5"/><path d="m8.2 12.3 2.7 2.7 5-5.2"/></svg><span>Decidido',
+    );
+  });
+
+  it("says each answer's words, the last decision's, and Deixada para depois for one left for later", async () => {
+    const marina: Person = { id: "person:marina", name: "Marina L.", identifiers: [name("marina l")] };
+    const toMarina = added("who-is-who:marina", marina.id, tax("44444444444"));
+    const cases = [
+      [decidedAs(item(), "rejected", [pressed(item().id, "reject")]), "Decidido: Não registrar.", itemQuestion],
+      [
+        decidedAs(proposals.pair, "rejected", [pressed(proposals.pair.id, "reject")]),
+        "Decidido: Não é a mesma pessoa.",
+        "Cliente Inventado e Depósito Exemplo Ltda são a mesma pessoa?",
+      ],
+      [
+        decidedAs(proposals.trio, "confirmed", [pressed(proposals.trio.id, "confirm")]),
+        "Decidido: Sim, é a mesma pessoa.",
+        "Estes 3 registros são da mesma pessoa, Empreiteiro Inventado?",
+      ],
+      [
+        decidedAs(proposals.alone, "confirmed", [pressed(proposals.alone.id, "confirm")]),
+        "Decidido: Sim, registrar.",
+        "Registrar Cliente Inventado como uma pessoa?",
+      ],
+      [
+        decidedAs(toMarina, "confirmed", [pressed(toMarina.id, "confirm")]),
+        "Decidido: Sim, é Marina L.",
+        "44444444444 é Marina L.?",
+      ],
+      [
+        decidedAs(proposals.known, "pending", [pressed(proposals.known.id, "defer")]),
+        "Deixada para depois.",
+        "Empreiteiro Inventado é Fulana Exemplo?",
+      ],
+      [
+        decidedAs(proposals.nobody, "rejected", [
+          pressed(proposals.nobody.id, "defer"),
+          pressed(proposals.nobody.id, "reject", "owner", "x"),
+        ]),
+        "Decidido: Não é.",
+        "11111111111 é person:sicrano?",
+      ],
+    ] as const;
+    for (const [proposal, said, question] of cases) {
+      const records: Records = { ...queue([proposal]), people: [fulana, marina] };
+
+      expect(await mainAt(`/conferir?feito=${encodeURIComponent(proposal.id)}`, records)).toContain(
+        doneLine(said, at(proposal.id), question),
+      );
+    }
+  });
+
+  it("works the words out from the records, whatever else the address says", async () => {
+    const records = queue([decidedAs(item(), "rejected", [pressed(item().id, "reject")])]);
+    const main = await mainAt(
+      `/conferir?feito=${encodeURIComponent(item().id)}&feito=nada&acao=confirmar&decidido=Registrar`,
+      records,
+    );
+
+    expect(main).toContain(doneLine("Decidido: Não registrar.", at(item().id), itemQuestion));
+  });
+
+  it("says nothing for a feito that names no proposal, one not decided, one whose last decision no button of this screen records, or one this screen cannot decide", async () => {
+    const corrected = decidedAs(item(), "corrected", [pressed(item().id, "correct")]);
+    const byAnother = decidedAs(proposals.gravel, "confirmed", [pressed(proposals.gravel.id, "confirm", "intake")]);
+    const rejectedThenCorrected = decidedAs(proposals.alone, "corrected", [
+      pressed(proposals.alone.id, "defer"),
+      pressed(proposals.alone.id, "correct", "owner", "c"),
+    ]);
+    const undecidable = decidedAs(proposals.relink, "confirmed", [pressed(proposals.relink.id, "confirm")]);
+    const records = queue([corrected, byAnother, rejectedThenCorrected, undecidable]);
+    const plain = await bodyAt("/conferir", records);
+    for (const feito of [
+      "?feito=",
+      "?feito=nada",
+      `?feito=${encodeURIComponent(proposals.pair.id)}`,
+      `?feito=${encodeURIComponent(corrected.id)}`,
+      `?feito=${encodeURIComponent(byAnother.id)}`,
+      `?feito=${encodeURIComponent(rejectedThenCorrected.id)}`,
+      `?feito=${encodeURIComponent(decided.confirmed.id)}`,
+      `?feito=${encodeURIComponent(decided.rejected.id)}`,
+      `?feito=${encodeURIComponent(undecidable.id)}`,
+    ]) {
+      expect([feito, await bodyAt(`/conferir${feito}`, records)]).toEqual([feito, plain]);
+    }
+    expect(plain).not.toMatch(/role="status"|done-line/);
+  });
+
+  it("says it above the quiet state when nothing waits any more", async () => {
+    const records: Records = {
+      ...queue(),
+      proposals: [decidedAs(item(), "confirmed", [pressed(item().id, "confirm")])],
+    };
+
+    expect(await mainAt(`/conferir?feito=${encodeURIComponent(item().id)}`, records)).toBe(
+      `<main id="conteudo"><h1 class="review-title">A conferir</h1>${doneLine("Decidido: Registrar.", at(item().id), itemQuestion)}` +
+        '<div class="sheet panel"><div class="empty-state"><p class="title">Nada a conferir.</p></div></div></main>',
+    );
+  });
+});
+
+/** `text` as a regular expression that matches it literally. */
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
 
 describe("the visual system: A conferir's rules", () => {
   it("sets the list at 380 px beside the detail, one column below 1100 px with the detail first", () => {
@@ -667,7 +968,7 @@ describe("the visual system: A conferir's rules", () => {
 
     expect(sheet).toContain("grid-template-columns: 380px minmax(0, 1fr)");
     expect(sheet).toContain(".q-list { grid-column: 1; grid-row: 1;");
-    expect(sheet).toContain(".q-detail { grid-column: 2; grid-row: 1;");
+    expect(sheet).toContain(".q-detail {\n  grid-column: 2; grid-row: 1;");
     const narrow = sheet.slice(sheet.indexOf("@media (max-width: 1099px) {\n  .queue"));
     expect(narrow).toMatch(
       /^@media \(max-width: 1099px\) \{\n {2}\.queue \{ grid-template-columns: minmax\(0, 1fr\); \}/,
@@ -684,5 +985,31 @@ describe("the visual system: A conferir's rules", () => {
     expect(sheet).toContain('.q-item[aria-current="true"] { background: var(--accent-soft); }');
     expect(sheet).toContain("width: 3px; background: var(--accent);");
     expect(sheet).toContain("background: var(--ask-soft); color: var(--ask); font: 500 12px/1 var(--font-num);");
+  });
+
+  it("keeps the bar of answers at the foot of the pane, the primary in the accent, the quiet one at the far end", () => {
+    const sheet = stylesheet();
+
+    expect(sheet).toContain(
+      ".q-detail {\n  grid-column: 2; grid-row: 1; min-width: 0; display: flex; flex-direction: column;",
+    );
+    expect(sheet).toContain("position: sticky; bottom: 0; z-index: 2;");
+    expect(sheet).toContain("margin: auto -32px -32px; padding: 16px 32px; background: var(--sheet);");
+    expect(sheet).toContain(".btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }");
+    expect(sheet).toContain(".btn.quiet { background: transparent; border-color: transparent; color: var(--accent);");
+    expect(sheet).toContain(".q-actions .btn.quiet { margin-left: auto; }");
+    const phone = sheet.slice(sheet.lastIndexOf("@media (max-width: 600px)"));
+    expect(phone).toContain("\n  .q-actions { margin: auto -16px -16px; padding: 12px 16px; }");
+    expect(phone).toContain("\n  .q-actions .btn { flex: 1 1 auto; }");
+  });
+
+  it("draws the line of what was decided in ink, as the prototype does, and the alert in the colour of what asks", () => {
+    const sheet = stylesheet();
+
+    expect(sheet).toContain("border-radius: var(--r-ctl); background: var(--ink); color: #fff; font-size: 14px;");
+    expect(sheet).toContain(".done-line a { min-width: 0; color: rgba(255, 255, 255, .78);");
+    expect(sheet).toContain(
+      "border-radius: var(--r-ctl); background: var(--ask-soft); color: var(--ask); font-size: 14px;",
+    );
   });
 });

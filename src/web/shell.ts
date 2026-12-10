@@ -1,8 +1,8 @@
 import { escapeHtml, type Icon, icon } from "./markup.ts";
 
 // The frame every page sits in: a rail with the product's name, the business, the navigation and the promise that
-// nothing is sent or paid from here; below 900 px, a bar at the top, the promise at the foot. No script. The shell is told
-// what to show; it reads no record.
+// nothing is sent or paid from here and the owner's decisions stay on this machine; below 900 px, a bar at the top, the
+// promise at the foot. No script. The shell is told what to show; it reads no record.
 
 type Item = { readonly screen: string; readonly label: string; readonly path: string; readonly icon: Icon };
 
@@ -52,7 +52,8 @@ export function shell(page: Page, { business, waiting }: Frame): string {
     `<nav aria-label="Principal"><ul class="nav">${items(main)}</ul>` +
     `<ul class="nav bottom">${items(bottom)}</ul></nav></header>` +
     `<main id="conteudo">${page.content}</main>` +
-    `<footer class="promise">${icon("lock")}<p>Só leitura: nada é enviado nem pago por aqui.</p></footer>` +
+    `<footer class="promise">${icon("lock")}<p>Nada é enviado nem pago por aqui. Suas decisões ficam neste ` +
+    "computador.</p></footer>" +
     "</body></html>\n"
   );
 }

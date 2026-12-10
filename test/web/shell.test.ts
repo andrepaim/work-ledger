@@ -7,7 +7,7 @@ import { emptyRecords, type Records } from "../../src/store/rows.ts";
 import { respond, type View } from "../../src/web/respond.ts";
 import { ledgerOf, owed } from "../core/support.ts";
 import { week } from "./money-support.ts";
-import { contents, friday, gif, holding, jpeg, pdf, png } from "./support.ts";
+import { contents, friday, gif, holding, jpeg, keys, pdf, png } from "./support.ts";
 
 // The records here are invented: the demonstration's Friday, whose ledger has a job, with the invented Friday's
 // documents and the invented week at the bank beside it, so that every kind of page the application has is there.
@@ -19,7 +19,7 @@ const fridayFiles = () =>
   holding({ [contents.gravel]: png, [contents.quote]: pdf, [contents.proof]: gif, [contents.late]: jpeg });
 
 /** The view of `business`, on the invented Saturday. */
-const viewOf = (business: string | undefined): View => ({ business, file: fridayFiles(), today: "2026-01-10" });
+const viewOf = (business: string | undefined): View => ({ business, file: fridayFiles(), today: "2026-01-10", keys });
 
 /** The answer to a GET of `address`, a path and maybe a query, of `records`, in the view of `business` when one is named. */
 const get = (address: string, records: Records = everything(), ...business: [string | undefined] | []) => {
@@ -64,7 +64,9 @@ function navigationOf(current: Screen, waiting = 1): string {
   );
 }
 
-const promise = `<footer class="promise">${lockIcon}<p>Só leitura: nada é enviado nem pago por aqui.</p></footer>`;
+const promise =
+  `<footer class="promise">${lockIcon}<p>Nada é enviado nem pago por aqui. Suas decisões ficam neste computador.</p>` +
+  "</footer>";
 
 /** The screen a page belongs to, by its address. */
 function screenOf(path: string): Screen {

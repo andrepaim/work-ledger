@@ -26,7 +26,7 @@ import {
   someQuery,
   week,
 } from "./money-support.ts";
-import { amountOf, itemProposal, mainOf, proposedItem, readingOf } from "./support.ts";
+import { amountOf, itemProposal, keys, mainOf, proposedItem, readingOf } from "./support.ts";
 
 // Hoje, served as the application serves it, for the invented week at the bank, the invented Friday's conversation and
 // documents, and invented proposals. The day given as today is the invented Saturday unless a test says otherwise.
@@ -39,7 +39,7 @@ const noFile = async () => ({ ok: false, refusal: "no files here" }) as const;
 async function wholePage(query: string, records: Records = recordsWith(week()), today = saturday): Promise<string> {
   const answer = await respond(
     records,
-    { business: undefined, file: noFile, today },
+    { business: undefined, file: noFile, today, keys },
     { method: "GET", path: "/", query },
   );
   expect(answer).toMatchObject({ status: 200, type: "text/html; charset=utf-8" });
@@ -55,7 +55,7 @@ async function homeAt(query: string, records: Records = recordsWith(week()), tod
 async function moneyAt(query: string, records: Records, today: string): Promise<string> {
   const answer = await respond(
     records,
-    { business: undefined, file: noFile, today },
+    { business: undefined, file: noFile, today, keys },
     { method: "GET", path: "/dinheiro", query },
   );
   return String(answer.body);

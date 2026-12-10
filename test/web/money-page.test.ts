@@ -20,7 +20,7 @@ import {
   someQuery,
   week,
 } from "./money-support.ts";
-import { amountOf, mainOf } from "./support.ts";
+import { amountOf, keys, mainOf } from "./support.ts";
 
 // The money page of the invented week, served as the application serves it. The day given as today is the invented
 // Saturday unless a test says otherwise. Every movement here is invented.
@@ -32,7 +32,7 @@ const noFile = async () => ({ ok: false, refusal: "no files here" }) as const;
 async function wholePage(query: string, records: Records = recordsWith(week()), today = saturday): Promise<string> {
   const answer = await respond(
     records,
-    { business: undefined, file: noFile, today },
+    { business: undefined, file: noFile, today, keys },
     { method: "GET", path: "/dinheiro", query },
   );
   expect(answer).toMatchObject({ status: 200, type: "text/html; charset=utf-8" });
@@ -379,7 +379,7 @@ describe("accept-money-screen: the page lists the period's movements and says wh
     for (const path of ["/dinheiro/", "/dinheiro/movimentos", "/Dinheiro"]) {
       const answer = await respond(
         recordsWith(week()),
-        { business: undefined, file: noFile, today: saturday },
+        { business: undefined, file: noFile, today: saturday, keys },
         { method: "GET", path, query: "" },
       );
       expect(answer.status).toBe(404);

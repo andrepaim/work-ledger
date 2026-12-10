@@ -1,10 +1,13 @@
+import { randomBytes } from "node:crypto";
 import { createServer, type IncomingMessage } from "node:http";
 import type { AddressInfo } from "node:net";
+import type { Readable } from "node:stream";
 import { dayIn, jobTimeZone } from "../core/days.ts";
 import { refused } from "../core/outcome.ts";
 import type { Store } from "../store/store.ts";
+import { askedOf, bodyLimit, decided, decisionAnswer, decisionAt, refusedUnread, tooLarge } from "./decision.ts";
 import type { Fonts } from "./fonts.ts";
-import { type FileReader, type Response, respond } from "./respond.ts";
+import { type FileReader, type Response, respond, type View } from "./respond.ts";
 
 /** The application while it is serving. */
 export type Running = {
@@ -15,8 +18,9 @@ export type Running = {
 /**
  * What `serve` serves: the business whose view a job's summary shows, when one is named; the port; how to read a kept
  * file by its hash, without which no file is found; the fonts, read once by the program that starts it, without
- * which no font is found and the pages show the fonts of the system; and the clock, read once for each request, by
- * default the machine's.
+ * which no font is found and the pages show the fonts of the system; the clock, read once for each request, by
+ * default the machine's; and the secret of this run, which the forms of its pages carry and a decision must bring
+ * back, by default 32 random bytes made as it starts, written in hexadecimal: a test fixes it.
  */
 export type ServeOptions = {
   readonly business?: string | undefined;
@@ -24,18 +28,21 @@ export type ServeOptions = {
   readonly file?: FileReader;
   readonly fonts?: Fonts;
   readonly now?: () => Date;
+  readonly secret?: string;
 };
 
 const plain = "text/plain; charset=utf-8";
 
 /**
  * Serves the records of `store` as `options.business` sees them, and the kept files `options.file` reads, on the
- * loopback address only. A `port` of 0 takes any free port; `url` says which.
+ * loopback address only, and takes the decisions of A conferir sent from its own pages. A `port` of 0 takes any free
+ * port; `url` says which.
  */
 export function serve(store: Store, options: ServeOptions): Promise<Running> {
+  const secret = options.secret ?? randomBytes(32).toString("hex");
   const server = createServer((request, response) => {
     const { port } = server.address() as AddressInfo;
-    void answerTo(request, port, store, options).then((answer) => {
+    void answerTo(request, port, store, { ...options, secret }).then((answer) => {
       response.writeHead(answer.status, headersOf(answer));
       response.end(answer.body);
     });
@@ -53,12 +60,15 @@ export function serve(store: Store, options: ServeOptions): Promise<Running> {
 }
 
 /**
- * The headers of an answer. Every one tells the browser not to guess its type or send a referrer, and closes the
- * connection; none but a font may be kept, and a font, which never changes under its name, for a day. A page or another
- * text may load nothing but the application's own stylesheet, fonts and images, and its PDF in a frame, and may send a
- * form only to the application, as the money page sends the days of its period. A kept file is a PNG, a JPEG or a
- * PDF, which runs no script of the page, and carries no content security policy: one that sandboxes it keeps Chrome
- * from showing a PDF at all.
+ * The headers of an answer. Every one tells the browser not to guess its type, and closes the connection; none but a
+ * font may be kept, and a font, which never changes under its name, for a day. An answer that sends the browser on says
+ * where to. A page or another text may load nothing but the application's own stylesheet, fonts and images, and its PDF
+ * in a frame, may send a form only to the application, as the money page sends the days of its period and A conferir a
+ * decision, and may be shown in no frame, so that no other page can lay itself over a button; it sends a referrer to
+ * the application only, never to another site, since with none at all the browser sends a form's `Origin` as `null`
+ * and no decision could be told as coming from the application's page. A kept file or a font sends no referrer. A kept
+ * file is a PNG, a JPEG or a PDF, which runs no script of the page, and carries no content security policy: one that
+ * sandboxes it keeps Chrome from showing a PDF at all.
  */
 function headersOf(answer: Response): Readonly<Record<string, string>> {
   const always = {
@@ -67,42 +77,104 @@ function headersOf(answer: Response): Readonly<Record<string, string>> {
     "referrer-policy": "no-referrer",
     "cache-control": answer.type === "font/woff2" ? "max-age=86400" : "no-store",
     connection: "close",
+    ...(answer.location === undefined ? {} : { location: answer.location }),
   };
   return typeof answer.body === "string"
     ? {
         ...always,
+        "referrer-policy": "same-origin",
         "content-security-policy":
           "default-src 'none'; style-src 'self'; font-src 'self'; img-src 'self'; frame-src 'self'; " +
-          "base-uri 'none'; form-action 'self'",
+          "base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
       }
     : always;
 }
 
 /**
  * Answers only a request addressed to this application by its own name. A page of another site that points a name
- * of its own at this machine is refused before anything is read.
+ * of its own at this machine is refused before anything is read. A POST to a proposal's address is a decision; every
+ * other request is answered by `respond`, which refuses all but a GET.
  */
 async function answerTo(
   request: IncomingMessage,
   port: number,
   store: Store,
-  options: ServeOptions,
+  options: ServeOptions & { readonly secret: string },
 ): Promise<Response> {
-  const { host } = request.headers;
-  if (host !== `127.0.0.1:${port}` && host !== `localhost:${port}`) {
+  const host = [`127.0.0.1:${port}`, `localhost:${port}`].find((name) => name === request.headers.host);
+  if (host === undefined) {
     return { status: 403, type: plain, body: "Endereço não permitido." };
   }
   try {
     const { pathname, search } = new URL(String(request.url), "http://localhost");
-    const now = options.now ?? (() => new Date());
-    const view = {
+    const now = (options.now ?? (() => new Date()))().toISOString();
+    const view: View = {
       business: options.business,
       file: options.file ?? (async () => refused(undefined)),
       fonts: options.fonts,
-      today: dayIn(now().toISOString(), jobTimeZone),
+      today: dayIn(now, jobTimeZone),
+      keys: { secret: options.secret, decisionId: randomBytes(16).toString("hex") },
     };
+    const decision = request.method === "POST" ? decisionAt(pathname) : undefined;
+    if (decision !== undefined) {
+      return await decisionAnswerTo(request, { host, encoded: decision, query: search, at: now }, store, view);
+    }
     return await respond(store.read(), view, { method: String(request.method), path: pathname, query: search });
   } catch {
     return { status: 500, type: plain, body: "Erro interno." };
   }
+}
+
+/**
+ * The answer to a decision: refused before its body is read when it does not come from the application's own page or
+ * holds no form, and when its body grows past `bodyLimit`, reading no further; refused when its form is not this
+ * page's or is malformed; and only then decided, in one transaction of the store that reads, decides and writes.
+ */
+async function decisionAnswerTo(
+  request: IncomingMessage,
+  asked: { readonly host: string; readonly encoded: string; readonly query: string; readonly at: string },
+  store: Store,
+  view: View,
+): Promise<Response> {
+  const { host, encoded, query, at } = asked;
+  const { origin, "sec-fetch-site": fetchSite, "content-type": contentType } = request.headers;
+  const unread = refusedUnread({ host, origin, fetchSite, contentType });
+  if (unread !== undefined) {
+    return unread;
+  }
+  const body = await bodyOf(request);
+  if (body === undefined) {
+    return tooLarge;
+  }
+  const form = askedOf({ encoded, query, body }, view.keys.secret, at);
+  if (!form.ok) {
+    return form.refusal;
+  }
+  return decisionAnswer(
+    store.change((records) => decided(records, form.value)),
+    form.value,
+    view,
+  );
+}
+
+/**
+ * The body of `request` once it ends; none as soon as it holds more than `bodyLimit` bytes, the request paused so that
+ * nothing more of it is read while the answer is sent; and failing when the request does, as when it is cut off before
+ * its end, so that no answer waits for it for ever.
+ */
+export function bodyOf(request: Readable): Promise<Uint8Array | undefined> {
+  return new Promise((resolve, reject) => {
+    const parts: Buffer[] = [];
+    let size = 0;
+    request.on("data", (part: Buffer) => {
+      size += part.length;
+      parts.push(part);
+      if (size > bodyLimit) {
+        request.pause();
+        resolve(undefined);
+      }
+    });
+    request.on("end", () => resolve(Buffer.concat(parts)));
+    request.on("error", reject);
+  });
 }

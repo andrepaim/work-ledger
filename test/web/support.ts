@@ -171,3 +171,6 @@ export function withoutIcons(page: string): string {
 export function mainOf(page: string): string {
   return withoutIcons(page.slice(page.indexOf('<main id="conteudo">'), page.indexOf("</main>") + "</main>".length));
 }
+
+/** What the forms of the pages carry in these tests: an invented secret of the run, and an invented id of the decision. */
+export const keys = { secret: "invented-secret-of-this-run", decisionId: "invented-decision-1" } as const;

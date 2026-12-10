@@ -3,16 +3,16 @@ import { demoBusiness, friday } from "../../src/demo/friday.ts";
 import { emptyRecords, type Records } from "../../src/store/store.ts";
 import { respond } from "../../src/web/respond.ts";
 import { bought, ledgerOf, owed, paid } from "../core/support.ts";
-import { amountOf, mainOf } from "./support.ts";
+import { amountOf, keys, mainOf } from "./support.ts";
 
 const noFile = async () => ({ ok: false, refusal: "no files here" }) as const;
 
 const get = (path: string, records: Records = friday, business = demoBusiness) =>
-  respond(records, { business, file: noFile, today: "2026-01-10" }, { method: "GET", path, query: "" });
+  respond(records, { business, file: noFile, today: "2026-01-10", keys }, { method: "GET", path, query: "" });
 
 /** The answer to a GET of `path` of the invented Friday when no business is named. */
 const unnamed = (path: string) =>
-  respond(friday, { business: undefined, file: noFile, today: "2026-01-10" }, { method: "GET", path, query: "" });
+  respond(friday, { business: undefined, file: noFile, today: "2026-01-10", keys }, { method: "GET", path, query: "" });
 
 const of = (ledger: Records["ledger"]): Records => ({ ...emptyRecords, ledger });
 
@@ -200,7 +200,7 @@ describe("requests the application does not serve", () => {
     expect(
       await respond(
         friday,
-        { business: demoBusiness, file: noFile, today: "2026-01-10" },
+        { business: demoBusiness, file: noFile, today: "2026-01-10", keys },
         { method: "POST", path: "/", query: "" },
       ),
     ).toEqual({

@@ -1,5 +1,6 @@
 import { type DocumentType, documentTypeOf } from "../core/document-type.ts";
 import type { Outcome } from "../core/outcome.ts";
+import type { Proposal } from "../core/proposals.ts";
 import { jobs, jobTotals } from "../core/totals.ts";
 import { waitingByKind } from "../core/waiting.ts";
 import type { Records } from "../store/rows.ts";
@@ -11,18 +12,26 @@ import { moneyPage } from "./money-page.ts";
 import { moneyQueryOf } from "./money-query.ts";
 import { jobsPage, notFoundPage, summaryPage } from "./pages.ts";
 import { periodQueryOf } from "./period-query.ts";
-import { reviewPage } from "./review-page.ts";
-import { reviewFilterOf } from "./review-query.ts";
+import { type FormKeys, reviewPage } from "./review-page.ts";
+import { reviewDoneOf, reviewFilterOf } from "./review-query.ts";
 import { type Frame, type Page, shell } from "./shell.ts";
 import { stylesheet } from "./stylesheet.ts";
 
 /** A request: its method, its path and its query, `?periodo=mes` or empty, as the address writes them. */
 export type Request = { readonly method: string; readonly path: string; readonly query: string };
 
-/** An answer: a page or another text, the bytes of a kept file with the type its content shows, or a font's. */
+/**
+ * An answer: a page or another text, with the address it sends the browser on to when there is one; the bytes of a kept
+ * file with the type its content shows; or a font's.
+ */
 export type Response =
-  | { readonly status: number; readonly type: string; readonly body: string }
-  | { readonly status: 200; readonly type: DocumentType | "font/woff2"; readonly body: Uint8Array };
+  | { readonly status: number; readonly type: string; readonly body: string; readonly location?: string }
+  | {
+      readonly status: 200;
+      readonly type: DocumentType | "font/woff2";
+      readonly body: Uint8Array;
+      readonly location?: never;
+    };
 
 /**
  * How the application reads a kept file, by the SHA-256 of its content: its bytes when the file is there and its
@@ -32,14 +41,15 @@ export type FileReader = (hash: string) => Promise<Outcome<Uint8Array, unknown>>
 
 /**
  * What the application shows: the business whose view a job's summary is, when one is named, the kept files, the
- * fonts, without which no font is found, and the day it is in the job's time zone, `YYYY-MM-DD`, on which the periods
- * the owner picks end.
+ * fonts, without which no font is found, the day it is in the job's time zone, `YYYY-MM-DD`, on which the periods the
+ * owner picks end, and what a form of the page carries: the secret of this run and a new id for the decision it sends.
  */
 export type View = {
   readonly business: string | undefined;
   readonly file: FileReader;
   readonly fonts?: Fonts | undefined;
   readonly today: string;
+  readonly keys: FormKeys;
 };
 
 const html = "text/html; charset=utf-8";
@@ -50,7 +60,7 @@ export async function respond(records: Records, view: View, request: Request): P
     return { status: 405, type: "text/plain; charset=utf-8", body: "Método não permitido." };
   }
   const { path } = request;
-  const frame: Frame = { business: view.business, waiting: waitingByKind(records.proposals).total };
+  const frame = frameOf(records, view);
   if (path === "/estilo.css") {
     return { status: 200, type: "text/css; charset=utf-8", body: stylesheet() };
   }
@@ -62,11 +72,11 @@ export async function respond(records: Records, view: View, request: Request): P
     return page(frame, homePage(records, periodQueryOf(request.query, view.today), view.today));
   }
   if (path === "/conferir") {
-    return page(frame, reviewPage(records, reviewFilterOf(request.query), undefined));
+    return page(frame, reviewPage(records, reviewOf(request.query, undefined), view.keys));
   }
   const reviewed = after(path, "/conferir/");
   if (reviewed !== undefined) {
-    return reviewAnswer(records, frame, reviewed, request.query);
+    return reviewAnswer(records, view, frame, reviewed, request.query);
   }
   if (path === "/obras") {
     return page(frame, jobsPage(view.business === undefined ? undefined : jobs(records.ledger)));
@@ -88,13 +98,24 @@ export async function respond(records: Records, view: View, request: Request): P
   return summaryAnswer(records, view, frame, path);
 }
 
-/** `content` as a page of the application, in its shell. */
-function page(frame: Frame, content: Page): Response {
-  return { status: 200, type: html, body: shell(content, frame) };
+/** What the shell of every page shows of `records` and `view`: the business, and how many decisions wait. */
+export function frameOf(records: Records, view: View): Frame {
+  return { business: view.business, waiting: waitingByKind(records.proposals).total };
 }
 
-function notFound(frame: Frame): Response {
-  return { status: 404, type: html, body: shell(notFoundPage(), frame) };
+/** `content` as a page of the application, in its shell, with `status`, by default 200. */
+export function page(frame: Frame, content: Page, status = 200): Response {
+  return { status, type: html, body: shell(content, frame) };
+}
+
+/** The page not found. */
+export function notFound(frame: Frame): Response {
+  return page(frame, notFoundPage(), 404);
+}
+
+/** What the address of A conferir, with the query `search`, asks to show, with `shown` in the detail. */
+function reviewOf(search: string, shown: Proposal | undefined) {
+  return { filter: reviewFilterOf(search), shown, done: reviewDoneOf(search), alert: undefined };
 }
 
 /** The bytes of the font `name`, as the application was given them; none when it was given no font. */
@@ -103,7 +124,7 @@ function fontAnswer(view: View, frame: Frame, name: FontName): Response {
 }
 
 /** What follows `prefix` in `path`, if the path starts with it. */
-function after(path: string, prefix: string): string | undefined {
+export function after(path: string, prefix: string): string | undefined {
   return path.startsWith(prefix) ? path.slice(prefix.length) : undefined;
 }
 
@@ -111,10 +132,12 @@ function after(path: string, prefix: string): string | undefined {
  * A conferir showing the proposal whose id `encoded` writes through `encodeURIComponent`, listing what `query` asks; not
  * found when it names no proposal, or cannot be decoded.
  */
-function reviewAnswer(records: Records, frame: Frame, encoded: string, query: string): Response {
+function reviewAnswer(records: Records, view: View, frame: Frame, encoded: string, query: string): Response {
   const id = decoded(encoded);
   const proposal = records.proposals.find((each) => each.id === id);
-  return proposal === undefined ? notFound(frame) : page(frame, reviewPage(records, reviewFilterOf(query), proposal));
+  return proposal === undefined
+    ? notFound(frame)
+    : page(frame, reviewPage(records, reviewOf(query, proposal), view.keys));
 }
 
 /** The page of the document whose content is `hash`, between the documents before and after it in the list. */
@@ -165,7 +188,7 @@ function summaryAnswer(records: Records, view: View, frame: Frame, path: string)
 }
 
 /** The text a part of an address writes through `encodeURIComponent`, when it can be decoded. */
-function decoded(encoded: string): string | undefined {
+export function decoded(encoded: string): string | undefined {
   try {
     return decodeURIComponent(encoded);
   } catch {
