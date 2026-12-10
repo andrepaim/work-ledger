@@ -248,6 +248,8 @@ function documents(): string {
 .sheet.table.near > table th { border-top: 1px solid var(--rule); }
 .sheet.table.near > table + .note { padding-top: 12px; border-top: 1px solid var(--rule); }
 .near .note { margin-top: 8px; }
+.near > .note.unlike { margin: 0 0 4px; }
+.sheet.table.near > .note.unlike { padding-bottom: 0; }
 span.near { display: block; margin-top: 2px; font-size: 12px; color: var(--ink-2); }
 span.near .tag { height: 18px; margin-left: 4px; }
 span.paid { display: block; margin-top: 2px; font-size: 12px; color: var(--ink); }

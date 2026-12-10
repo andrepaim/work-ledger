@@ -51,9 +51,10 @@ export type MovementRefusal =
   | SideRefusal;
 
 /**
- * Why a payment of a document was refused: the movement is not among the document's candidates (`nearMovements`); a
- * payment the ledger holds names the document already; the movement cannot pay it (`MovementRefusal`); or the proposal
- * could not be made or confirmed, as `suggest` and `decide` say.
+ * Why a payment of a document was refused: the movement is not among the document's candidates (`nearMovements`),
+ * looked for by what was registered from it when the ledger holds an item of it (`lookedFor`); a payment the ledger
+ * holds names the document already; the movement cannot pay it (`MovementRefusal`); or the proposal could not be made
+ * or confirmed, as `suggest` and `decide` say.
  */
 export type PayRefusal =
   | { readonly reason: "not-a-candidate" }
@@ -144,8 +145,8 @@ function holderOf(entries: readonly Someone[], reading: Reading, movement: Movem
  * they are whenever it is asked (`paymentJob`), confirmed by the bank and shown by that one document; and the change
  * that links the movement as its bank evidence, under `bankEvidenceId` of the movement; then confirms it, against its
  * first version, under the request's id; all, or none. Refused, changing nothing, when the movement is not among the
- * document's candidates (`nearMovements`, in `paying.zone`); when a payment the ledger holds names the document
- * already (`documentPayment`); when `payees` refuses; and when `suggest` or `decide` refuses.
+ * document's candidates (`nearMovements`, on the books' ledger, in `paying.zone`); when a payment the ledger holds
+ * names the document already (`documentPayment`); when `payees` refuses; and when `suggest` or `decide` refuses.
  */
 export function payDocument(
   books: Books,
@@ -153,7 +154,7 @@ export function payDocument(
   paying: Paying,
 ): Outcome<Books, PayRefusal> {
   const { record, movement: key, request, author, at, zone } = paying;
-  const candidate = nearMovements(books.bank, record, zone)?.candidates.find(
+  const candidate = nearMovements(books.bank, books.ledger, record, zone)?.candidates.find(
     ({ row: { movement } }) => movement.source === key.source && movement.transaction === key.transaction,
   );
   if (candidate === undefined || record.state !== "read") {

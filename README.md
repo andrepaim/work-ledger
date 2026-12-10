@@ -191,7 +191,10 @@ beside what the model read from it, with the messages that brought it and the it
 is named, never by their id, and links to their page under *Pessoas*. A receipt or a proof of payment read with its
 total and its date shows, under *Movimentos parecidos no banco*, the bank's movements of exactly its total within three days of its date,
 those of the same name as its receiver or payer first, and whether the bank was imported for those days: candidates to
-look at, none called its payment until you say which one is. Under each, *É este o pagamento* records, as a proposal
+look at, none called its payment until you say which one is. Once the item read from a receipt is confirmed or
+corrected, the receipt is looked for by the amount and the day recorded instead, here, under *Parece com* and when it is
+paid, the section's first line saying so when they are not what was read; an item recorded with no day leaves the
+receipt with no such section. Under each, *É este o pagamento* records, as a proposal
 confirmed by you in one transaction, the payment from the business to the other side, or to the business when the money
 came in, of the movement's amount, shown by the document and confirmed by that movement, recording the other side in
 *Pessoas* first when nobody has them yet, which the line above the button then says; a movement that cannot be chosen,

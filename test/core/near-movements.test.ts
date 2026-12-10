@@ -4,7 +4,15 @@ import { type Bank, emptyBank, type ImportRequest, type Movement, recordImport }
 import { daysBetween, jobTimeZone } from "../../src/core/days.ts";
 import { movementDay, movementPayments } from "../../src/core/document-payments.ts";
 import type { ReadingRecord } from "../../src/core/kept-readings.ts";
-import { type BankEvidence, emptyLedger, type Ledger, ownSide, type Payment } from "../../src/core/ledger.ts";
+import {
+  type BankEvidence,
+  emptyLedger,
+  type Item,
+  type Ledger,
+  ownSide,
+  type Payment,
+} from "../../src/core/ledger.ts";
+import { lookedFor } from "../../src/core/looked-for.ts";
 import { centavos } from "../../src/core/money.ts";
 import { moneyMoved } from "../../src/core/money-moved.ts";
 import { type Candidate, nearDays, nearDocuments, nearMovements } from "../../src/core/near-movements.ts";
@@ -77,7 +85,8 @@ function coveredBy(...ranges: readonly (readonly [string, string])[]): Bank {
 const transactionsOf = (candidates: readonly Candidate[] | undefined) =>
   candidates?.map(({ row }) => row.movement.transaction);
 
-const near = (bank: Bank, record: ReadingRecord = document()) => nearMovements(bank, record, jobTimeZone);
+const near = (bank: Bank, record: ReadingRecord = document(), ledger: Ledger = emptyLedger) =>
+  nearMovements(bank, ledger, record, jobTimeZone);
 
 describe("accept-near-movements: a receipt or a proof read with a total and a date has the bank's movements near it", () => {
   it("looks at receipts and proofs of payment read with their total and their date", () => {
@@ -144,7 +153,7 @@ describe("accept-near-movements: a receipt or a proof read with a total and a da
 
     expect(transactionsOf(near(bank)?.candidates)).toEqual(["late"]);
     expect(near(bank)?.candidates.map(({ row }) => row.day)).toEqual(["2026-01-24"]);
-    expect(transactionsOf(nearMovements(bank, document(), "UTC")?.candidates)).toEqual(["early"]);
+    expect(transactionsOf(nearMovements(bank, emptyLedger, document(), "UTC")?.candidates)).toEqual(["early"]);
   });
 
   it("leaves nothing out for being between the owner's own accounts, and leaves out what the bank no longer brings", () => {
@@ -265,6 +274,7 @@ describe("accept-near-movements: what the bank kept says of the days near a docu
       candidates: [],
       covered: "none",
       importedTo: undefined,
+      unlikeReading: [],
     });
   });
 
@@ -370,6 +380,165 @@ describe("accept-near-movements: properties of the movements near a document", (
     fc.assert(
       fc.property(someMovements, notPaying, (movements, changes) => {
         expect(near(bankOf(movements), document(changes))).toBeUndefined();
+      }),
+    );
+  });
+});
+
+/** An item registered from the document `content`, the receipt's by default, of `amount` centavos and on `day`. */
+const registered = (amount: number, day: string | undefined, content = hash, id = `item:${content}`): Item => ({
+  id,
+  job: "cozinha",
+  amount: centavos(amount),
+  description: "Brita 2 m³",
+  day,
+  supplierName: undefined,
+  supplierTaxNumber: undefined,
+  evidence: [content],
+});
+
+/** A ledger of `items`, in order, and nothing else. */
+const holdingItems = (...items: readonly Item[]): Ledger => ({ ...emptyLedger, items });
+
+/** What `record`, the receipt by default, is looked for by at the bank, on `ledger`; nothing for a file not read. */
+const sought = (ledger: Ledger, record: ReadingRecord = document()) =>
+  record.state === "read" ? lookedFor(ledger, record.hash, record.reading) : undefined;
+
+const otherContent = "b".repeat(64);
+
+describe("accept-near-by-registered: a document is looked for at the bank by what was registered from it", () => {
+  it("looks for a document by the total and the date read while the ledger holds no item that has it in its evidence", () => {
+    const other = holdingItems(registered(490_00, "2026-01-23", otherContent));
+
+    for (const ledger of [emptyLedger, other]) {
+      expect(sought(ledger)).toEqual({ amount: 2_020_00, day: "2026-01-21" });
+      expect(sought(ledger, document({ date: absent }))).toEqual({ amount: 2_020_00, day: undefined });
+      expect(sought(ledger, document({ total: unreadable }))).toEqual({ amount: undefined, day: "2026-01-21" });
+    }
+  });
+
+  it("looks for it by the amount and the day of the first item, in the ledger's order, that has it in its evidence", () => {
+    const first = { ...registered(490_00, "2026-01-23"), evidence: [otherContent, hash] };
+    const ledger = holdingItems(
+      registered(1_00, "2026-01-02", otherContent),
+      first,
+      registered(500_00, "2026-01-24", hash, "second"),
+    );
+
+    expect(sought(ledger)).toEqual({ amount: 490_00, day: "2026-01-23" });
+    expect(sought(holdingItems(registered(490_00, undefined)))).toEqual({ amount: 490_00, day: undefined });
+  });
+
+  it("finds the movements of the item's amount within three days of the item's day, saying what differs from what was read", () => {
+    const bank = bankOf([
+      moved("read", 21),
+      moved("registered", 26, { amount: centavos(2_030_00) }),
+      moved("registered-far", 21, { amount: centavos(2_030_00) }),
+    ]);
+    const found = near(bank, document(), holdingItems(registered(2_030_00, "2026-01-25")));
+
+    expect(transactionsOf(found?.candidates)).toEqual(["registered"]);
+    expect(found).toMatchObject({
+      total: 2_030_00,
+      date: "2026-01-25",
+      window: { from: "2026-01-22", to: "2026-01-28" },
+      unlikeReading: [
+        { field: "amount", read: 2_020_00 },
+        { field: "day", read: "2026-01-21" },
+      ],
+    });
+    expect(found?.candidates[0]?.daysAfter).toBe(1);
+  });
+
+  it("says only the amount, only the day, or nothing differs, as each does", () => {
+    const unlike = (amount: number, day: string) =>
+      near(emptyBank, document(), holdingItems(registered(amount, day)))?.unlikeReading;
+
+    expect(unlike(2_030_00, "2026-01-21")).toEqual([{ field: "amount", read: 2_020_00 }]);
+    expect(unlike(2_020_00, "2026-01-22")).toEqual([{ field: "day", read: "2026-01-21" }]);
+    expect(unlike(2_020_00, "2026-01-21")).toEqual([]);
+  });
+
+  it("gives no window, so nothing, for an item whose day was emptied, though a date was read", () => {
+    const bank = bankOf([moved("read", 21)]);
+
+    expect(near(bank, document(), holdingItems(registered(2_020_00, undefined)))).toBeUndefined();
+  });
+
+  it("looks by the item for a receipt read with no date or no total, saying that none was read", () => {
+    const bank = bankOf([moved("read", 21)]);
+    const ledger = holdingItems(registered(2_020_00, "2026-01-21"));
+    const undated = near(bank, document({ date: absent }), ledger);
+    const unsummed = near(bank, document({ total: unreadable }), ledger);
+
+    expect(transactionsOf(undated?.candidates)).toEqual(["read"]);
+    expect(undated?.unlikeReading).toEqual([{ field: "day", read: undefined }]);
+    expect(transactionsOf(unsummed?.candidates)).toEqual(["read"]);
+    expect(unsummed?.unlikeReading).toEqual([{ field: "amount", read: undefined }]);
+  });
+
+  it("keeps the kind and the names read: a quote or a file not read has none, a proof has them, the name compared is the one read", () => {
+    const bank = bankOf([moved("named", 22, { amount: centavos(2_030_00), counterparty: "DEPOSITO CENTRAL" })]);
+    const ledger = holdingItems(registered(2_030_00, "2026-01-22"));
+    const failed: ReadingRecord = {
+      hash,
+      state: "failed",
+      problem: "answer-not-json",
+      field: undefined,
+      model: "invented-model-a",
+      at: "2026-01-22T10:00:00.000Z",
+    };
+
+    expect(near(bank, document({ kind: { state: "read", value: "quote", excerpt: "x" } }), ledger)).toBeUndefined();
+    expect(near(bank, failed, ledger)).toBeUndefined();
+    expect(
+      near(bank, document({ kind: { state: "read", value: "payment-proof", excerpt: "PIX" } }), ledger)?.candidates,
+    ).toMatchObject([{ sameName: true }]);
+  });
+});
+
+/** An item of the receipt, of an amount some movements have and of a day of January 2026 or none. */
+const someItem = fc
+  .record({
+    amount: fc.constantFrom(2_020_00, 2_020_01, 480_00),
+    day: fc.option(fc.integer({ min: 1, max: 31 }), { nil: undefined }),
+  })
+  .map(({ amount, day }) =>
+    registered(amount, day === undefined ? undefined : `2026-01-${String(day).padStart(2, "0")}`),
+  );
+
+describe("accept-near-by-registered: properties of looking for a document by what was registered from it", () => {
+  it("finds, for any reading and any item registered from it, what a reading that had the item's amount and day finds", () => {
+    fc.assert(
+      fc.property(someMovements, someDocument, someItem, (movements, { record, total, date }, item) => {
+        const bank = bankOf(movements);
+        const ledger = holdingItems(registered(2_020_00, date, otherContent), item);
+        const found = near(bank, record, ledger);
+        const asIf = near(
+          bank,
+          document({
+            total: { state: "read", value: item.amount, excerpt: "x" },
+            date: item.day === undefined ? absent : { state: "read", value: item.day, excerpt: item.day },
+          }),
+        );
+        const unlike = [
+          ...(item.amount === total ? [] : [{ field: "amount", read: total }]),
+          ...(item.day === date ? [] : [{ field: "day", read: date }]),
+        ];
+
+        expect(found === undefined ? undefined : { ...found, unlikeReading: [] }).toEqual(asIf);
+        expect(found?.unlikeReading).toEqual(item.day === undefined ? undefined : unlike);
+      }),
+    );
+  });
+
+  it("finds what it found before for a document no item of the ledger has in its evidence", () => {
+    fc.assert(
+      fc.property(someMovements, someDocument, someItem, (movements, { record }, item) => {
+        const bank = bankOf(movements);
+        const ledger = holdingItems({ ...item, evidence: [otherContent] });
+
+        expect(near(bank, record, ledger)).toEqual(near(bank, record));
       }),
     );
   });
@@ -491,6 +660,45 @@ describe("accept-near-documents: properties of the documents near a movement", (
   });
 });
 
+describe("accept-near-by-registered: a movement has the documents it is near by what was registered from them", () => {
+  it("puts a document near the movements of its item's amount and day, with the item's day, and no longer near those of what was read", () => {
+    const bank = bankOf([moved("read", 21), moved("registered", 23, { amount: centavos(2_030_00) })]);
+    const record = document();
+    const documents = documentsNear(bank, [record], holdingItems(registered(2_030_00, "2026-01-23")));
+
+    expect(documents(saldo("registered"))).toEqual([{ record, date: "2026-01-23" }]);
+    expect(documents(saldo("read"))).toEqual([]);
+    expect(documentsNear(bank, [record])(saldo("read"))).toEqual([{ record, date: "2026-01-21" }]);
+  });
+
+  it("puts a document among a movement's documents if and only if the movement is among the document's, whatever items are registered", () => {
+    const someItems = fc.array(
+      fc.record({ document: fc.integer({ min: 0, max: 5 }), item: someItem }).map(({ document: n, item }) => ({
+        ...item,
+        evidence: [documentNumber(n).hash],
+      })),
+      { maxLength: 4 },
+    );
+    fc.assert(
+      fc.property(someMovements, someDocuments, someItems, (movements, readings, items) => {
+        const bank = bankOf(movements);
+        const ledger = holdingItems(...items.map((item, index) => ({ ...item, id: `item-${index}` })));
+        const documents = documentsNear(bank, readings, ledger);
+        for (const { movement } of moneyMoved(bank, undefined, jobTimeZone).rows) {
+          const holding = readings.flatMap((record) => {
+            const found = near(bank, record, ledger);
+            return found?.candidates.some(({ row }) => row.movement.transaction === movement.transaction)
+              ? [{ record, date: found.date }]
+              : [];
+          });
+
+          expect(documents(movement)).toEqual(holding);
+        }
+      }),
+    );
+  });
+});
+
 /** A payment of R$ 2.020,00 from the business's own side under `id`, naming `documents`, unless `fields` say. */
 const payment = (id: string, documents: readonly string[] = [], fields: Partial<Payment> = {}): Payment => ({
   id,
@@ -543,6 +751,25 @@ describe("accept-movement-pays: what a movement pays, as one lookup for all the 
         { hash: failed.hash, record: failed, date: undefined },
       ],
     });
+  });
+
+  it("accept-near-by-registered: gives a paid document the day it is looked for by: its registered item's, or none when that item has none", () => {
+    const first = documentNumber(1);
+    const undated = documentNumber(3, { date: absent });
+    const ledger = {
+      ...ledgerWith([payment("paid", [first.hash, undated.hash, hash])], [link("l", "paid", "t")]),
+      items: [
+        registered(2_020_00, "2026-01-23", first.hash),
+        registered(2_020_00, "2026-01-24", undated.hash),
+        registered(2_020_00, undefined, hash),
+      ],
+    };
+
+    expect(movementPayments(ledger, [first, undated, document()])(saldo("t"))?.documents).toEqual([
+      { hash: first.hash, record: first, date: "2026-01-23" },
+      { hash: undated.hash, record: undated, date: "2026-01-24" },
+      { hash, record: document(), date: undefined },
+    ]);
   });
 
   it("gives a payment that names no document with none", () => {

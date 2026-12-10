@@ -344,15 +344,16 @@ function readingOf(document: KeptDocument | undefined): string {
  * What the bank has near an item's document, as one line of its evidence: when a payment of `ledger` names the
  * document (`documentPayment`), that it was paid, or received when the business's own side did not pay it, on the day
  * in São Paulo of its movement when the bank keeps one, linking to the payment on the document's page; else how many
- * movements of its total are near its date, linking to them there; that there is none, when the bank covers every day
- * near it; or that the bank was not imported for its date. Nothing when the document is not kept or has no such
- * movements by its nature.
+ * movements of the amount it is looked for by are near the day it is looked for by (`nearMovements`, on `ledger`, so
+ * by what was registered from it once its item is in the ledger), linking to them there; that there is none, when the
+ * bank covers every day near it; or that the bank was not imported for that day. Nothing when the document is not kept
+ * or has no such movements by its nature.
  */
 function nearLine(document: KeptDocument | undefined, bank: Bank, ledger: Ledger): string {
   if (document === undefined) {
     return "";
   }
-  const near = nearMovements(bank, document.record, jobTimeZone);
+  const near = nearMovements(bank, ledger, document.record, jobTimeZone);
   if (near === undefined) {
     return "";
   }

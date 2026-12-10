@@ -108,21 +108,24 @@ function paidView(records: Records, { payment, evidence }: DocumentPayment, plac
 }
 
 /**
- * The movements near the document, none when it has none by its nature: the movements of its total near its date in the
- * money page's table, each with how far its day is from the document's and whether its name is the same, never called
- * the payment, then the button that says it paid the document, or why it cannot; or that there is none; then, when the
- * imports did not cover all the days, that part of them was not imported, up to which day when it is the last ones.
- * When the imports covered none of the days and no movement is there, it says only that the bank was not imported, for
- * the date when it was for other days. `place` is the attribute of the place, when the section holds it.
+ * The movements near the document, none when it has none by its nature (`nearMovements`, looked for by what was
+ * registered from it when an item of the ledger has it in its evidence): first, when what it was looked for by is not
+ * what was read, a line that says so (`unlikeLine`); then the movements of that amount near that day in the money
+ * page's table, each with how far its day is from that day and whether its name is the same, never called the payment,
+ * then the button that says it paid the document, or why it cannot; or that there is none; then, when the imports did
+ * not cover all the days, that part of them was not imported, up to which day when it is the last ones. When the
+ * imports covered none of the days and no movement is there, it says only that the bank was not imported, for the date
+ * when it was for other days. `place` is the attribute of the place, when the section holds it.
  */
 function nearView(records: Records, record: ReadingRecord, keys: FormKeys, place: string): string {
-  const near = nearMovements(records.bank, record, jobTimeZone);
+  const near = nearMovements(records.bank, records.ledger, record, jobTimeZone);
   if (near === undefined || record.state !== "read") {
     return "";
   }
   const { total, window, candidates, covered, importedTo } = near;
   const between = `de ${amount(total)} entre ${formatDay(window.from)} e ${formatDay(window.to)}`;
-  const head = (kind: string) => `<section class="sheet${kind} near"${place}><h2>Movimentos parecidos no banco</h2>`;
+  const head = (kind: string) =>
+    `<section class="sheet${kind} near"${place}><h2>Movimentos parecidos no banco</h2>${unlikeLine(near)}`;
   const part = covered === "all" ? "" : `<p class="note">${partWords(near)}</p>`;
   if (candidates.length > 0) {
     const { appearances } = appearancesOf(records.conversations, records.bank, records.readings);
@@ -146,6 +149,20 @@ function nearView(records: Records, record: ReadingRecord, keys: FormKeys, place
     return `${head("")}<p>${words}</p></section>`;
   }
   return `${head("")}<p>Nenhum movimento ${between} no banco.</p>${part}</section>`;
+}
+
+/**
+ * What a document was looked for by that is not what was read, as one line in the secondary text, the amount first,
+ * then the day, each with what was read or that nothing was: `Pelo valor registrado, R$ 490,00; o lido foi R$ 480,00.`
+ * and `Pela data registrada, 15/01/2026; a lida foi 14/01/2026.`. Nothing when both are what was read.
+ */
+function unlikeLine({ total, date, unlikeReading }: NearMovements): string {
+  const parts = unlikeReading.map((unlike) =>
+    unlike.field === "amount"
+      ? `Pelo valor registrado, ${amount(total)}; ${unlike.read === undefined ? "nenhum foi lido" : `o lido foi ${amount(unlike.read)}`}.`
+      : `Pela data registrada, ${formatDay(date)}; ${unlike.read === undefined ? "nenhuma foi lida" : `a lida foi ${formatDay(unlike.read)}`}.`,
+  );
+  return parts.length === 0 ? "" : `<p class="note unlike">${parts.join(" ")}</p>`;
 }
 
 /**

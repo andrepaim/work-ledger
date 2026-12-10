@@ -198,7 +198,7 @@ describe("accept-pay-document: the owner says which movement paid a document, a 
   });
 
   it("accept-payment-job: records the payment with no job, though an item has the document in its evidence, the payment counting for that item's job", () => {
-    const item = bought("item", 2_020, { job: "cozinha", evidence: [otherHash, hash] });
+    const item = bought("item", 2_020, { job: "cozinha", day: "2026-01-21", evidence: [otherHash, hash] });
     const ledger: Ledger = { ...emptyLedger, items: [bought("other", 1, { job: "banheiro" }), item] };
     const after = accepted(pay(world([moved("pix", 22)], { ledger }), "pix")).ledger;
     const payment = after.payments[0] as Payment;
@@ -228,6 +228,21 @@ describe("accept-pay-document: the owner says which movement paid a document, a 
     for (const outcome of refusals) {
       expect(outcome).toEqual({ ok: false, refusal: { reason: "not-a-candidate" } });
     }
+  });
+
+  it("accept-near-by-registered: pays a document by a movement of its registered item's amount near its day, and refuses one of the total read", () => {
+    const ledger: Ledger = {
+      ...emptyLedger,
+      items: [bought("item", 2_030, { day: "2026-01-25", evidence: [hash] })],
+    };
+    const kept = world([moved("read", 21), moved("registered", 26, { amount: centavos(2_030_00) })], { ledger });
+    const emptied = world([moved("read", 21)], {
+      ledger: { ...emptyLedger, items: [bought("item", 2_020, { evidence: [hash] })] },
+    });
+
+    expect(accepted(pay(kept, "registered")).ledger.payments[0]?.amount).toBe(2_030_00);
+    expect(pay(kept, "read")).toEqual({ ok: false, refusal: { reason: "not-a-candidate" } });
+    expect(pay(emptied, "read")).toEqual({ ok: false, refusal: { reason: "not-a-candidate" } });
   });
 
   it("refuses, changing nothing, a movement between the owner's own accounts, by its rail or its classification, before anything else", () => {
@@ -664,7 +679,11 @@ describe("accept-payment-job: confirming an item and paying its document give th
         paid(`before-${index}`, 1, { job: confirmed, documents, payer, receiver }),
       ),
     };
-    const item = bought("receipt", 2_020, { job, evidence: alsoOther ? [otherHash, hash] : [hash] });
+    const item = bought("receipt", 2_020, {
+      job,
+      day: "2026-01-21",
+      evidence: alsoOther ? [otherHash, hash] : [hash],
+    });
     const proposal: Proposal = {
       id: "item-proposal",
       state: "suggested",

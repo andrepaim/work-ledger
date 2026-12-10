@@ -375,8 +375,8 @@ export function movementLine(records: Records): Aside {
 
 /**
  * The line of the documents `near` says a movement is near, in their order: `Parece com:` and, for each, what it is as
- * the list of documents says it and its date, linking to its section of the bank's movements; never called the
- * payment. Nothing for a movement near none.
+ * the list of documents says it and the day it is looked for by, the one registered once its item is, linking to its
+ * section of the bank's movements; never called the payment. Nothing for a movement near none.
  */
 function nearDocumentsLine(near: NearDocuments): Aside {
   return ({ movement }) => {

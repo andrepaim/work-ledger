@@ -305,7 +305,8 @@ moved in the period, and *A receber* and *A pagar* show what was open at its end
   (avatar and name, or "Desconhecido" with the name on the statement in muted text); descrição; **entrou**; **saiu**;
   ligado a (chips naming the parts or costs, several when split, "sem explicação" in `--ask` when none); truth badge. A
   foot row with the totals in and out. A row opens the drawer. Until a movement is linked to what it pays, a movement
-  of the same amount as a receipt or a proof, near its date, says so in a quiet line under its description, *Parece
+  of the same amount as a receipt or a proof, near its date (the amount and the day registered from it, once its item
+  is confirmed or corrected, else those read), says so in a quiet line under its description, *Parece
   com*, linking to the document: a likeness, never called a payment. The owner makes the link on the document's page
   (*É este o pagamento*), and from then on the movement says *Pago:* with the document, as a fact, here and wherever
   the table is shown.

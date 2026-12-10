@@ -62,8 +62,8 @@ export type NotPaid = { readonly records: Records } & (
 
 /**
  * The records after the payment `asked`, by the owner, as `payDocument` takes it, of the document whose content is the
- * hash asked by the first of its candidates (`nearMovements`), in their order, whose code (`movementCode`) is the one
- * asked; the records as they are when its request was taken already and the payment it recorded is still recorded; or,
+ * hash asked by the first of its candidates (`nearMovements`, on the records' ledger), in their order, whose code
+ * (`movementCode`) is the one asked; the records as they are when its request was taken already and the payment it recorded is still recorded; or,
  * changing nothing, why it was not taken. A request taken once and since undone is taken again as any other, and
  * refused: its id is taken.
  */
@@ -76,7 +76,7 @@ export function paid(records: Records, asked: PayingAsked): Outcome<Records, Not
   if (record === undefined) {
     return refused({ records, reason: "unknown" });
   }
-  const candidate = nearMovements(records.bank, record, jobTimeZone)?.candidates.find(
+  const candidate = nearMovements(records.bank, records.ledger, record, jobTimeZone)?.candidates.find(
     ({ row: { movement } }) => movementCode(movement) === asked.movement,
   );
   if (candidate === undefined) {

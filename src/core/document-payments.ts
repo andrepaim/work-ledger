@@ -3,6 +3,7 @@ import { dayIn } from "./days.ts";
 import { bankEvidenceOf, currentLinkTo, type Key, observationOf } from "./evidence.ts";
 import type { ReadingRecord } from "./kept-readings.ts";
 import { type BankEvidence, type Ledger, ownSide, type Payment } from "./ledger.ts";
+import { lookedFor } from "./looked-for.ts";
 import type { Person } from "./people.ts";
 import type { Proposal } from "./proposals.ts";
 
@@ -95,8 +96,9 @@ export function movementDay(bank: Bank, evidence: Key | undefined, zone: string)
 }
 
 /**
- * A document a payment names, by the SHA-256 of its content, with the record of its reading when one is kept and the
- * date read from it when it was read.
+ * A document a payment names, by the SHA-256 of its content, with the record of its reading when one is kept and, when
+ * it was read, the day it is looked for by (`lookedFor`), the one the line of likeness names it by: its registered
+ * item's day, else the date read; none when there is none.
  */
 export type PaidDocument = {
   readonly hash: string;
@@ -112,7 +114,8 @@ export type MovementPayments = (movement: Key) => MovementPayment | undefined;
 
 /**
  * What each movement pays, for a page to ask of each of its rows: the payment of `ledger` whose current bank evidence
- * the movement is (`currentLinkTo`), with each of its documents in its order, its record among `readings` when kept.
+ * the movement is (`currentLinkTo`), with each of its documents in its order, its record among `readings` when kept and
+ * its day on `ledger` (`PaidDocument`).
  * A movement that is no payment's current evidence, an earlier one replaced among them, pays nothing.
  */
 export function movementPayments(ledger: Ledger, readings: readonly ReadingRecord[]): MovementPayments {
@@ -121,15 +124,17 @@ export function movementPayments(ledger: Ledger, readings: readonly ReadingRecor
     const payment = link === undefined ? undefined : ledger.payments.find(({ id }) => id === link.payment);
     return payment === undefined
       ? undefined
-      : { payment, documents: payment.documents.map((hash) => paidDocument(readings, hash)) };
+      : { payment, documents: payment.documents.map((hash) => paidDocument(ledger, readings, hash)) };
   };
 }
 
-/** The document `hash` with its record among `readings`, when kept, and the date read from it, when read. */
-function paidDocument(readings: readonly ReadingRecord[], hash: string): PaidDocument {
+/**
+ * The document `hash` with its record among `readings`, when kept, and, when read, the day it is looked for by on
+ * `ledger` (`lookedFor`).
+ */
+function paidDocument(ledger: Ledger, readings: readonly ReadingRecord[], hash: string): PaidDocument {
   const record = readings.find((each) => each.hash === hash);
-  const date = record?.state === "read" ? record.reading.date : undefined;
-  return { hash, record, date: date?.state === "read" ? date.value : undefined };
+  return { hash, record, date: record?.state === "read" ? lookedFor(ledger, hash, record.reading).day : undefined };
 }
 
 /**

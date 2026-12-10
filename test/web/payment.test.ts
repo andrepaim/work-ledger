@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { Movement } from "../../src/core/bank.ts";
 import { ownSide } from "../../src/core/ledger.ts";
+import { centavos } from "../../src/core/money.ts";
 import type { Records } from "../../src/store/rows.ts";
+import { typedFrom } from "../../src/web/correction-fields.ts";
 import { askedOf, decided, decisionAnswer } from "../../src/web/decision.ts";
 import { type PayingAsked, paid, payingOf, paymentAnswer, paymentAt } from "../../src/web/payment.ts";
 import { respond, type View } from "../../src/web/respond.ts";
@@ -612,5 +614,161 @@ describe("accept-payment-job: a payment said from a receipt's page counts for th
       expect(undone.ledger.payments).toHaveLength(1);
       expect(await bankPartOf(undone)).toMatch(/^<section class="sheet table near" id="no-banco"><h2>Pagamento<\/h2>/);
     }
+  });
+});
+
+describe("accept-near-by-registered: a receipt whose item was corrected is looked for at the bank by what was registered", () => {
+  /**
+   * The street, the bank near the receipt with, besides, a movement of R$ 490,00 to the depot the day after it, and the
+   * gravel's item proposed for the kitchen, waiting.
+   */
+  const proposed = (): Records => {
+    const corrected = near("corrected", 15, {
+      amount: centavos(490_00),
+      counterparty: "DEPOSITO EXEMPLO",
+      description: "Pagamento corrigido",
+    });
+    const records = payable([...nearBank(), corrected]);
+    return { ...records, proposals: [...records.proposals, itemProposal(proposedItem(contents.gravel))] };
+  };
+  const itemId = itemProposal(proposedItem(contents.gravel)).id;
+
+  /** `records` after the owner corrects the gravel's item in A conferir, its fields as the page fills them but `typed`. */
+  function correct(records: Records, typed: Readonly<Record<string, string>>): Records {
+    const filled = typedFrom(proposedItem(contents.gravel));
+    const fields = {
+      obra: filled.job,
+      valor: filled.amount,
+      data: filled.day,
+      descricao: filled.description,
+      ...typed,
+    };
+    const body = new TextEncoder().encode(
+      new URLSearchParams({
+        acao: "corrigir",
+        versao: "1",
+        pedido: "corrigir-1",
+        chave: keys.secret,
+        ...fields,
+      }).toString(),
+    );
+    const asked = askedOf({ code: codeOf(itemId), query: "", body }, keys.secret, at);
+    const outcome = asked.ok ? decided(records, asked.value) : undefined;
+    if (!outcome?.ok) {
+      throw new Error("the correction is refused");
+    }
+    return outcome.value;
+  }
+
+  /** The first line of the receipt's part of the bank, then the line of what it looked for, of R$ `reais`. */
+  const lookedFor = (reais: string, from: string, to: string) =>
+    `<p class="note">Movimentos de ${amountOf(`R$ ${reais}`)} entre ${from} e ${to}. Nenhum foi confirmado como o ` +
+    "pagamento deste documento.</p>";
+
+  it("looks for the total read while the item waits", async () => {
+    const part = await bankPartOf(proposed());
+
+    expect(part).toContain(`<h2>Movimentos parecidos no banco</h2>${lookedFor("480,00", "11/01/2026", "17/01/2026")}`);
+    expect(part).toContain(payForm("pix-depot"));
+    expect(part).not.toContain(payForm("corrected"));
+  });
+
+  it("offers, once the amount is corrected to another movement's, that movement and not the old ones, saying what it looked for, and takes its payment", async () => {
+    const after = correct(proposed(), { valor: "490,00" });
+    const part = await bankPartOf(after);
+
+    expect(part).toContain(
+      `<h2>Movimentos parecidos no banco</h2><p class="note unlike">Pelo valor registrado, ${amountOf("R$ 490,00")}; o lido ` +
+        `foi ${amountOf("R$ 480,00")}.</p>${lookedFor("490,00", "11/01/2026", "17/01/2026")}`,
+    );
+    expect(part).toContain(payForm("corrected"));
+    for (const transaction of ["pix-depot", "unnamed", "from-market"]) {
+      expect(part).not.toContain(payForm(transaction));
+    }
+
+    const { outcome, answer } = await pay("corrected", after);
+    expect(answer.status).toBe(303);
+    expect(outcome.ok && outcome.value.ledger.payments).toEqual([
+      {
+        id: 'bank-payment:["saldo","corrected"]',
+        payer: ownSide,
+        receiver: depotId,
+        amount: 49_000,
+        job: undefined,
+        origin: "bank",
+        documents: [contents.gravel],
+      },
+    ]);
+  });
+
+  it("answers a forged payment naming a movement of the total read as any that is not among the receipt's, writing nothing", async () => {
+    const after = correct(proposed(), { valor: "490,00" });
+    const { outcome, answer } = await pay("pix-depot", after);
+
+    expect(outcome).toEqual({
+      ok: false,
+      refusal: { records: after, reason: "refused", refusal: { reason: "not-a-candidate" } },
+    });
+    expect(answer.status).toBe(409);
+    expect(withoutIcons(mainOf(String(answer.body)))).toContain(
+      '<div class="near-part" id="no-banco"><p class="alert" role="alert">Isto mudou enquanto você olhava. Confira de novo.</p>',
+    );
+  });
+
+  it("looks for the total read again once the correction is undone", async () => {
+    const undone = decide(correct(proposed(), { valor: "490,00" }), itemId, 2, "desfazer");
+
+    expect(await bankPartOf(undone)).toBe(await bankPartOf(proposed()));
+  });
+
+  it("looks by the day corrected, saying it, and has no part of the bank once the day is emptied", async () => {
+    const part = await bankPartOf(correct(proposed(), { data: "2026-01-19" }));
+
+    expect(part).toContain(
+      '<h2>Movimentos parecidos no banco</h2><p class="note unlike">Pela data registrada, 19/01/2026; a lida foi 14/01/2026.' +
+        `</p>${lookedFor("480,00", "16/01/2026", "22/01/2026")}`,
+    );
+    expect(part).toContain(payForm("unnamed"));
+    expect(part).not.toContain(payForm("pix-depot"));
+    expect(await mainAt(receiptAt, correct(proposed(), { data: "" }))).not.toContain("Movimentos parecidos no banco");
+  });
+
+  it("makes the money page's likeness follow: the movement of the amount registered looks like the receipt, those of the total read no longer", async () => {
+    const likeness = async (records: Records) => {
+      const page = await mainAt("/dinheiro?de=2026-01-01&ate=2026-01-31", records);
+      return page.split("<tr").filter((row) => row.includes("Parece com:"));
+    };
+    const like = `Parece com: <a href="${receiptAt}#no-banco">Recibo de 14/01/2026</a>`;
+
+    expect(await likeness(proposed())).toHaveLength(3);
+    const rows = await likeness(correct(proposed(), { valor: "490,00" }));
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toContain("Pagamento corrigido");
+    expect(rows[0]).toContain(like);
+  });
+
+  it("names the receipt by the day registered, in the money page's likeness and, once paid, in what the movement pays", async () => {
+    const corrected = correct(proposed(), { data: "2026-01-15" });
+    const money = "/dinheiro?de=2026-01-01&ate=2026-01-31";
+    const named = `<a href="${receiptAt}#no-banco">Recibo de 15/01/2026</a>`;
+
+    expect(await mainAt(money, corrected)).toContain(`Parece com: ${named}`);
+    const page = await mainAt(money, (await pay("pix-depot", corrected)).after);
+    expect(page).toContain(`Pago: ${named}`);
+    expect(page).not.toContain("Recibo de 14/01/2026");
+  });
+
+  it("counts, in the question's line of the bank, the movements of the total read while the item waits, and of an item the ledger holds of its document", async () => {
+    const line = (words: string) =>
+      `<p class="near-line">No banco: <a href="${receiptAt}#no-banco">${words} do mesmo valor perto da data.</a></p>`;
+    const question = `/conferir/${codeOf(itemId)}`;
+    const another = proposedItem(contents.gravel, { id: "item:another", amount: centavos(490_00) });
+    const holding = { ...proposed(), ledger: { ...proposed().ledger, items: [another] } };
+
+    expect(await mainAt(question, proposed())).toContain(line("3 movimentos"));
+    expect(await mainAt(question, decide(correct(proposed(), { valor: "490,00" }), itemId, 2, "desfazer"))).toContain(
+      line("3 movimentos"),
+    );
+    expect(await mainAt(question, holding)).toContain(line("1 movimento"));
   });
 });

@@ -6,9 +6,10 @@ import { centavos } from "../../src/core/money.ts";
 import type { ProposalState } from "../../src/core/proposals.ts";
 import type { Records } from "../../src/store/rows.ts";
 import { type FileReader, respond } from "../../src/web/respond.ts";
+import { stylesheet } from "../../src/web/stylesheet.ts";
 import { fetchedFile, hashOf } from "../core/conversation-support.ts";
 import { absent, failedFile, readFile, unreadable, unsupportedFile } from "../core/reading-support.ts";
-import { owed } from "../core/support.ts";
+import { ledgerOf, owed } from "../core/support.ts";
 import { bankOf, invented } from "./money-support.ts";
 import {
   amountOf,
@@ -808,6 +809,74 @@ describe("accept-document-near-bank: a receipt's or a proof's page shows the ban
       expect(page).not.toContain("<h2>Movimentos parecidos no banco</h2>");
       expect(page).toContain('</div></div><div class="stack"><section class="sheet"><h2>A mensagem que o trouxe</h2>');
     }
+  });
+});
+
+describe("accept-near-by-registered: a document's page looks for it by what was registered from it, and says so", () => {
+  /** The gravel's receipt as `gravelBeside` gives it, its item registered with `fields`. */
+  const registered = (records: Records, fields: Parameters<typeof proposedItem>[1]): Records => ({
+    ...records,
+    ledger: ledgerOf([], [], [], [proposedItem(contents.gravel, fields)]),
+  });
+  /** The section's first line, in the secondary text, saying `words`. */
+  const unlike = (words: string) => `<h2>Movimentos parecidos no banco</h2><p class="note unlike">${words}</p>`;
+
+  it("shows the movements of the amount registered, saying it and the total read before what it looked for", async () => {
+    const records = gravelBeside([paid("read", 14), paid("registered", 15, { amount: centavos(490_00) })]);
+    const section = await nearSectionOf(registered(records, { amount: centavos(490_00) }));
+
+    expect(section).toMatch(/^<section class="sheet table near" id="no-banco">/);
+    expect(section).toContain(
+      `${unlike(`Pelo valor registrado, ${reais("R$ 490,00")}; o lido foi ${reais("R$ 480,00")}.`)}` +
+        `<p class="note">Movimentos de ${reais("R$ 490,00")} entre 11/01/2026 e 17/01/2026. Nenhum foi confirmado ` +
+        "como o pagamento deste documento.</p>",
+    );
+    expect(section).toContain(payForm("registered"));
+    expect(section).not.toContain(payForm("read"));
+  });
+
+  it("looks by the day registered, saying it and the date read, both parts in one line when both differ", async () => {
+    const records = gravelBeside([]);
+
+    expect(await nearSectionOf(registered(records, { day: "2026-01-15" }))).toBe(
+      '<section class="sheet near" id="no-banco">' +
+        `${unlike("Pela data registrada, 15/01/2026; a lida foi 14/01/2026.")}` +
+        `<p>Nenhum movimento de ${reais("R$ 480,00")} entre 12/01/2026 e 18/01/2026 no banco.</p></section>`,
+    );
+    expect(await nearSectionOf(registered(records, { amount: centavos(490_00), day: "2026-01-15" }))).toContain(
+      unlike(
+        `Pelo valor registrado, ${reais("R$ 490,00")}; o lido foi ${reais("R$ 480,00")}. ` +
+          "Pela data registrada, 15/01/2026; a lida foi 14/01/2026.",
+      ),
+    );
+  });
+
+  it("says that none was read when a total or a date was not, and says the line above the bank not imported", async () => {
+    expect(await nearSectionOf(registered(gravelBeside([], {}, { date: absent }), { day: "2026-01-15" }))).toContain(
+      unlike("Pela data registrada, 15/01/2026; nenhuma foi lida."),
+    );
+    expect(await nearSectionOf(registered(gravelBeside([], {}, { total: absent }), {}))).toContain(
+      unlike(`Pelo valor registrado, ${reais("R$ 480,00")}; nenhum foi lido.`),
+    );
+    expect(await nearSectionOf(registered(gravelBeside([], { to: "2026-01-10" }), { day: "2026-01-20" }))).toBe(
+      '<section class="sheet near" id="no-banco">' +
+        `${unlike("Pela data registrada, 20/01/2026; a lida foi 14/01/2026.")}` +
+        "<p>O banco ainda não foi importado para esta data.</p></section>",
+    );
+  });
+
+  it("draws the line close above what it looked for, in a sheet with movements or without", () => {
+    const sheet = stylesheet();
+
+    expect(sheet).toContain("\n.near > .note.unlike { margin: 0 0 4px; }");
+    expect(sheet).toContain("\n.sheet.table.near > .note.unlike { padding-bottom: 0; }");
+  });
+
+  it("says nothing more when what was registered is what was read, and has no section when the day registered was emptied", async () => {
+    const records = gravelBeside([paid("read", 14)]);
+
+    expect(await nearSectionOf(registered(records, {}))).toBe(await nearSectionOf(records));
+    expect(await nearSectionOf(registered(records, { day: undefined }))).toBe("");
   });
 });
 
