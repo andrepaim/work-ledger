@@ -885,6 +885,15 @@ always come with the same name, and most movements name nobody: names alone cann
   first, then by the value of the identifier they are listed under.
 - *Whom an appearance belongs to* (`knownAs`) is the person who holds one or more of its identifiers; nobody when none
   is held; or, when more than one person holds them, ambiguous, naming those people. Nothing guesses.
+- *Everyone the business deals with* (`everyone` in `src/core/everyone.ts`, pure, slice 14b) is what the people
+  screen will list: every person recorded, in that order, with the appearances `knownAs` gives them, also one who
+  appears nowhere; then each ambiguous appearance, alone with the people it names; then the appearances that are
+  nobody's, joined when they share an identifier, directly or through others, as a supplier's name on a bank transfer
+  and the same name with a tax number on its receipts are. Such an entry holds all its identifiers, each once, in the
+  order first met, and is shown by the first name the chat, then the bank, then the documents give, so the name the
+  owner knows them by comes first. Each appearance is in exactly one entry. Only appearances that are nobody's are
+  joined, so a bank's name read beside a person's tax number stays nobody's until someone says it is theirs. It
+  decides and stores nothing: an entry of nobody's is not a person.
 - *The store* keeps people in `people` and their identifiers in `person_identifiers`, whose kind and value are unique,
   which is the identifier whole while a chat sender's source can only be wacli, with a foreign key to the person; the
   rest of a person's rules that SQL can state are checks. A key that is not its own key is a rule SQL cannot state, so
@@ -892,9 +901,9 @@ always come with the same name, and most movements name nobody: names alone cann
   naming the person and the rule. The identifiers are the one table the store writes whole, removing its rows and adding
   them again in order, so that an identifier taken away is gone and one given again comes after the others; nothing
   else is ever removed. The ninth migration step adds both tables, and an earlier database has no people.
-- *Known limits.* Nothing proposes or records a person yet, and no screen shows them: the next slice proposes who is
-  who from the appearances, for a person to confirm. An identifier taken away leaves no trace of having been given;
-  the proposal that gave it will keep that. A person's phone, payment key and roles are not kept, and no payment,
+- *Known limits.* Nothing proposes or records a person yet, and no screen shows them: later slices propose who is who
+  from the entries of `everyone`, for a person to confirm. An identifier taken away leaves no trace of having been
+  given; the proposal that gave it will keep that. A person's phone, payment key and roles are not kept, and no payment,
   obligation or item names a person yet.
 
 **Matching.** The system narrows candidates by job, owner, parties, direction and dates. The agent may suggest that a
@@ -1033,6 +1042,7 @@ nothing reaches. Rules a database can state are constraints as well as code.
 | 12a. One run from a conversation to its proposals (done) | The operation that runs the import of a conversation's range, the fetching of its attachments, the reading of the files fetched and the proposing of items for a job, in that order and none with a limit, and reports each step as it gave it. A step that refuses stops the run and is named, with the reports of the steps before it; a fetch or a reading that stopped part-way does not, and what was read is proposed, also after the model access stopped the reading; a blank job is refused before anything runs. The period is two days of the job's time zone, both included, turned in the core into the range of instants the sources take, by the zone's own rules for each day. The database `work-ledger.db` and the folder `attachments` are kept in the data folder for their owner only, and refused by path when anyone else may use them. `npm run conversations` lists the conversations for the operator to find the job's group, and `npm run import` runs a period on the kept database and the kept sign-in, printing counts only, step by step, and how many proposals wait for a decision; both have a dry run on an invented archive and the stand-in. No screen shows the proposals yet, and nothing ties a conversation to a job. | `accept-run-steps-in-order`, `accept-run-stops-at-refusal`, `accept-run-goes-on-with-what-there-is`, `accept-run-repeatable`, `accept-period-in-job-time-zone`, `accept-database-private` |
 | 13a. The documents read, on screen (done) | Read-only screens over the kept database. `/documentos` lists every file read or tried, once, in the order of the messages that brought it, with the day in São Paulo and the sender of its first message, its kind or what became of the reading, its total, its date, and the state of the item proposed from it, and says how many there are of each kind; the home page links to it. `/documentos/<hash>` shows the document beside its reading: the file as a picture or as a PDF in a frame with a plain link, or that it is not there or of another type; each field with its value and excerpt or its state, the lines and whether they add up, with the difference, the remarks, or why the reading failed or the file can never be read; every message that brought it; the model; the proposal and its item; and the previous and next documents. `/arquivos/<hash>` serves a file only for a hash the records hold as fetched, only while its content has that hash and only as the PNG, JPEG or PDF its content shows, never cached or sniffed; the signature check moved from the reader to the core. Every text of a reading, a message or a proposal is escaped and kept out of attributes. The server takes the way to read a kept file as an option, since the web cannot reach the file system. `npm run serve` serves the kept database, with a dry run on the folder `WORK_LEDGER_DATA` names; the business of the summaries is an option until a screen writes. Nothing is decided on the screen yet. | `accept-documents-listed`, `accept-document-beside-reading`, `accept-file-served-by-content`, `accept-pages-show-text-as-text`, `accept-serve-kept-database` |
 | 14a. People, and the ways they appear (done) | The party as a person in the core and the store: an id, the name shown and the identifiers they appear under, a chat sender, the key of a name and a tax number, each held by one person at most, giving one held already refused by who holds it; recording a person, giving and taking away an identifier and renaming, each checked and refused by name. The key of a name sets aside case, accents, punctuation, spacing and the words that close a name to say what kind of company it is. Everyone who appears in the kept conversations, bank movements and readings is listed once per way of appearing, with how often and when, in a fixed order, and what has no identity is counted apart; an appearance belongs to the person who holds one of its identifiers, to nobody, or is ambiguous between people. A ninth migration step adds the two tables, the identifiers unique there too, and people are read back through the core's rules. Nothing guesses who is who, nothing proposes or records a person, and no screen shows them. | `accept-person-identifiers`, `accept-name-key`, `accept-appearances`, `accept-appearance-known-as`, `accept-people-kept`, and an example added to `accept-store-refuses-invalid-rows` |
+| 14b. Everyone the business deals with (done) | A pure derivation in the core of the list the people screen will show, each appearance in exactly one entry: every person recorded, in the order recorded, with the appearances that are theirs, also one who appears nowhere; then each appearance whose identifiers more than one person holds, alone with those people; then the appearances that are nobody's, joined when they share an identifier, directly or through others, each entry placed by its first appearance, with all its identifiers, each once, in the order first met, and shown by the first name the chat, then the bank, then the documents give. Nothing is joined to a person through an identifier the person does not hold. It decides and stores nothing: an entry of nobody's is not a person until someone says so, nothing proposes or records a person, and no screen shows the list. | `accept-everyone-once`, `accept-everyone-unknown-joined` |
 
 After the summary screen the order is coarse and is settled at each review. Rule 7 is now complete, conversations are
 read and kept, the attachments of a range are fetched and the state of each is kept, the model can be reached with a
@@ -1041,12 +1051,14 @@ fields and remarks, the fetched files of a range are read and what each gave is 
 that receipts show, which reimbursements point at, an item is proposed from each receipt read, and one run takes a
 conversation's period from wacli to those proposals on a database kept in the data folder, a screen shows each
 document read beside its reading, and the people the business deals with are kept with the identifiers they appear
-under, beside everyone who appears in the chat, the bank and the documents; what follows is proposing who is who from
-those appearances for a person to confirm (14b), and then deciding proposals on the screen (13b), the application's first
-write over the web, which needs each request checked as coming from its own page, and where a document whose kind was
-not read gets its kind from a person; reading the messages of a conversation, which is where a reimbursement request
-and who paid up front come from; matching payments to the bank, among the parties; the rest of the API and one screen at
-a time; and the pilot run on a real closed period, with its data kept outside the repository.
+under, beside everyone who appears in the chat, the bank and the documents, and everyone the business deals with is
+listed once, the appearances of nobody's that share an identifier as one entry; what follows is proposals that can
+change the people, so that saying who is who is decided like everything else and leaves its history (14c); then
+proposing who is who from those entries for a person to confirm (14d); and then deciding proposals on the screen (13b),
+the application's first write over the web, which needs each request checked as coming from its own page, and where a
+document whose kind was not read gets its kind from a person; reading the messages of a conversation, which is where a
+reimbursement request and who paid up front come from; matching payments to the bank, among the parties; the rest of
+the API and one screen at a time; and the pilot run on a real closed period, with its data kept outside the repository.
 
 ## 9. Planned acceptance claims
 
