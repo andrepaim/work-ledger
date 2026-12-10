@@ -43,13 +43,17 @@ jobs:
           - part: core readings
             files: "src/core/reading.ts,src/core/shape.ts"
           - part: core records
-            files: "src/core/bank.ts,src/core/days.ts,src/core/fields.ts"
+            files: "src/core/bank.ts"
+          - part: core days
+            files: "src/core/days.ts,src/core/fields.ts"
           - part: core ledger
             files: "src/core/ledger.ts"
           - part: core proposals
             files: "src/core/proposals.ts,src/core/item-proposals.ts,src/core/evidence.ts,src/core/relink.ts"
+          - part: core people
+            files: "src/core/people.ts,src/core/who-is-who.ts,src/core/appearances.ts,src/core/everyone.ts,src/core/entries.ts,src/core/register.ts"
           - part: core
-            files: "src/core/**/*.ts,!src/core/conversation.ts,!src/core/kept-readings.ts,!src/core/reading.ts,!src/core/shape.ts,!src/core/bank.ts,!src/core/days.ts,!src/core/fields.ts,!src/core/ledger.ts,!src/core/proposals.ts,!src/core/item-proposals.ts,!src/core/evidence.ts,!src/core/relink.ts"
+            files: "src/core/**/*.ts,!src/core/conversation.ts,!src/core/kept-readings.ts,!src/core/reading.ts,!src/core/shape.ts,!src/core/bank.ts,!src/core/days.ts,!src/core/fields.ts,!src/core/ledger.ts,!src/core/proposals.ts,!src/core/item-proposals.ts,!src/core/evidence.ts,!src/core/relink.ts,!src/core/people.ts,!src/core/who-is-who.ts,!src/core/appearances.ts,!src/core/everyone.ts,!src/core/entries.ts,!src/core/register.ts"
           - part: connectors
             files: "src/connectors/**/*.ts"
           - part: model access
@@ -65,7 +69,9 @@ jobs:
           - part: web people
             files: "src/web/people-pages.ts,src/web/people-query.ts,src/web/document-pages.ts,src/web/documents.ts"
           - part: web money
-            files: "src/web/money-page.ts,src/web/money-period.ts,src/web/money-query.ts,src/web/period-query.ts,src/web/period-control.ts,src/web/pages.ts,src/web/home-page.ts,src/web/home-sheets.ts"
+            files: "src/web/money-page.ts,src/web/money-period.ts,src/web/money-query.ts,src/web/period-query.ts,src/web/period-control.ts"
+          - part: web home
+            files: "src/web/pages.ts,src/web/home-page.ts,src/web/home-sheets.ts"
           - part: web
             files: "src/web/**/*.ts,!src/web/server.ts,!src/web/respond.ts,!src/web/decision.ts,!src/web/review-page.ts,!src/web/review-questions.ts,!src/web/review-query.ts,!src/web/people-pages.ts,!src/web/people-query.ts,!src/web/document-pages.ts,!src/web/documents.ts,!src/web/money-page.ts,!src/web/money-period.ts,!src/web/money-query.ts,!src/web/period-query.ts,!src/web/period-control.ts,!src/web/pages.ts,!src/web/home-page.ts,!src/web/home-sheets.ts"
           - part: rest
