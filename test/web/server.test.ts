@@ -24,6 +24,7 @@ import { accepted, reais } from "../core/support.ts";
 import { invented } from "../intake/dry-run.ts";
 import { temporaryFolder } from "../temp.ts";
 import { week } from "./money-support.ts";
+import { entryAt, personIdOf, street, streetKeys } from "./registration-support.ts";
 import { amountOf, codeOf, contents, gravel, itemProposal, mainOf, proposedItem, quote, readingOf } from "./support.ts";
 
 // The databases here are in memory, and the kept files in a folder made for these tests: all hold invented data only,
@@ -790,6 +791,45 @@ describe("accept-undo-from-screen: Desfazer, sent from the page, undoes the last
   });
 });
 
+/** The headers, as `own` gives them, of a form that does not come from the application's page, by what is wrong. */
+const elsewhere = [
+  ["no Origin", (_own: string) => ({ origin: undefined })],
+  ["another site's Origin", (_own: string) => ({ origin: "http://example.com" })],
+  ["its own address on another port", (_own: string) => ({ origin: "http://127.0.0.1:1" })],
+  ["its other name than the one addressed", (own: string) => ({ origin: own.replace("127.0.0.1", "localhost") })],
+  ["a browser saying it comes from another site", (_own: string) => ({ "sec-fetch-site": "cross-site" })],
+  [
+    "a browser saying it comes from the same site, not the same page",
+    (_own: string) => ({ "sec-fetch-site": "same-site" }),
+  ],
+] as const;
+
+/** A `chave` that is not the secret of this run, by what it is. */
+const otherChaves = [
+  ["a wrong chave", { chave: `${"5e".repeat(31)}5f` }],
+  ["an empty chave", { chave: "" }],
+] as const;
+
+/** A type of a body that is not a form, by what it is. */
+const notForms = [
+  ["no type", undefined],
+  ["a text", "text/plain"],
+  ["a form of parts", "multipart/form-data; boundary=x"],
+  ["JSON", "application/json"],
+] as const;
+
+/** How a body too long is sent: in one part with its length, or in three chunks. */
+const tooLong = [
+  ["with its length", 1],
+  ["in chunks", 3],
+] as const;
+
+/** `whole` cut in `parts` parts, as near equal as they can be. */
+const partsOf = (whole: string, parts: number) => {
+  const size = Math.ceil(whole.length / parts);
+  return [0, 1, 2].slice(0, parts).map((index) => whole.slice(index * size, (index + 1) * size));
+};
+
 /** A request to `own` refused as not coming from the application's page, with the store closed so none is read. */
 async function refusedUnread(answer: Promise<Answer>): Promise<void> {
   expect(await answer).toMatchObject({
@@ -822,27 +862,14 @@ describe("accept-decide-only-from-own-page: a decision is taken only from the ap
     }
   });
 
-  it.each([
-    ["no Origin", (_own: string) => ({ origin: undefined })],
-    ["another site's Origin", (_own: string) => ({ origin: "http://example.com" })],
-    ["its own address on another port", (_own: string) => ({ origin: "http://127.0.0.1:1" })],
-    ["its other name than the one addressed", (own: string) => ({ origin: own.replace("127.0.0.1", "localhost") })],
-    ["a browser saying it comes from another site", (_own: string) => ({ "sec-fetch-site": "cross-site" })],
-    [
-      "a browser saying it comes from the same site, not the same page",
-      (_own: string) => ({ "sec-fetch-site": "same-site" }),
-    ],
-  ])("refuses a decision with %s, reading and writing nothing", async (_what, headers) => {
+  it.each(elsewhere)("refuses a decision with %s, reading and writing nothing", async (_what, headers) => {
     const { store, own } = await deciding();
     store.close();
 
     await refusedUnread(send(own, ids.gravel, { headers: headers(own) }));
   });
 
-  it.each([
-    ["a wrong chave", { chave: `${"5e".repeat(31)}5f` }],
-    ["an empty chave", { chave: "" }],
-  ])("refuses a form with %s, reading and writing nothing", async (_what, fields) => {
+  it.each(otherChaves)("refuses a form with %s, reading and writing nothing", async (_what, fields) => {
     const { store, own } = await deciding();
     store.close();
 
@@ -966,12 +993,7 @@ describe("accept-decide-request-limits: a decision is a small form with the bar'
     await expect(body).rejects.toThrow("aborted");
   });
 
-  it.each([
-    ["no type", undefined],
-    ["a text", "text/plain"],
-    ["a form of parts", "multipart/form-data; boundary=x"],
-    ["JSON", "application/json"],
-  ])("refuses a body of %s with 415, reading and writing nothing", async (_what, type) => {
+  it.each(notForms)("refuses a body of %s with 415, reading and writing nothing", async (_what, type) => {
     const { store, own } = await deciding();
     store.close();
 
@@ -981,18 +1003,20 @@ describe("accept-decide-request-limits: a decision is a small form with the bar'
     });
   });
 
-  it.each([
-    ["with its length", 1],
-    ["in chunks", 3],
-  ])("refuses a body over 4096 bytes sent %s with 413, reading and writing nothing", async (_what, parts) => {
-    const { store, own } = await deciding();
-    store.close();
-    const whole = `${formOf()}&mais=${"x".repeat(4096)}`;
-    const size = Math.ceil(whole.length / parts);
-    const body = [0, 1, 2].slice(0, parts).map((index) => whole.slice(index * size, (index + 1) * size));
+  it.each(tooLong)(
+    "refuses a body over 4096 bytes sent %s with 413, reading and writing nothing",
+    async (_what, parts) => {
+      const { store, own } = await deciding();
+      store.close();
 
-    expect(await send(own, ids.gravel, { body })).toMatchObject({ status: 413, body: "Pedido grande demais." });
-  });
+      expect(
+        await send(own, ids.gravel, { body: partsOf(`${formOf()}&mais=${"x".repeat(4096)}`, parts) }),
+      ).toMatchObject({
+        status: 413,
+        body: "Pedido grande demais.",
+      });
+    },
+  );
 
   it("takes a body of exactly 4096 bytes, sent in chunks", async () => {
     const { store, own } = await deciding();
@@ -1021,7 +1045,7 @@ describe("accept-decide-request-limits: a decision is a small form with the bar'
   });
 });
 
-describe("accept-decide-nothing-else-writes: only a POST of a decision to a proposal's address writes", () => {
+describe("accept-decide-nothing-else-writes: only a POST of a decision to a proposal's address, or of a registration to an entry's, writes", () => {
   it.each([
     "/",
     "/conferir",
@@ -1030,6 +1054,10 @@ describe("accept-decide-nothing-else-writes: only a POST of a decision to a prop
     `/obras/${codeOf(ids.gravel)}`,
     "/documentos",
     "/dinheiro",
+    "/pessoas",
+    `/pessoas?feito=registrada`,
+    `/pessoas%2F${codeOf(streetKeys.post)}`,
+    `/documentos/${codeOf(streetKeys.post)}`,
   ])("refuses a decision's form sent to %s with 405, writing nothing", async (path) => {
     const { store, own } = await deciding();
     const before = keptIn(store);
@@ -1057,6 +1085,49 @@ describe("accept-decide-nothing-else-writes: only a POST of a decision to a prop
       expect(keptIn(store)).toBe(before);
     },
   );
+
+  it.each(["PUT", "PATCH", "DELETE", "OPTIONS"])(
+    "refuses a registration's form sent to an entry's address by %s with 405, writing nothing",
+    async (method) => {
+      const { store, own } = await registering();
+      const before = keptIn(store);
+
+      expect(
+        await ask(`${own}${entryAt(streetKeys.post)}`, {
+          method,
+          headers: fromPage(own),
+          body: [registrationOf()],
+        }),
+      ).toMatchObject({ status: 405 });
+      expect(keptIn(store)).toBe(before);
+    },
+  );
+
+  it.each([
+    ["/", 405],
+    ["/pessoas", 405],
+    [`/pessoas%2F${codeOf(streetKeys.post)}`, 405],
+    [`/conferir/${codeOf(streetKeys.post)}`, 400],
+  ])("refuses a registration's form sent to %s, with %i, writing nothing", async (path, status) => {
+    const { store, own } = await registering();
+    const before = keptIn(store);
+    const answer = await ask(`${own}${path}`, { method: "POST", headers: fromPage(own), body: [registrationOf()] });
+
+    expect(answer.status).toBe(status);
+    expect(keptIn(store)).toBe(before);
+  });
+
+  it("writes nothing on a GET of an entry's address carrying a registration's form, its fields and its headers", async () => {
+    const { store, own } = await registering();
+    const before = keptIn(store);
+    const answer = await ask(`${own}${entryAt(streetKeys.post)}?${registrationOf()}`, {
+      headers: fromPage(own),
+      body: [registrationOf()],
+    });
+
+    expect(answer.status).toBe(200);
+    expect(keptIn(store)).toBe(before);
+  });
 
   it("writes nothing on a GET of a proposal's address carrying a decision's form, its fields and its headers", async () => {
     const { store, own } = await deciding();
@@ -1090,5 +1161,304 @@ describe("accept-decide-nothing-else-writes: only a POST of a decision to a prop
       }),
       { numRuns: 60 },
     );
+  });
+});
+
+// Registering a person from Pessoas over HTTP, on an invented street, the secret fixed and the clock at `clock`.
+
+/** The application serving the invented street, the secret fixed and the clock at `clock`. */
+async function registering() {
+  const store = openStore(":memory:");
+  store.change(() => ({ ok: true, value: street() }));
+  const running = await serving(store, { secret, now: () => new Date(clock) });
+  const port = new URL(running.url).port;
+  return { store, running, port, own: `http://127.0.0.1:${port}` };
+}
+
+/** The form of an entry's page, `fields` instead of its own, as the browser writes it. */
+const registrationOf = (fields: Readonly<Record<string, string>> = {}) =>
+  new URLSearchParams({ pedido: "pedido-1", chave: secret, nome: "Posto da Avenida", ...fields }).toString();
+
+/** A POST of the form of the entry whose key is `key`, with `fields`, `headers` or `body`, to the application at `own`. */
+const register = (
+  own: string,
+  key: string,
+  options: {
+    readonly fields?: Readonly<Record<string, string>>;
+    readonly headers?: Readonly<Record<string, string | undefined>>;
+    readonly body?: readonly (string | Buffer)[];
+  } = {},
+) =>
+  ask(`${own}${entryAt(key)}`, {
+    method: "POST",
+    headers: fromPage(own, options.headers),
+    body: options.body ?? [registrationOf(options.fields)],
+  });
+
+/** The address of the page of the petrol station once it is registered, saying so. */
+const postRegistered = `/pessoas/${codeOf(`p:${personIdOf(streetKeys.post)}`)}?feito=registrada`;
+
+describe("accept-register-from-screen: a person is registered from an entry's page, written whole, once", () => {
+  it("registers the entry with the form its page draws, by the owner at the server's clock, and shows the person's page saying so", async () => {
+    const { store, own } = await registering();
+    const page = (await ask(`${own}${entryAt(streetKeys.post)}`)).body;
+    const fields = { pedido: String(fieldIn(page, "pedido")), chave: String(fieldIn(page, "chave")) };
+
+    const answer = await register(own, streetKeys.post, { fields });
+    const shown = mainOf((await ask(`${own}${String(answer.headers.location)}`)).body);
+
+    expect(answer).toMatchObject({ status: 303, headers: { location: postRegistered } });
+    expect(store.read().people.at(-1)).toEqual({
+      id: personIdOf(streetKeys.post),
+      name: "Posto da Avenida",
+      identifiers: [{ kind: "name", value: "auto posto avenida" }],
+    });
+    expect(store.read().proposals.at(-1)?.decisions).toEqual([
+      {
+        id: fields.pedido,
+        proposal: `registered:${fields.pedido}`,
+        expectedVersion: 1,
+        author: "owner",
+        at: clock,
+        action: "confirm",
+      },
+    ]);
+    expect(shown).toContain(
+      `<div class="done-line" role="status"><span>Registrada.</span> <a href="/conferir/` +
+        `${codeOf(`registered:${fields.pedido}`)}">Ver a decisão</a></div>`,
+    );
+  });
+
+  it("takes the same form sent twice, whatever its name the second time, as one registration", async () => {
+    const { store, own } = await registering();
+    await register(own, streetKeys.post);
+    const once = keptIn(store);
+
+    expect(await register(own, streetKeys.post, { fields: { nome: "Outro" } })).toMatchObject({
+      status: 303,
+      headers: { location: postRegistered },
+    });
+    expect(keptIn(store)).toBe(once);
+  });
+
+  it.each([
+    ["an empty name", { nome: "" }, 400, "Escreva um nome com até 200 letras."],
+    ["a name of 201 letters", { nome: "x".repeat(201) }, 400, "Escreva um nome com até 200 letras."],
+  ])(
+    "answers %s with 400 and the page holding the name as typed, writing nothing",
+    async (_what, fields, status, alert) => {
+      const { store, own } = await registering();
+      const before = keptIn(store);
+      const answer = await register(own, streetKeys.post, { fields });
+
+      expect(answer.status).toBe(status);
+      expect(answer.headers["content-type"]).toBe("text/html; charset=utf-8");
+      expect(answer.body).toContain(`<p class="alert person-alert" role="alert">${alert}</p>`);
+      expect(answer.body).toContain(`name="nome" type="text" value="${fields.nome}"`);
+      expect(keptIn(store)).toBe(before);
+    },
+  );
+
+  it.each([
+    ["an entry a question touches", streetKeys.stranger, 409],
+    ["a person", streetKeys.fulana, 409],
+    ["no entry", "nada", 404],
+  ])("answers the form sent to %s with the page not found or 409, writing nothing", async (_what, key, status) => {
+    const { store, own } = await registering();
+    const before = keptIn(store);
+    const answer = await register(own, key);
+
+    expect(answer.status).toBe(status);
+    expect(answer.headers["content-type"]).toBe("text/html; charset=utf-8");
+    expect(keptIn(store)).toBe(before);
+  });
+
+  it("undoes the registration from its decision, the question waiting in A conferir saying why, the entry's page linking to it with no form and the same form sent again refused, and confirms it there", async () => {
+    const { store, own } = await registering();
+    const registered = mainOf((await ask(`${own}${(await register(own, streetKeys.post)).headers.location}`)).body);
+    const decision = String(/<a href="(\/conferir\/[0-9a-f]{32})">Ver a decisão<\/a>/.exec(registered)?.[1]);
+    const decided = (await ask(`${own}${decision}`)).body;
+    const undo = { acao: "desfazer", versao: String(fieldIn(decided, "versao")), pedido: "desfazer-1", chave: secret };
+
+    const undone = await ask(`${own}${decision}`, {
+      method: "POST",
+      headers: fromPage(own),
+      body: [new URLSearchParams(undo).toString()],
+    });
+    const question = mainOf((await ask(`${own}${String(undone.headers.location)}`)).body);
+    const entry = mainOf((await ask(`${own}${entryAt(streetKeys.post)}`)).body);
+
+    expect(decided).toContain('<p class="decided-line">Já decidida: confirmada em 10/12/2026 às 14:05</p>');
+    expect(undone.status).toBe(303);
+    expect(store.read().people).toEqual(street().people);
+    expect(question).toContain('id="pergunta">Registrar Posto da Avenida como uma pessoa?</h2>');
+    expect(entry).toContain(`<a href="${decision}">Responder em A conferir</a>`);
+    expect(entry).not.toContain("<form");
+    expect(question).toContain("<p>Você registrou esta pessoa e depois desfez.");
+
+    const before = keptIn(store);
+    expect((await register(own, streetKeys.post)).status).toBe(409);
+    expect(keptIn(store)).toBe(before);
+
+    const confirm = { acao: "confirmar", versao: "3", pedido: "confirmar-1", chave: secret };
+    await ask(`${own}${decision}`, {
+      method: "POST",
+      headers: fromPage(own),
+      body: [new URLSearchParams(confirm).toString()],
+    });
+    expect(store.read().people.map(({ name }) => name)).toEqual(["Fulana Exemplo", "Posto da Avenida"]);
+  });
+});
+
+describe("accept-register-only-from-own-page: a registration is refused as a decision is, from anywhere but the application's own page", () => {
+  it("takes a registration addressed to either of its names with the Origin of that name, with or without Sec-Fetch-Site", async () => {
+    for (const [name, fetchSite] of [
+      ["127.0.0.1", "same-origin"],
+      ["localhost", undefined],
+    ] as const) {
+      const { port, store } = await registering();
+      const own = `http://${name}:${port}`;
+
+      expect(
+        (
+          await ask(`http://127.0.0.1:${port}${entryAt(streetKeys.post)}`, {
+            method: "POST",
+            host: `${name}:${port}`,
+            headers: fromPage(own, { "sec-fetch-site": fetchSite }),
+            body: [registrationOf()],
+          })
+        ).status,
+      ).toBe(303);
+      expect(store.read().people).toHaveLength(2);
+    }
+  });
+
+  it("writes once for the same form sent twice from its own page", async () => {
+    const { store, own } = await registering();
+    const first = await register(own, streetKeys.market);
+    const once = keptIn(store);
+    const again = await register(own, streetKeys.market);
+
+    expect([first.status, again.status]).toEqual([303, 303]);
+    expect(keptIn(store)).toBe(once);
+    expect(store.read().proposals.filter(({ id }) => id.startsWith("registered:"))).toHaveLength(1);
+  });
+
+  it("refuses a registration addressed to another name, before reading anything", async () => {
+    const { store, own, port } = await registering();
+    store.close();
+
+    expect(await register(own, streetKeys.post, { headers: { host: `example.com:${port}` } })).toMatchObject({
+      status: 403,
+      body: "Endereço não permitido.",
+    });
+  });
+
+  it.each(elsewhere)("refuses a registration with %s, reading and writing nothing", async (_what, headers) => {
+    const { store, own } = await registering();
+    store.close();
+
+    await refusedUnread(register(own, streetKeys.post, { headers: headers(own) }));
+  });
+
+  it.each(otherChaves)("refuses a registration with %s, reading and writing nothing", async (_what, fields) => {
+    const { store, own } = await registering();
+    store.close();
+
+    await refusedUnread(register(own, streetKeys.post, { fields }));
+  });
+
+  it("refuses a registration with no chave, reading and writing nothing", async () => {
+    const { store, own } = await registering();
+    store.close();
+
+    await refusedUnread(register(own, streetKeys.post, { body: ["pedido=p&nome=Posto"] }));
+  });
+
+  it.each(notForms)(
+    "refuses a registration's body of %s with 415, reading and writing nothing",
+    async (_what, type) => {
+      const { store, own } = await registering();
+      store.close();
+
+      expect(await register(own, streetKeys.post, { headers: { "content-type": type } })).toMatchObject({
+        status: 415,
+        body: "Este pedido precisa vir de um formulário.",
+      });
+    },
+  );
+
+  it.each(tooLong)(
+    "refuses a registration's body over 4096 bytes sent %s with 413, reading and writing nothing",
+    async (_what, parts) => {
+      const { store, own } = await registering();
+      store.close();
+
+      expect(
+        await register(own, streetKeys.post, { body: partsOf(`${registrationOf()}&mais=${"x".repeat(4096)}`, parts) }),
+      ).toMatchObject({ status: 413, body: "Pedido grande demais." });
+    },
+  );
+
+  it("takes a registration's body of exactly 4096 bytes, sent in chunks", async () => {
+    const { store, own } = await registering();
+    const form = `${registrationOf()}&mais=`;
+    const whole = `${form}${"x".repeat(4096 - form.length)}`;
+
+    expect(whole).toHaveLength(4096);
+    expect((await register(own, streetKeys.post, { body: [whole.slice(0, 2000), whole.slice(2000)] })).status).toBe(
+      303,
+    );
+    expect(store.read().people).toHaveLength(2);
+  });
+
+  it.each([
+    ["an empty id of the request", { pedido: "" }],
+    ["an id of the request of 101 characters", { pedido: "p".repeat(101) }],
+  ])("refuses a registration with %s with 400, reading and writing nothing", async (_what, fields) => {
+    const { store, own } = await registering();
+    store.close();
+
+    expect(await register(own, streetKeys.post, { fields })).toMatchObject({
+      status: 400,
+      headers: { "content-type": "text/plain; charset=utf-8" },
+      body: "Pedido malformado.",
+    });
+  });
+
+  it("refuses a registration with no name with 400, reading and writing nothing", async () => {
+    const { store, own } = await registering();
+    store.close();
+
+    expect(await register(own, streetKeys.post, { body: [`pedido=p&chave=${secret}`] })).toMatchObject({
+      status: 400,
+      body: "Pedido malformado.",
+    });
+  });
+
+  it("writes the secret only in the hidden field of the form of an entry's page, never in an answer to a registration but the page of a name refused, which carries the form again, or in the records", async () => {
+    const { store, own } = await registering();
+    const page = (await ask(`${own}${entryAt(streetKeys.post)}`)).body;
+    const pedidos = await Promise.all(
+      [1, 2, 3].map(async () => fieldIn((await ask(`${own}${entryAt(streetKeys.post)}`)).body, "pedido")),
+    );
+
+    expect(page.split(secret).length - 1).toBe(1);
+    expect(page).toContain(`<input type="hidden" name="chave" value="${secret}">`);
+    expect(new Set(pedidos).size).toBe(3);
+    expect(pedidos).toEqual([1, 2, 3].map(() => expect.stringMatching(/^[0-9a-f]{32}$/)));
+    for (const [answer, status, carried] of [
+      [await register(own, streetKeys.post), 303, false],
+      [await register(own, streetKeys.market, { fields: { pedido: "pedido-2", nome: "" } }), 400, true],
+      [await register(own, streetKeys.stranger, { fields: { pedido: "pedido-3" } }), 409, false],
+      [await register(own, streetKeys.market, { fields: { pedido: "pedido-4", chave: "x" } }), 403, false],
+    ] as const) {
+      expect([answer.status, JSON.stringify(answer.headers).includes(secret), answer.body.includes(secret)]).toEqual([
+        status,
+        false,
+        carried,
+      ]);
+    }
+    expect(keptIn(store)).not.toContain(secret);
   });
 });

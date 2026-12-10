@@ -19,6 +19,8 @@ import { everyone, type Someone } from "../core/everyone.ts";
 import type { Centavos } from "../core/money.ts";
 import { nearDocuments } from "../core/near-movements.ts";
 import type { Identifier } from "../core/people.ts";
+import { longestName } from "../core/reading.ts";
+import { recordingOf } from "../core/register.ts";
 import { type Waiting, waitingQuestions } from "../core/review.ts";
 import type { Records } from "../store/rows.ts";
 import { documentPath, labelOf, nearDocumentsLine } from "./document-pages.ts";
@@ -30,15 +32,17 @@ import { chooseDays, figuresOf } from "./money-period.ts";
 import { entryCoded, entryPath, peopleAddress } from "./people-query.ts";
 import { notValidLine, periodControl } from "./period-control.ts";
 import type { PeriodQuery } from "./period-query.ts";
+import { type FormKeys, requestFields } from "./review-page.ts";
 import { proposalCode, reviewAddress } from "./review-query.ts";
 import { appearanceCards, identifierWords } from "./review-questions.ts";
 import type { Page } from "./shell.ts";
 
 // Pessoas, in Portuguese: everyone the business deals with as the engine finds them, and one entry's page with where it
-// appears, its money at the bank and its documents. Read only, with no form. Only what the engine can tell is shown:
-// no balance, agreement, role or timeline. Every name comes from the records and goes through `escapeHtml`, and is only
-// ever the content of an element; an entry's address holds the code of its key, and neither a key nor an id, a
-// person's or a chat sender's, is ever shown.
+// appears, its money at the bank and its documents. Read only but for one form, on the page of an entry of nobody's that
+// no question waiting touches, which registers it as a person. Only what the engine can tell is shown: no balance,
+// agreement, role or timeline. Every name comes from the records and goes through `escapeHtml`, and is only ever the
+// content of an element, but for the name the form's field holds, its value; an entry's address holds the code of its
+// key, and neither a key nor an id, a person's or a chat sender's, is ever shown.
 
 /** Each filter of the list, as its chip names it. */
 const chipLabels: Readonly<Record<EntryFilter, string>> = {
@@ -187,41 +191,99 @@ function unidentifiedLine({ messages, movements, parties }: Appearances["unident
 }
 
 /**
- * The page of the first entry, in the order of everyone, whose code is `code`, with its money in the period `query`
- * asks for; none when no entry has that code now.
+ * What an entry's page shows besides what the records hold: its money in the period `query` asks for; what its form
+ * carries; whether the address says the person was just registered; and, after a registration refused, the name to put
+ * in the form's field, as it was typed, and the alert that says why it was refused.
  */
-export function entryPage(records: Records, code: string, query: PeriodQuery): Page | undefined {
+export type EntryShown = {
+  readonly query: PeriodQuery;
+  readonly keys: FormKeys;
+  readonly registered: boolean;
+  readonly name: string | undefined;
+  readonly alert: string | undefined;
+};
+
+/** The page of the first entry, in the order of everyone, whose code is `code`, as `shown`; none when no entry has it. */
+export function entryPage(records: Records, code: string, shown: EntryShown): Page | undefined {
   const { entries, waiting } = everyoneIn(records);
   const entry = entryCoded(entries, code);
-  if (entry === undefined) {
-    return undefined;
-  }
+  return entry === undefined ? undefined : pageOf(records, entry, waiting, shown);
+}
+
+/** The page of `entry`, one of the entries of everyone `records` show, as `shown`. */
+export function entryPageOf(records: Records, entry: Someone, shown: EntryShown): Page {
+  return pageOf(records, entry, everyoneIn(records).waiting, shown);
+}
+
+/**
+ * The page of `entry`: the way back to the list; the line that says the person was just registered; its head; the alert
+ * of a registration refused; the form that registers it, for an entry of nobody's that no question touches; then where
+ * it appears, its money, its documents and its messages.
+ */
+function pageOf(records: Records, entry: Someone, waiting: readonly Waiting[], shown: EntryShown): Page {
   const name = shownName(entry);
+  const asking = touching(waiting, entry);
+  const alert = shown.alert === undefined ? "" : `<p class="alert person-alert" role="alert">${shown.alert}</p>`;
   return {
     title: name,
     screen: "people",
     content:
       `<a class="back" href="${peopleAddress(undefined)}">${icon("left")}Pessoas</a>` +
+      `${registeredLine(records, entry, shown.registered)}` +
       `<div class="person-head">${avatar(entry, " lg")}<div class="person-id"><h1>${name}</h1>` +
-      `<p class="status">${statusOf(entry)}</p>${unconfirmed(entry, waiting)}</div></div>` +
-      `${appearing(entry)}${moneyPart(records, entry, query)}${documentsPart(records, entry)}${chatPart(entry)}`,
+      `<p class="status">${statusOf(entry)}</p>${unconfirmed(entry, asking)}</div></div>` +
+      `${alert}${registerForm(entry, asking, shown)}` +
+      `${appearing(entry)}${moneyPart(records, entry, shown.query)}${documentsPart(records, entry)}${chatPart(entry)}`,
   };
 }
 
 /**
- * For an entry that is not a person recorded, that it is not confirmed as one, and a link to the first question of who
- * is who that touches it, when one waits; nothing for a person.
+ * For a person whose page the address says was just registered, the line of what was just done, as A conferir draws
+ * it: `Registrada.` and a link to the proposal that recorded them, found in the records, never in the address; nothing
+ * for any other entry or address, or when no such proposal stands.
  */
-function unconfirmed(entry: Someone, waiting: readonly Waiting[]): string {
+function registeredLine(records: Records, entry: Someone, registered: boolean): string {
+  const recording = registered && entry.as === "person" ? recordingOf(records.proposals, entry.person.id) : undefined;
+  return recording === undefined
+    ? ""
+    : `<div class="done-line" role="status">${icon("done")}<span>Registrada.</span> ` +
+        `<a href="${reviewAddress(undefined, proposalCode(recording))}">Ver a decisão</a></div>`;
+}
+
+/**
+ * For an entry that is not a person recorded, that it is not confirmed as one, and a link to the first question of who
+ * is who that touches it, of `asking`, when one waits; nothing for a person.
+ */
+function unconfirmed(entry: Someone, asking: readonly Waiting[]): string {
   if (entry.as === "person") {
     return "";
   }
-  const [first] = touching(waiting, entry);
+  const [first] = asking;
   const answer =
     first === undefined
       ? ""
       : ` <a href="${reviewAddress(undefined, proposalCode(first.proposal))}">Responder em A conferir</a>`;
   return `<p class="unconfirmed">Estes registros ainda não foram confirmados como uma pessoa.${answer}</p>`;
+}
+
+/**
+ * For an entry of nobody's that no question of who is who that waits touches, the form that registers it as a person,
+ * sent to the entry's own address with the id of its request and the secret of this run: the field of the name, holding
+ * the name typed when a registration was refused, else the entry's, else nothing, as long as a person's name may be and
+ * required; the product's primary button; and what registering does. Nothing for any other entry.
+ */
+function registerForm(entry: Someone, asking: readonly Waiting[], shown: EntryShown): string {
+  if (entry.as !== "unknown" || asking.length > 0) {
+    return "";
+  }
+  const name = shown.name ?? entry.name ?? "";
+  return (
+    `<form class="sheet register" method="post" action="${entryPath(entry)}">${requestFields(shown.keys)}` +
+    '<label for="nome">Nome</label><div class="register-row">' +
+    `<input class="input name" id="nome" name="nome" type="text" value="${escapeHtml(name)}" ` +
+    `maxlength="${longestName}" required><button class="btn primary">Registrar como pessoa</button></div>` +
+    '<p class="note">Junta estes registros sob este nome. Dá para desfazer depois.</p></form>'
+  );
 }
 
 /** Where the entry appears, a card for each appearance as A conferir draws them, then its identifiers in words. */

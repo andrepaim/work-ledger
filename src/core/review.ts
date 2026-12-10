@@ -4,6 +4,7 @@ import type { Item } from "./ledger.ts";
 import { type Identifier, type People, type Person, sameIdentifier } from "./people.ts";
 import type { Change, Proposal } from "./proposals.ts";
 import { type WaitingKind, waitingKindOf, waits } from "./waiting.ts";
+import { isRegistration } from "./who-is-who.ts";
 
 // What a proposal asks the owner, worked out from the records it needs, for the queue A conferir to say it in words.
 
@@ -24,6 +25,8 @@ export type Question =
   | {
       readonly kind: "people";
       readonly as: "new-person";
+      /** Whether the owner registered this person by hand, the proposal being a registration (`registrationId`). */
+      readonly registered: boolean;
       readonly person: Person;
       readonly identifiers: readonly Identifier[];
       readonly appearances: readonly Appearance[];
@@ -66,6 +69,7 @@ export function questionOf(proposal: Proposal, people: People, appearances: read
     return {
       kind: "people",
       as: "new-person",
+      registered: isRegistration(proposal.id),
       person,
       identifiers: person.identifiers,
       appearances: carrying(person.identifiers),

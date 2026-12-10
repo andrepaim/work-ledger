@@ -525,7 +525,8 @@ The prototype is one page that keeps everything in memory. The product is the lo
   ones: *Combinados*, *cliente*, *Fechamento*.
 - **A decision is a write.** It is a POST from the application's own page, checked as coming from it, carrying the
   version of what is decided; a stale one is refused and the page says the item changed meanwhile ([design.md](design.md),
-  rule 6).
+  rule 6). Whatever else the owner writes from a page goes through the same door: registering a person is a proposal
+  the owner makes and confirms at once, checked the same way, kept with its decision and undone like any other.
 - **Undo.** In the engine a decision is never erased. *Desfazer* in the product is therefore a new decision that
   reverses the last one and is kept in the history: the proposal waits again and what confirming recorded is taken out.
   It is offered only while nothing else rests on what it reverses, and only for what has a reverse: an item from a
@@ -542,7 +543,7 @@ Each line is one or more slices of [design.md](design.md), section 8, built and 
 |---|---|---|
 | 1 | The shell and the visual system; then *Dinheiro* with *Movimentos*, and *Hoje*, read-only | The period's movements from the bank kept; the proposals waiting, counted; how far each source reaches |
 | 2 | *A conferir*, read-only and then with the first decisions: an item from a receipt, who is who, a document's kind. Moved before *Pessoas* on 10 December 2026: the kept data holds no recorded person, and people come to exist by deciding these | The first write over the web; undo as a reversing decision |
-| 3 | *Pessoas* and one person, first read-only with what the engine can tell (the list, how each appears, their money at the bank and their documents), then the timeline of the conversation; finding by name and amount in the field | `everyone`; the timeline of a person from what is kept |
+| 3 | *Pessoas* and one person, first read-only with what the engine can tell (the list, how each appears, their money at the bank and their documents), then registering an entry as a person from its page, then the timeline of the conversation; finding by name and amount in the field | `everyone`; the timeline of a person from what is kept |
 | 4 | Payments explained: a proof and a bank movement as one payment, and what it pays | A payment from a bank movement; matching, proposed |
 | 5 | Agreements read from the chat: *Combinados*, shapes *Único* and *Em etapas* | Reading messages; the agreement and its parts |
 | 6 | More shapes: *Mensal* first, then *Conta*; *Pacote* and *Rateio* after | Parts that become owed by the calendar or by use |

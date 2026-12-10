@@ -695,4 +695,16 @@ describe("the visual system: Pessoas' rules", () => {
       "table.people td.zero .amt, table.people td.zero .amt .cur { color: var(--ink-2); font-weight: 400; }",
     );
   });
+
+  it("draws the form that registers an entry as a small sheet, its alert as wide, its field of the name in the face of the text, the button under it when the row is narrow", () => {
+    const sheet = stylesheet();
+
+    expect(sheet).toContain(
+      ".person-alert { max-width: 640px; margin-top: 16px; }\n.register { display: grid; gap: 8px; max-width: 640px; margin-top: 16px; }\n" +
+        ".register label { font-size: 13px; font-weight: 600; color: var(--ink-2); }\n" +
+        ".register-row { display: flex; flex-wrap: wrap; gap: 8px 12px; }\n" +
+        ".register .input.name { flex: 1 1 240px; min-width: 0; font: 400 15px var(--font-ui); }\n" +
+        ".register .note { margin-top: 0; }\n",
+    );
+  });
 });

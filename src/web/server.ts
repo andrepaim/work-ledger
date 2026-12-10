@@ -5,8 +5,10 @@ import type { Readable } from "node:stream";
 import { dayIn, jobTimeZone } from "../core/days.ts";
 import { refused } from "../core/outcome.ts";
 import type { Store } from "../store/store.ts";
-import { askedOf, bodyLimit, decided, decisionAnswer, decisionAt, refusedUnread, tooLarge } from "./decision.ts";
+import { askedOf, decided, decisionAnswer, decisionAt } from "./decision.ts";
 import type { Fonts } from "./fonts.ts";
+import { bodyLimit, refusedUnread, tooLarge } from "./own-form.ts";
+import { registered, registeringOf, registrationAnswer, registrationAt } from "./registration.ts";
 import { type FileReader, type Response, respond, type View } from "./respond.ts";
 
 /** The application while it is serving. */
@@ -35,8 +37,8 @@ const plain = "text/plain; charset=utf-8";
 
 /**
  * Serves the records of `store` as `options.business` sees them, and the kept files `options.file` reads, on the
- * loopback address only, and takes the decisions of A conferir sent from its own pages. A `port` of 0 takes any free
- * port; `url` says which.
+ * loopback address only, and takes the decisions of A conferir and the people registered from Pessoas sent from its own
+ * pages. A `port` of 0 takes any free port; `url` says which.
  */
 export function serve(store: Store, options: ServeOptions): Promise<Running> {
   const secret = options.secret ?? randomBytes(32).toString("hex");
@@ -92,8 +94,9 @@ function headersOf(answer: Response): Readonly<Record<string, string>> {
 
 /**
  * Answers only a request addressed to this application by its own name. A page of another site that points a name
- * of its own at this machine is refused before anything is read. A POST to a proposal's address is a decision; every
- * other request is answered by `respond`, which refuses all but a GET.
+ * of its own at this machine is refused before anything is read. A POST to a proposal's address is a decision, and one
+ * to an entry's address of Pessoas a registration; every other request is answered by `respond`, which refuses all but
+ * a GET.
  */
 async function answerTo(
   request: IncomingMessage,
@@ -115,9 +118,9 @@ async function answerTo(
       today: dayIn(now, jobTimeZone),
       keys: { secret: options.secret, decisionId: randomBytes(16).toString("hex") },
     };
-    const decision = request.method === "POST" ? decisionAt(pathname) : undefined;
-    if (decision !== undefined) {
-      return await decisionAnswerTo(request, { host, code: decision, query: search, at: now }, store, view);
+    const taken = request.method === "POST" ? takenAt(pathname, search, now, store, view) : undefined;
+    if (taken !== undefined) {
+      return await postAnswerTo(request, host, taken);
     }
     return await respond(store.read(), view, { method: String(request.method), path: pathname, query: search });
   } catch {
@@ -126,35 +129,64 @@ async function answerTo(
 }
 
 /**
- * The answer to a decision: refused before its body is read when it does not come from the application's own page or
- * holds no form, and when its body grows past `bodyLimit`, reading no further; refused when its form is not this
- * page's or is malformed; and only then decided, in one transaction of the store that reads, decides and writes.
+ * What takes the form of a POST to `path`, with the query `query`, at the instant `at`, if anything does: a decision on
+ * the proposal whose code follows `/conferir/`, or the registration of the entry whose code follows `/pessoas/`. Each
+ * reads its form, refused when it is not this page's or is malformed, and only then is taken, in one transaction of the
+ * store that reads, takes and writes.
  */
-async function decisionAnswerTo(
-  request: IncomingMessage,
-  asked: { readonly host: string; readonly code: string; readonly query: string; readonly at: string },
+function takenAt(
+  path: string,
+  query: string,
+  at: string,
   store: Store,
   view: View,
+): ((body: Uint8Array) => Response) | undefined {
+  const decision = decisionAt(path);
+  if (decision !== undefined) {
+    return (body) => {
+      const form = askedOf({ code: decision, query, body }, view.keys.secret, at);
+      return form.ok
+        ? decisionAnswer(
+            store.change((records) => decided(records, form.value)),
+            form.value,
+            view,
+          )
+        : form.refusal;
+    };
+  }
+  const entry = registrationAt(path);
+  return entry === undefined
+    ? undefined
+    : (body) => {
+        const form = registeringOf({ code: entry, body }, view.keys.secret, at);
+        return form.ok
+          ? registrationAnswer(
+              store.change((records) => registered(records, form.value)),
+              form.value,
+              view,
+              query,
+            )
+          : form.refusal;
+      };
+}
+
+/**
+ * The answer to a form sent with POST, as `take` gives it from its body: refused before its body is read when it does
+ * not come from the application's own page or holds no form, and when its body grows past `bodyLimit`, reading no
+ * further.
+ */
+async function postAnswerTo(
+  request: IncomingMessage,
+  host: string,
+  take: (body: Uint8Array) => Response,
 ): Promise<Response> {
-  const { host, code, query, at } = asked;
   const { origin, "sec-fetch-site": fetchSite, "content-type": contentType } = request.headers;
   const unread = refusedUnread({ host, origin, fetchSite, contentType });
   if (unread !== undefined) {
     return unread;
   }
   const body = await bodyOf(request);
-  if (body === undefined) {
-    return tooLarge;
-  }
-  const form = askedOf({ code, query, body }, view.keys.secret, at);
-  if (!form.ok) {
-    return form.refusal;
-  }
-  return decisionAnswer(
-    store.change((records) => decided(records, form.value)),
-    form.value,
-    view,
-  );
+  return body === undefined ? tooLarge : take(body);
 }
 
 /**

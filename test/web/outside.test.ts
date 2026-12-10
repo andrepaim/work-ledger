@@ -168,6 +168,9 @@ describe("accept-nothing-from-outside: a page asks no other machine for anything
     expect(
       [...pages.values()].filter((page) => page.includes('<form class="q-actions" method="post"')).length,
     ).toBeGreaterThan(0);
+    expect(
+      [...pages.values()].filter((page) => page.includes('<form class="sheet register" method="post"')).length,
+    ).toBeGreaterThan(0);
     expect(pages.get(`/obras/${codeOf("cozinha")}`)).toContain(
       `<a href="/documentos/${contents.sand}">Ver documento 2</a>`,
     );

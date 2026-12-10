@@ -563,7 +563,9 @@ a.ev-card:hover { border-color: var(--rule-strong); background: var(--sheet-2); 
 /**
  * Pessoas: a person's circle of initials, tinted, or dashed for one not yet a person; the ruled table of the list, each
  * row a link by the name in it, a side of the money with nothing on it quiet, with the amber pill of what waits and the
- * muted line of what has no identity; an entry's head beside its large circle, and its sections, the cards of where it
+ * muted line of what has no identity; an entry's head beside its large circle, the alert of a registration refused, as
+ * wide as the small sheet of the form that registers it, its field of the name in the face of the text beside the primary
+ * button, which goes under it where the row is too narrow for both; and its sections, the cards of where it
  * appears in a grid, the money's heading beside the period control; and a sender's name that is a link of its own in a row of the documents that is one. Where
  * the rail stands beside a narrower content, the table's cells are closer, so that it fits without scrolling.
  */
@@ -598,6 +600,12 @@ table.people td.zero .amt, table.people td.zero .amt .cur { color: var(--ink-2);
 .person-head .status { font-size: 15px; margin-top: 2px; }
 .unconfirmed { margin-top: 6px; font-size: 14px; color: var(--ink-2); }
 .unconfirmed a { font-weight: 500; }
+.person-alert { max-width: 640px; margin-top: 16px; }
+.register { display: grid; gap: 8px; max-width: 640px; margin-top: 16px; }
+.register label { font-size: 13px; font-weight: 600; color: var(--ink-2); }
+.register-row { display: flex; flex-wrap: wrap; gap: 8px 12px; }
+.register .input.name { flex: 1 1 240px; min-width: 0; font: 400 15px var(--font-ui); }
+.register .note { margin-top: 0; }
 .person-part { display: grid; gap: 16px; min-width: 0; margin-top: 32px; }
 .person-part > .head, .person-part > .figures, .person-part > .line { margin-bottom: 0; }
 .sheet h3 { margin: 0 0 12px; font-size: 12px; font-weight: 600; line-height: 1.4; color: var(--ink-2); }

@@ -143,9 +143,8 @@ export function detailWords(question: Question, documents: readonly KeptDocument
     }
     case "new-person":
     case "identifiers": {
-      const gone = question.as === "identifiers" && question.recorded === undefined;
       return (
-        section("Por que estou perguntando", `<p>${gone ? why.gone : why.people}</p>`) +
+        section("Por que estou perguntando", `<p>${peopleWhy(question)}</p>`) +
         section("A proposta", strip(appearanceCards(question.appearances), personLine(question))) +
         section("As evidências", appearanceFacts(question.appearances, documents))
       );
@@ -177,12 +176,24 @@ function personLine(question: Extract<Question, { readonly as: "new-person" | "i
   return `<div class="to-line"><span>${lead}</span><ul class="ids">${held}</ul></div>`;
 }
 
+/**
+ * Why who is who is asked: for a registration the owner made and undid, that they did; for identifiers proposed for a
+ * person no longer recorded, that the question should be dismissed; and else that names alone do not prove who is who.
+ */
+function peopleWhy(question: Extract<Question, { readonly as: "new-person" | "identifiers" }>): string {
+  if (question.as === "new-person") {
+    return question.registered ? why.registered : why.people;
+  }
+  return question.recorded === undefined ? why.gone : why.people;
+}
+
 /** Why each form of question is asked. */
 const why = {
   item: "Este valor foi lido de um recibo recebido na conversa. Nada foi registrado ainda.",
   people:
     "Os nomes são parecidos ou apareceram juntos num documento. Nomes sozinhos não provam quem é quem: por isso a " +
     "pergunta.",
+  registered: "Você registrou esta pessoa e depois desfez. Confirme para registrar de novo, ou recuse.",
   changes: "Esta proposta ainda não tem uma tela própria.",
   gone:
     "Esta pergunta dava este nome ou número a uma pessoa que foi retirada. Dispense a pergunta; se a pessoa voltar a " +

@@ -3,17 +3,8 @@ import { describe, expect, it } from "vitest";
 import type { Identifier, Person } from "../../src/core/people.ts";
 import { type Command, decide, type Proposal } from "../../src/core/proposals.ts";
 import type { Records } from "../../src/store/rows.ts";
-import {
-  type Asked,
-  askedOf,
-  bodyLimit,
-  decided,
-  decisionAnswer,
-  decisionAt,
-  refusedUnread,
-  type Sender,
-  tooLarge,
-} from "../../src/web/decision.ts";
+import { type Asked, askedOf, decided, decisionAnswer, decisionAt } from "../../src/web/decision.ts";
+import { bodyLimit, refusedUnread, type Sender, tooLarge } from "../../src/web/own-form.ts";
 import type { Response, View } from "../../src/web/respond.ts";
 import { owed } from "../core/support.ts";
 import { week } from "./money-support.ts";

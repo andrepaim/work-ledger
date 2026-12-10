@@ -165,10 +165,10 @@ them the buttons that answer it: an item read from a receipt and who is who can 
 or left for later there, and any other proposal says it cannot be decided there yet. Such a decision can be undone
 from the line that says what was just decided or from the proposal's page, found under the chip *Decididas*, which
 lists what was decided, the latest first: *Desfazer* takes back what the decision recorded and puts the question back
-in the queue, unless something recorded since rests on it, which the page then says. A decision, an undo among them, is
-the only thing the application writes: it is written to the database with its history, in one transaction, against the version of the
+in the queue, unless something recorded since rests on it, which the page then says. A decision, an undo among them, and
+a registration from *Pessoas* are the only things the application writes: a decision is written to the database with its history, in one transaction, against the version of the
 proposal the page showed, the same form sent twice counting once, and a decision made meanwhile in another window is
-refused with the proposal shown again. It is taken only from the application's own page, as the browser tells it and as
+refused with the proposal shown again. Both are taken only from the application's own page, as the browser tells it and as
 a secret made each time the server starts, carried by the page's form, shows; any other request that is not a GET is
 refused. The page *Dinheiro* lists the bank's movements kept for the
 period chosen in it, newest first: the day, the week, the fifteen days or the month that end today in São Paulo,
@@ -184,13 +184,16 @@ beside what the model read from it, with the messages that brought it and the it
 is named, never by their id, and links to their page under *Pessoas*. A receipt or a proof of payment read with its
 total and its date shows, under *Movimentos parecidos no banco*, the bank's movements of exactly its total within three days of its date,
 those of the same name as its receiver or payer first, and whether the bank was imported for those days: candidates to
-look at, never called its payment. The page *Pessoas*, at `/pessoas`, lists, read
-only, everyone the business deals with as the engine finds them, the people recorded first, then those in the chat, in
+look at, never called its payment. The page *Pessoas*, at `/pessoas`, lists everyone the business deals with as the engine finds them, the people recorded first, then those in the chat, in
 the documents and only at the bank, with chips for each kept in its address: where each appears, what came in from them
 and went out to them at the bank, the last day they were seen, and how many questions of who is who about them wait,
 with one line for what has no identity. Each opens a page of its own with how they appear, their movements at the bank
 in a period chosen as on *Dinheiro*, everything by default, the documents they are a party to and their messages in the
-chat; one not yet recorded as a person links to the question of *A conferir* that would settle it. The page
+chat; one not yet recorded as a person links to the question of *A conferir* that would settle it, or, when no question
+touches it, has a form to register it as a person under the name typed in it, its name by default. The registration is
+recorded as a proposal confirmed by you, in one transaction, the same form sent twice counting once, and opens the
+person's page saying *Registrada.* with a link to that decision, where it can be undone: the question then waits in
+*A conferir*. The page
 *Obras*, at `/obras`, lists the jobs the payments, the obligations and the items recorded name, each with how many
 receipts were recorded for it and their total, and opens the page of each: the receipts confirmed for it, the most
 recent first, with their total and a link to each document, and how many items read for it still wait in *A conferir*;

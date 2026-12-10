@@ -6,6 +6,7 @@ import { type Identifier, type Person, sameIdentifier } from "../../src/core/peo
 import type { Change, Command, Proposal, ProposalState } from "../../src/core/proposals.ts";
 import { decisionOf, questionOf, waitingQuestions } from "../../src/core/review.ts";
 import { waitingKindOf, waits } from "../../src/core/waiting.ts";
+import { registrationId } from "../../src/core/who-is-who.ts";
 import { kitchen } from "../connectors/wacli-support.ts";
 import { hashOf } from "./conversation-support.ts";
 import { bought, owed, paid } from "./support.ts";
@@ -128,10 +129,21 @@ describe("accept-review-who-is-who: who is who asks about a new person or someon
     expect(questionOf(proposalOf("p", [{ kind: "record-person", person }]), [], appearances)).toEqual({
       kind: "people",
       as: "new-person",
+      registered: false,
       person,
       identifiers: [marinaShort, marina],
       appearances: [inBank(marinaShort), inDocuments(marinaTax, marina)],
     });
+  });
+
+  it("says of a new person whether the owner registered them by hand, by the proposal's id alone", () => {
+    const person: Person = { id: "person:new", name: "Marina L.", identifiers: [marinaShort] };
+    const asked = (id: string) => questionOf(proposalOf(id, [{ kind: "record-person", person }]), [], appearances);
+
+    expect([asked(registrationId("pedido-1")), asked("who-is-who:x")]).toEqual([
+      expect.objectContaining({ as: "new-person", registered: true }),
+      expect.objectContaining({ as: "new-person", registered: false }),
+    ]);
   });
 
   it("asks whether every identifier the changes give is the same person's, recorded, with the appearances that carry any", () => {

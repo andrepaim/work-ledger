@@ -414,8 +414,16 @@ async function peoplePagesOf(texts: PeopleTexts): Promise<readonly string[]> {
   return [list, ...(await Promise.all(others.map(get)))];
 }
 
-/** The tags of a page of Pessoas: each address of an entry's page made one, and the tint of a circle made one. */
-const peopleTagsOf = (page: string) => senderTagsOf(page.replace(/class="av t\d/g, 'class="av t'));
+/**
+ * The tags of a page of Pessoas: each address of an entry's page made one, the tint of a circle made one, and the name
+ * the field of the form that registers an entry holds, its value, made one.
+ */
+const peopleTagsOf = (page: string) =>
+  senderTagsOf(
+    page
+      .replace(/class="av t\d/g, 'class="av t')
+      .replace(/ name="nome" type="text" value="[^"]*"/g, ' name="nome" value'),
+  );
 
 /** Texts for the pages of Pessoas that keep each entry apart: a counterparty with a key, not the party's. */
 const somePeopleTexts: fc.Arbitrary<PeopleTexts> = fc
@@ -448,13 +456,16 @@ describe("accept-pages-show-text-as-text: what the records hold is shown on the 
     expect(list).toContain('">&lt;img src=x onerror=alert(1)&gt;</a>');
     expect(list).toContain('">Remetente sem nome</a>');
     expect(pages.join("")).toContain("&lt;b&gt;Empreiteiro&lt;/b&gt;");
+    expect(pages.join("")).toContain(
+      ' name="nome" type="text" value="&quot;&gt;&lt;iframe src=&quot;//elsewhere.example&quot;&gt;" maxlength="200" required>',
+    );
     for (const page of [list, ...pages]) {
       expect(page).not.toMatch(/<script|<b>|<img src=x|<iframe src="\/\/|<em>/);
       expect(page.replace(/<[^>]*>/g, " ")).not.toContain("sicrano");
     }
   });
 
-  it("shows any text as itself, leaving the pages' markup as it is but the code in an entry's address and a circle's tint", async () => {
+  it("shows any text as itself, leaving the pages' markup as it is but the code in an entry's address, a circle's tint and the name in the field of the form that registers an entry", async () => {
     const neutral = await peoplePagesOf({
       personName: "x",
       senderName: "y",

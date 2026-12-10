@@ -1,10 +1,10 @@
-import { createHash, timingSafeEqual } from "node:crypto";
 import { appearancesOf } from "../core/appearances.ts";
 import { accepted, type Outcome, refused } from "../core/outcome.ts";
 import { type Command, decide, type Proposal, type ProposalRefusal } from "../core/proposals.ts";
 import { questionOf } from "../core/review.ts";
 import { waitingKindOf, waits } from "../core/waiting.ts";
 import type { Records } from "../store/rows.ts";
+import { formFrom, malformed, requestIdOf, seeOther } from "./own-form.ts";
 import { after, frameOf, notFound, page, type Response, type View } from "./respond.ts";
 import { type FormAction, formActions, reviewPage, undoAction, undoRefusalWords } from "./review-page.ts";
 import { proposalCode, proposalCoded, type ReviewFilter, reviewAddress, reviewFilterOf } from "./review-query.ts";
@@ -18,48 +18,9 @@ import { answerWords } from "./review-questions.ts";
 // `decided` in one transaction of the store; the command it decides carries the proposal's id, which the code is only
 // looked up by.
 
-const plain = "text/plain; charset=utf-8";
-
-/** The answer to a request that did not come from the application's own page. Nothing is read or written for it. */
-const notFromHere: Response = { status: 403, type: plain, body: "Pedido recusado: não veio desta tela." };
-
-/** The most bytes a decision's body may hold. */
-export const bodyLimit = 4096;
-
-/** The answer to a body longer than `bodyLimit`. */
-export const tooLarge: Response = { status: 413, type: plain, body: "Pedido grande demais." };
-
 /** The code, as the address writes it, of the proposal a POST to `path` decides; none for any other path. */
 export function decisionAt(path: string): string | undefined {
   return after(path, "/conferir/");
-}
-
-/**
- * The headers of a POST that tell where it comes from and what it holds: the name it was addressed to, which the
- * server has checked already as the application's own, `127.0.0.1` or `localhost` with its port; and the `Origin`,
- * `Sec-Fetch-Site` and `Content-Type` the browser sent, if it sent them.
- */
-export type Sender = {
-  readonly host: string;
-  readonly origin: string | undefined;
-  readonly fetchSite: string | undefined;
-  readonly contentType: string | undefined;
-};
-
-/**
- * Why a decision is refused before its body is read, if it is: when its `Origin` is not the application's own address,
- * the name it was addressed to after `http://`, or is missing, or the browser says it comes from another site; and when
- * it does not say it holds a form, `application/x-www-form-urlencoded`, whatever its parameters.
- */
-export function refusedUnread(sender: Sender): Response | undefined {
-  const { host, origin, fetchSite, contentType } = sender;
-  if (origin !== `http://${host}` || (fetchSite !== undefined && fetchSite !== "same-origin")) {
-    return notFromHere;
-  }
-  if (contentType?.split(";")[0]?.trim().toLowerCase() !== "application/x-www-form-urlencoded") {
-    return { status: 415, type: plain, body: "Este pedido precisa vir de um formulário." };
-  }
-  return undefined;
 }
 
 /**
@@ -80,20 +41,19 @@ export type Posted = { readonly code: string; readonly query: string; readonly b
 
 /**
  * What the form of `posted` asks, each field by its first value; refused, before any field is used, when its `chave`
- * is not `secret`, compared in constant time; and refused as malformed when its `acao` is not one of the bar's or the
- * undo's, its `versao` is not a whole number in plain digits or its `pedido` is empty or longer than 100 characters.
+ * is not `secret` (`formFrom`); and refused as malformed when its `acao` is not one of the bar's or the undo's, its
+ * `versao` is not a whole number in plain digits or its `pedido` is not an id of a request (`requestIdOf`).
  */
 export function askedOf(posted: Posted, secret: string, at: string): Outcome<Asked, Response> {
-  const form = new URLSearchParams(new TextDecoder().decode(posted.body));
-  const given = form.get("chave");
-  if (given === null || !sameSecret(given, secret)) {
-    return refused(notFromHere);
+  const form = formFrom(posted.body, secret);
+  if (!form.ok) {
+    return form;
   }
-  const action = [...formActions, undoAction].find(([name]) => name === form.get("acao"))?.[1];
-  const version = String(form.get("versao"));
-  const id = form.get("pedido") ?? "";
-  if (action === undefined || !/^[0-9]+$/.test(version) || id === "" || [...id].length > 100) {
-    return refused({ status: 400, type: plain, body: "Pedido malformado." });
+  const action = [...formActions, undoAction].find(([name]) => name === form.value.get("acao"))?.[1];
+  const version = String(form.value.get("versao"));
+  const id = requestIdOf(form.value);
+  if (action === undefined || !/^[0-9]+$/.test(version) || id === undefined) {
+    return refused(malformed);
   }
   return accepted({
     code: posted.code,
@@ -103,12 +63,6 @@ export function askedOf(posted: Posted, secret: string, at: string): Outcome<Ask
     action,
     at,
   });
-}
-
-/** Whether `given` is `secret`, compared through their digests in a time that does not depend on where they differ. */
-function sameSecret(given: string, secret: string): boolean {
-  const digest = (text: string) => createHash("sha256").update(text).digest();
-  return timingSafeEqual(digest(given), digest(secret));
 }
 
 /**
@@ -152,7 +106,7 @@ export function decided(records: Records, asked: Asked): Outcome<Records, NotDec
 export function decisionAnswer(outcome: Outcome<Records, NotDecided>, asked: Asked, view: View): Response {
   if (outcome.ok) {
     const location = asked.action === "undo" ? undoneAddress(outcome.value, asked) : nextAddress(outcome.value, asked);
-    return { status: 303, type: plain, body: "", location };
+    return seeOther(location);
   }
   const why = outcome.refusal;
   const frame = frameOf(why.records, view);

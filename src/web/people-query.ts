@@ -1,10 +1,12 @@
 import { type EntryFilter, entryFilters, keyOf } from "../core/entries.ts";
 import type { Someone } from "../core/everyone.ts";
+import type { Person } from "../core/people.ts";
 import { addressCode, coded } from "./address-code.ts";
 
 // The addresses of Pessoas, read and written: the list at `/pessoas`, what it lists in `mostrar`, read by its first
-// value, nothing else in the address being read; and one entry at `/pessoas/` and the code of its key. A key holds
-// names and identifiers, and is never shown, not even in an address.
+// value, nothing else in the address being read; and one entry at `/pessoas/` and the code of its key, and, for a
+// person just registered, `feito=registrada`. A key holds names and identifiers, and is never shown, not even in an
+// address.
 
 /** What the list may list besides everyone, as the address names it. */
 const filterNames: Readonly<Record<EntryFilter, string>> = {
@@ -33,4 +35,17 @@ export function entryPath(entry: Someone): string {
 /** The first of `entries`, in their order, whose code, the code of its key, is `code`, if any. */
 export function entryCoded(entries: readonly Someone[], code: string): Someone | undefined {
   return coded(entries, code, keyOf);
+}
+
+/** The word of `feito` that says a person was just registered from an entry's page. */
+const registeredWord = "registrada";
+
+/** The address of the page of `person`, recorded, saying they were just registered: `feito=registrada`. */
+export function registeredAddress(person: Person): string {
+  return `${entryPath({ as: "person", person, appearances: [] })}?feito=${registeredWord}`;
+}
+
+/** Whether `search`, the query of an entry's address, says, by its first `feito`, that a person was just registered. */
+export function registeredOf(search: string): boolean {
+  return new URLSearchParams(search).get("feito") === registeredWord;
 }

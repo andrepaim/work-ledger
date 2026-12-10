@@ -109,6 +109,19 @@ export function nameInsideId(left: string, right: string): string {
   return `who-is-who:${JSON.stringify(["name-inside", ...[left, right].toSorted()])}`;
 }
 
+/** What the id of a proposal that registers a person by hand begins with. */
+const registered = "registered:";
+
+/** The id of the proposal a registration under the request `request` makes: `registered:` and the request's id. */
+export function registrationId(request: string): string {
+  return `${registered}${request}`;
+}
+
+/** Whether `proposal` is the id of a registration of a person by hand, of the form `registrationId` gives. */
+export function isRegistration(proposal: string): boolean {
+  return proposal.startsWith(registered);
+}
+
 /**
  * The id of the person proposed for two entries of nobody's, from the earlier entry's first identifier: `person:` and
  * the JSON of the identifier, its fields in the order kind, source, value. The same identifier always gives the same id

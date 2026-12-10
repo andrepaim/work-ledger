@@ -45,10 +45,25 @@ const documents = (name: string, file: number): Extract<Appearance, { readonly i
 const question: Extract<Question, { readonly as: "new-person" }> = {
   kind: "people",
   as: "new-person",
+  registered: false,
   person: { id: "person:marina", name: "Marina", identifiers: [] },
   identifiers: [],
   appearances: [chat, bank, documents("Marina L", 0xb1), documents("MARINA SOUZA", 0xb2)],
 };
+
+describe("accept-review-who-is-who: why a registration undone is asked", () => {
+  it("says the owner registered the person and undid it, the rest of the question as for any new person", () => {
+    const registered = detailWords({ ...question, registered: true }, [], emptyBank);
+    const engines = detailWords(question, [], emptyBank);
+
+    expect(registered).toContain(
+      '<h3 class="label">Por que estou perguntando</h3><p>Você registrou esta pessoa e depois desfez. Confirme para ' +
+        "registrar de novo, ou recuse.</p></section>",
+    );
+    expect(registered.replace(/<p>Você registrou[^<]*<\/p>/, "")).toBe(engines.replace(/<p>Os nomes[^<]*<\/p>/, ""));
+    expect(questionWords({ ...question, registered: true })).toBe(questionWords(question));
+  });
+});
 
 describe("accept-review-who-is-who: the words of who is who for every kind of appearance", () => {
   it("asks by the first name each appearance shows, each once, and says each place once", () => {

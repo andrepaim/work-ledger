@@ -244,10 +244,19 @@ function undoPart(
   return why === undefined ? undoForm(proposal, filter, keys) : `<p class="undo-none">${why}</p>`;
 }
 
-/** The hidden fields of a form of `proposal`: the version shown, the id of the decision and the secret of this run. */
+/** A hidden field of a form, named `name`, holding `value`. */
+function hidden(name: string, value: string): string {
+  return `<input type="hidden" name="${name}" value="${escapeHtml(value)}">`;
+}
+
+/** The hidden fields every form of the application carries: the id of its request and the secret of this run. */
+export function requestFields(keys: FormKeys): string {
+  return `${hidden("pedido", keys.decisionId)}${hidden("chave", keys.secret)}`;
+}
+
+/** The hidden fields of a form of `proposal`: the version shown, then those of every form (`requestFields`). */
 function hiddenFields(proposal: Proposal, keys: FormKeys): string {
-  const hidden = (name: string, value: string) => `<input type="hidden" name="${name}" value="${escapeHtml(value)}">`;
-  return `${hidden("versao", String(proposal.version))}${hidden("pedido", keys.decisionId)}${hidden("chave", keys.secret)}`;
+  return `${hidden("versao", String(proposal.version))}${requestFields(keys)}`;
 }
 
 /** A form sent to the proposal's own address, keeping the filter, with its hidden fields and then `buttons`. */

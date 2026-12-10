@@ -9,6 +9,7 @@ import { type Identifier, nameKey } from "../../src/core/people.ts";
 import type { Change, Proposal } from "../../src/core/proposals.ts";
 import type { Records } from "../../src/store/rows.ts";
 import { askedOf, decided, decisionAnswer } from "../../src/web/decision.ts";
+import { registered, registeringOf, registrationAnswer } from "../../src/web/registration.ts";
 import { type Response, respond, type View } from "../../src/web/respond.ts";
 import { fetchedFile } from "../core/conversation-support.ts";
 import { readFile } from "../core/reading-support.ts";
@@ -48,6 +49,7 @@ type Texts = {
   readonly senderName: string;
   readonly stranger: string;
   readonly counterparty: string;
+  readonly shop: string;
   readonly partyName: string;
   readonly newPersonProposalId: string;
   readonly newPersonId: string;
@@ -86,7 +88,7 @@ const proposalOf = (id: string, changes: readonly Change[], decision?: "confirm"
  * Records whose texts are `texts`: the gravel's receipt sent by a named sender, a person recorded with their id and a
  * tax number, read with that tax number and a party's name that another person holds, so that the party is of more than
  * one person; the sand's photo sent by a stranger with no name; a counterparty at the bank, one of whose movements is
- * of the gravel's total near its date; an item recorded for a job from a confirmed proposal and one recorded for
+ * of the gravel's total near its date, and a shop no question is about, which may be registered; an item recorded for a job from a confirmed proposal and one recorded for
  * another; and, waiting, an item for the job from the quote, a new person, an identifier for the person, a proposal of
  * no screen of its own beside a rejected one, and an item for the job from the gravel's receipt.
  */
@@ -131,6 +133,7 @@ function recordsHolding(texts: Texts): Records {
     bank: bankOf([
       invented("t-1", { counterparty: texts.counterparty }),
       invented("t-2", { counterparty: texts.counterparty, amount: centavos(480_00), date: "2026-01-11T15:00:00.000Z" }),
+      invented("t-3", { counterparty: texts.shop }),
     ]),
     people: [
       { id: texts.personId, name: texts.personName, identifiers: [chat(texts.sender), tax(personTax)] },
@@ -190,8 +193,9 @@ async function walk(records: Records, view: View, starts: readonly string[], see
 
 /**
  * Every address the application writes for `records`: in every page reachable from Hoje, from the list of what was
- * decided and from the address of every proposal; and, for every form of A conferir and each of its buttons, in the
- * redirect the decision is answered with and in the page it sends the browser to, or in the page that refuses it.
+ * decided and from the address of every proposal; for every form of A conferir and each of its buttons, in the
+ * redirect the decision is answered with and in the page it sends the browser to, or in the page that refuses it; and
+ * for every form that registers an entry of Pessoas, sent with a name and with none, the same.
  */
 async function everyAddress(texts: Texts): Promise<Seen> {
   const records = recordsHolding(texts);
@@ -201,6 +205,11 @@ async function everyAddress(texts: Texts): Promise<Seen> {
   await walk(records, view, ["/", "/conferir?tipo=decididas", ...proposals], seen);
   const forms = [...seen.pages.values()].flatMap(postedIn);
   const sent = new Set<string>();
+  for (const { action } of forms.filter((form) => form.action.startsWith("/pessoas/"))) {
+    for (const nome of [texts.newPersonName, ""]) {
+      await register(records, view, action, nome, seen);
+    }
+  }
   for (const { action, version, buttons } of forms) {
     for (const button of buttons) {
       if (!sent.has(`${action} ${button}`)) {
@@ -210,6 +219,30 @@ async function everyAddress(texts: Texts): Promise<Seen> {
     }
   }
   return seen;
+}
+
+/** The registration the form sent to `action` asks with `nome`, as the server takes it, and the page its answer sends the browser to, adding to `seen`. */
+async function register(records: Records, view: View, action: string, nome: string, seen: Seen): Promise<void> {
+  const body = new URLSearchParams({ pedido: `pedido-${seen.written.length}`, chave: keys.secret, nome });
+  const asked = registeringOf(
+    { code: action.slice("/pessoas/".length), body: new TextEncoder().encode(String(body)) },
+    keys.secret,
+    at,
+  );
+  expect(asked.ok).toBe(true);
+  if (!asked.ok) {
+    return;
+  }
+  const outcome = registered(records, asked.value);
+  const answer = registrationAnswer(outcome, asked.value, view, "");
+  const after = outcome.ok ? outcome.value : records;
+  if (answer.location === undefined) {
+    seen.written.push(...addressesIn(String(answer.body)).map((address) => ({ address, records: after })));
+    return;
+  }
+  seen.written.push({ address: answer.location, records: after });
+  const page = String((await get(after, view, answer.location)).body);
+  seen.written.push(...addressesIn(page).map((address) => ({ address, records: after })));
 }
 
 /** The decision a form sends, as the server takes it, and the page its answer sends the browser to, adding to `seen`. */
@@ -263,7 +296,7 @@ const paths = [
 /** The names and values of a query the application defines. */
 const parameters = [
   "tipo=(?:itens|pessoas|religar|outras|decididas)",
-  `feito=${hex32}`,
+  `feito=(?:${hex32}|registrada)`,
   "mostrar=(?:registradas|conversa|documentos|banco)",
   "periodo=(?:dia|semana|15dias|mes|total|outro)",
   `de=${day}`,
@@ -288,7 +321,7 @@ function codesOf(records: Records, texts: Texts) {
 /** Every text of `texts` and of the records that no address may hold: names, job names, identifiers and ids. */
 const secretsOf = (texts: Texts): readonly string[] => [
   ...Object.values(texts),
-  ...[texts.personName, texts.otherPersonName, texts.partyName, texts.counterparty].flatMap((text) =>
+  ...[texts.personName, texts.otherPersonName, texts.partyName, texts.counterparty, texts.shop].flatMap((text) =>
     name(text).map(({ value }) => value),
   ),
   personTax,
@@ -322,6 +355,7 @@ const someTexts: fc.Arbitrary<Texts> = fc
     senderName: someText,
     stranger: someText,
     counterparty: someText,
+    shop: someText,
     partyName: someText,
     newPersonProposalId: someText,
     newPersonId: someText,
@@ -347,6 +381,7 @@ const plainTexts = (): Texts => ({
   senderName: "Marina",
   stranger: "5500000000777@s.whatsapp.net",
   counterparty: "Cliente Inventado",
+  shop: "Mercado & Cia / 3 ?#%",
   partyName: "Depósito Exemplo",
   newPersonProposalId: 'who-is-who:"nova"/?#',
   newPersonId: "person:nova",
@@ -400,6 +435,7 @@ describe("accept-addresses-hold-no-names: every address the application writes i
         `/pessoas/${codeOf("p:person:marina")}`,
         `/pessoas/${codeOf('n:{"kind":"name","value":"cliente inventado"}')}?periodo=semana`,
         `/documentos/${contents.gravel}#no-banco`,
+        `/pessoas/${codeOf('p:person:{"kind":"name","value":"mercado cia 3"}')}?feito=registrada`,
       ]),
     );
     expect(seen.pages.get("/dinheiro?periodo=total")).toContain(
