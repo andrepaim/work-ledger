@@ -1,18 +1,34 @@
 import { appearancesOf } from "../core/appearances.ts";
+import { correctableItem, itemCorrection, knownJobs, spelledAsKnown } from "../core/item-corrections.ts";
 import { accepted, type Outcome, refused } from "../core/outcome.ts";
 import { type PayAgainRefusal, payAgainRefusal } from "../core/pay.ts";
-import { type Command, decide, type Proposal, type ProposalRefusal } from "../core/proposals.ts";
+import {
+  type Asking,
+  admission,
+  type Command,
+  decide,
+  type Proposal,
+  type ProposalRefusal,
+} from "../core/proposals.ts";
 import { questionOf } from "../core/review.ts";
 import { waitingKindOf, waits } from "../core/waiting.ts";
 import type { Records } from "../store/rows.ts";
+import { type Correcting, readCorrection, type Typed, typedOf } from "./correction-fields.ts";
 import { formFrom, malformed, requestIdOf, seeOther } from "./own-form.ts";
 import { after, frameOf, notFound, page, type Response, type View } from "./respond.ts";
-import { type FormAction, formActions, reviewPage, undoAction, undoRefusalWords } from "./review-page.ts";
+import {
+  correctAction,
+  type FormAction,
+  formActions,
+  reviewPage,
+  undoAction,
+  undoRefusalWords,
+} from "./review-page.ts";
 import { proposalCode, proposalCoded, type ReviewFilter, reviewAddress, reviewFilterOf } from "./review-query.ts";
 import { answerWords } from "./review-questions.ts";
 
-// A decision sent from A conferir: a POST of the bar's form, or of the form that undoes the last decision, to the
-// proposal's own address, which holds its code, never its id. It is taken only from the application's own page, told
+// A decision sent from A conferir: a POST of the bar's form, of the form that confirms a receipt's item with corrections,
+// or of the form that undoes the last decision, to the proposal's own address, which holds its code, never its id. It is taken only from the application's own page, told
 // by the headers the browser sends and by the secret of this run the form carries, and only for a proposal this screen
 // can decide; it is decided against the version the page showed, under the id of the page's request, so the same form
 // sent twice is one decision. This module only works out answers: the server reads the headers and the body, and runs
@@ -26,55 +42,56 @@ export function decisionAt(path: string): string | undefined {
 
 /**
  * What a decision asks: the code of the proposal its address names, what the page listed, which the address keeps, and
- * the decision, made under the id the form gives, at the instant the server's clock said.
+ * the decision, made under the id the form gives, at the instant the server's clock said; for a correction, with what
+ * was typed in its fields.
  */
 export type Asked = {
   readonly code: string;
   readonly filter: ReviewFilter | undefined;
   readonly id: string;
   readonly expectedVersion: number;
-  readonly action: FormAction;
   readonly at: string;
-};
+} & ({ readonly action: Exclude<FormAction, "correct"> } | { readonly action: "correct"; readonly typed: Typed });
 
 /** A POST to a proposal's address, as the server read it: the code the address gives, the query and the body. */
 export type Posted = { readonly code: string; readonly query: string; readonly body: Uint8Array };
 
 /**
  * What the form of `posted` asks, each field by its first value; refused, before any field is used, when its `chave`
- * is not `secret` (`formFrom`); and refused as malformed when its `acao` is not one of the bar's or the undo's, its
- * `versao` is not a whole number in plain digits or its `pedido` is not an id of a request (`requestIdOf`).
+ * is not `secret` (`formFrom`); and refused as malformed when its `acao` is not one of the bar's, the correction's or
+ * the undo's, its `versao` is not a whole number in plain digits, its `pedido` is not an id of a request
+ * (`requestIdOf`), or, for a correction, one of its fields is missing (`typedOf`).
  */
 export function askedOf(posted: Posted, secret: string, at: string): Outcome<Asked, Response> {
   const form = formFrom(posted.body, secret);
   if (!form.ok) {
     return form;
   }
-  const action = [...formActions, undoAction].find(([name]) => name === form.value.get("acao"))?.[1];
+  const action = [...formActions, undoAction, correctAction].find(([name]) => name === form.value.get("acao"))?.[1];
   const version = String(form.value.get("versao"));
   const id = requestIdOf(form.value);
   if (action === undefined || !/^[0-9]+$/.test(version) || id === undefined) {
     return refused(malformed);
   }
-  return accepted({
-    code: posted.code,
-    filter: reviewFilterOf(posted.query),
-    id,
-    expectedVersion: Number(version),
-    action,
-    at,
-  });
+  const asked = { code: posted.code, filter: reviewFilterOf(posted.query), id, expectedVersion: Number(version), at };
+  if (action !== "correct") {
+    return accepted({ ...asked, action });
+  }
+  const typed = typedOf(form.value);
+  return typed === undefined ? refused(malformed) : accepted({ ...asked, action, typed });
 }
 
 /**
  * Why a decision was not taken, with the records as they are kept: no proposal has the code; the proposal is not one
- * this screen can decide; the engine refused the decision, and why; or confirming a payment of a document again would
- * break what paying a document holds, and how.
+ * this screen can decide, or, for a correction, not a receipt's item; the engine refused the decision, and why; a
+ * field of a correction cannot be taken, with what was typed; or confirming a payment of a document again would break
+ * what paying a document holds, and how.
  */
 export type NotDecided = { readonly records: Records } & (
   | { readonly reason: "unknown" }
   | { readonly reason: "undecidable"; readonly proposal: Proposal }
   | { readonly reason: "refused"; readonly proposal: Proposal; readonly refusal: ProposalRefusal }
+  | { readonly reason: "unreadable"; readonly proposal: Proposal; readonly correcting: Correcting }
   | { readonly reason: "paid-again"; readonly proposal: Proposal; readonly refusal: PayAgainRefusal }
 );
 
@@ -82,8 +99,8 @@ export type NotDecided = { readonly records: Records } & (
  * The records after the decision `asked` on `records`, taken by the owner as `decide` takes it, an undo too, on the
  * first proposal, in the order kept, whose code is the one asked, by its id; or, changing nothing, why it was not
  * taken. Only a proposal that this screen can decide, an item, who is who or a payment of a document, is decided or
- * undone; a payment of a document that waits again after an undo is confirmed only when `payAgainRefusal` does not
- * refuse it on the records as they are.
+ * undone, and only a proposal of one item corrected (`correctedOn`); a payment of a document that waits again after an
+ * undo is confirmed only when `payAgainRefusal` does not refuse it on the records as they are.
  */
 export function decided(records: Records, asked: Asked): Outcome<Records, NotDecided> {
   const proposal = proposalCoded(records.proposals, asked.code);
@@ -94,13 +111,53 @@ export function decided(records: Records, asked: Asked): Outcome<Records, NotDec
   if (answerWords(questionOf(proposal, records.people, appearances)) === undefined) {
     return refused({ records, reason: "undecidable", proposal });
   }
-  const { id, expectedVersion, action, at } = asked;
-  const command: Command = { id, proposal: proposal.id, expectedVersion, author: "owner", at, action };
+  return asked.action === "correct"
+    ? correctedOn(records, proposal, asked)
+    : takenOn(records, proposal, asked, { action: asked.action });
+}
+
+/**
+ * The records after the correction `asked` of `proposal`: refused as one this screen cannot decide when the proposal is
+ * not of one item (`correctableItem`); else, when its fields read (`readCorrection`), the job as the jobs known spell it
+ * (`spelledAsKnown`), taken as `itemCorrection` makes them, a confirmation when nothing differs from the item and else
+ * a correction of it. When a field cannot be taken, it is answered as the engine would answer any decision of its id,
+ * version and action before looking at a change (`admission`): as taken when its id was taken already, refused for
+ * its version or its state; and only else refused as not readable, with what was typed.
+ */
+function correctedOn(
+  records: Records,
+  proposal: Proposal,
+  asked: Extract<Asked, { action: "correct" }>,
+): Outcome<Records, NotDecided> {
+  const item = correctableItem(proposal);
+  if (item === undefined) {
+    return refused({ records, reason: "undecidable", proposal });
+  }
+  const { typed } = asked;
+  const read = readCorrection(typed);
+  if (read.ok) {
+    const job = spelledAsKnown(read.value.job, knownJobs(records.ledger, records.proposals));
+    return takenOn(records, proposal, asked, itemCorrection(item, { ...read.value, job }));
+  }
+  const { id, expectedVersion } = asked;
+  const admitted = admission(records, { id, proposal: proposal.id, expectedVersion, action: "correct" });
+  if (!admitted.ok) {
+    return refused({ records, reason: "refused", proposal, refusal: admitted.refusal });
+  }
+  return admitted.value === "taken"
+    ? accepted(records)
+    : refused({ records, reason: "unreadable", proposal, correcting: { typed, faults: read.refusal } });
+}
+
+/** The records after the owner's `asking` on `proposal`, as `decide` takes it under the id, version and instant asked. */
+function takenOn(records: Records, proposal: Proposal, asked: Asked, asking: Asking): Outcome<Records, NotDecided> {
+  const { id, expectedVersion, at } = asked;
+  const command: Command = { id, proposal: proposal.id, expectedVersion, author: "owner", at, ...asking };
   const outcome = decide(records, command);
   if (!outcome.ok) {
     return refused({ records, reason: "refused", proposal, refusal: outcome.refusal });
   }
-  const broken = action === "confirm" ? payAgainRefusal(records, proposal) : undefined;
+  const broken = command.action === "confirm" ? payAgainRefusal(records, proposal) : undefined;
   return broken === undefined
     ? accepted({ ...records, ...outcome.value })
     : refused({ records, reason: "paid-again", proposal, refusal: broken });
@@ -110,8 +167,10 @@ export function decided(records: Records, asked: Asked): Outcome<Records, NotDec
  * The answer to a decision: once taken, or when its id was taken already, `303 See Other`, naming the proposal decided:
  * after an undo, to the proposal itself, listed as asked for when that still lists it, else with every kind; after any
  * other, to A conferir showing the proposal that follows it in the list asked for. When it was not taken, the page not
- * found for an unknown proposal, else `409` with A conferir showing the proposal as it is kept, and why it was refused,
- * a payment of a document not confirmed again being said as what it asks not recorded.
+ * found for an unknown proposal; `422` for a correction whose fields cannot be taken, with A conferir showing the
+ * proposal as it is kept and its form open, holding what was typed and saying which fields cannot be taken; else `409`
+ * with A conferir showing the proposal as it is kept, and why it was refused, a payment of a document not confirmed
+ * again being said as what it asks not recorded.
  */
 export function decisionAnswer(outcome: Outcome<Records, NotDecided>, asked: Asked, view: View): Response {
   if (outcome.ok) {
@@ -129,8 +188,9 @@ export function decisionAnswer(outcome: Outcome<Records, NotDecided>, asked: Ask
       : why.reason === "paid-again"
         ? notRecorded
         : undefined;
-  const review = { filter: asked.filter, shown: why.proposal, done: undefined, alert };
-  return page(frame, reviewPage(why.records, review, view.keys), 409);
+  const correcting = why.reason === "unreadable" ? why.correcting : undefined;
+  const review = { filter: asked.filter, shown: why.proposal, done: undefined, alert, correcting };
+  return page(frame, reviewPage(why.records, review, view.keys), correcting === undefined ? 409 : 422);
 }
 
 /**

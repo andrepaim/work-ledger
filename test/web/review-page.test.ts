@@ -186,6 +186,54 @@ const bar = (
   );
 };
 
+/** What the fields of the form that corrects an item hold, as the form sends them. */
+type TypedFields = { readonly obra: string; readonly valor: string; readonly data: string; readonly descricao: string };
+
+/** The fields of the form that corrects the gravel's item, filled with what its proposal says. */
+const gravelFields: TypedFields = { obra: "cozinha", valor: "480,00", data: "2026-01-14", descricao: "Brita 2 m³" };
+
+/**
+ * The disclosure above the bar of the proposal `id` at `version`, closed unless `open`, whose form, sent to its address
+ * with `query`, holds `typed` and offers the jobs `known`, a field of `faults` marked with the line `faults` gives it.
+ */
+const correctionOf = (
+  id: string,
+  typed: TypedFields = gravelFields,
+  options: {
+    query?: string;
+    version?: number;
+    known?: readonly string[];
+    open?: boolean;
+    faults?: Readonly<Partial<Record<keyof TypedFields, string>>>;
+  } = {},
+) => {
+  const { query = "", version = 1, known = ["cozinha"], open = false, faults = {} } = options;
+  const field = (name: keyof TypedFields, label: string, kind: string, more = "") => {
+    const fault = faults[name];
+    return (
+      `<div class="field"><label for="${name}">${label}</label><input ${kind} id="${name}" name="${name}" ` +
+      `value="${typed[name]}"${fault === undefined ? "" : ` aria-invalid="true" aria-describedby="${name}-erro"`}>` +
+      `${more}${fault === undefined ? "" : `<p class="field-error" id="${name}-erro">${fault}</p>`}</div>`
+    );
+  };
+  return (
+    `<details class="correct"${open ? " open" : ""}><summary>Corrigir antes de confirmar</summary>` +
+    `<form class="correct-form" method="post" action="${at(id, query)}"><input type="hidden" name="versao" ` +
+    `value="${version}"><input type="hidden" name="pedido" value="${keys.decisionId}"><input type="hidden" ` +
+    `name="chave" value="${keys.secret}">` +
+    field(
+      "obra",
+      "Obra",
+      'class="input text" type="text" list="obras" required',
+      `<datalist id="obras">${known.map((job) => `<option value="${job}">`).join("")}</datalist>`,
+    ) +
+    `<div class="pair">${field("valor", "Valor (R$)", 'class="input" type="text" inputmode="decimal" required')}` +
+    `${field("data", "Data", 'class="input" type="date"')}</div>` +
+    field("descricao", "Descrição", 'class="input text" type="text" maxlength="200" required') +
+    '<button class="btn primary" name="acao" value="corrigir">Confirmar com as correções</button></form></details>'
+  );
+};
+
 /** The line where the bar would be, for a proposal this screen cannot decide. */
 const undecidable = '<p class="q-actions none">Esta proposta ainda não pode ser decidida por aqui.</p>';
 
@@ -399,7 +447,7 @@ describe("accept-review-item: an item read from a receipt asks to record it, wit
         '<span class="m">Depósito Exemplo Ltda · 14/01/2026</span></div></div></div></section><section class="q-section">' +
         `<h3 class="label">As evidências</h3>${await readingOnItsPage()}<p class="open"><a href="${page}">Abrir o ` +
         'documento</a></p><p class="near-line">No banco: ainda não importado para esta data.</p></section>' +
-        `${bar(proposals.gravel.id, "Registrar", "Não registrar")}</section>`,
+        `${correctionOf(proposals.gravel.id)}${bar(proposals.gravel.id, "Registrar", "Não registrar")}</section>`,
     );
   });
 
@@ -452,7 +500,7 @@ describe("accept-review-item: an item read from a receipt asks to record it, wit
     expect(detail).toContain(
       '<span class="m">Brita 2 m³</span></div></div></div></section><section class="q-section"><h3 class="label">As ' +
         'evidências</h3><p class="missing">A leitura deste documento não está mais guardada.</p></section>' +
-        `${bar(lost.id, "Registrar", "Não registrar")}</section>`,
+        `${correctionOf(lost.id, { ...gravelFields, data: "" })}${bar(lost.id, "Registrar", "Não registrar")}</section>`,
     );
     expect(detail).not.toContain("Abrir o documento");
   });
@@ -520,7 +568,7 @@ describe("accept-question-near-bank: an item's question says, among its evidence
 
     expect(await detailAt(at(proposals.gravel.id), one)).toContain(
       `<p class="open"><a href="${page}">Abrir o documento</a></p><p class="near-line">No banco: <a href="${page}` +
-        '#no-banco">1 movimento do mesmo valor perto da data.</a></p></section><form class="q-actions"',
+        '#no-banco">1 movimento do mesmo valor perto da data.</a></p></section><details class="correct">',
     );
     expect(await nearLineOf(three)).toBe(
       `<p class="near-line">No banco: <a href="${page}#no-banco">3 movimentos do mesmo valor perto da data.</a></p>`,
@@ -556,7 +604,7 @@ describe("accept-question-near-bank: an item's question says, among its evidence
     const lost = itemProposal(proposedItem(contents.voice));
 
     const ending = (hash: string) =>
-      `<p class="open"><a href="/documentos/${hash}">Abrir o documento</a></p></section><form class="q-actions"`;
+      `<p class="open"><a href="/documentos/${hash}">Abrir o documento</a></p></section><details class="correct">`;
     expect(await nearLineOf(unread("total"))).toBe("");
     expect(await detailAt(at(proposals.gravel.id), unread("total"))).toContain(ending(contents.gravel));
     expect(await nearLineOf(unread("date"))).toBe("");
@@ -642,8 +690,11 @@ describe("accept-question-near-bank: once a payment names the item's document, i
   });
 
   it("changes nothing else of the question", async () => {
+    // The jobs the form that corrects the item offers include the payment's, which has nothing to do with the question.
     const rest = async (records: Records) =>
-      (await detailAt(at(proposals.gravel.id), records)).replace(/<p class="near-line">.*?<\/p>/, "");
+      (await detailAt(at(proposals.gravel.id), records))
+        .replace(/<p class="near-line">.*?<\/p>/, "")
+        .replace(/<datalist.*?<\/datalist>/, "");
     const unpaid = { ...queuePaid(), ledger: queue().ledger };
 
     expect(await rest(queuePaid())).toBe(await rest(unpaid));
@@ -1112,12 +1163,15 @@ describe("accept-decide-from-screen: each question that can be decided here carr
     }
   });
 
-  it("has a form on a page only for the proposal in its detail, and a button nowhere else", async () => {
+  it("has a form on a page only for the proposal in its detail, its bar and, for a receipt's item, the form that corrects it, and a button nowhere else", async () => {
     for (const address of ["/conferir", ...[...Object.values(proposals)].map((proposal) => at(proposal.id))]) {
       const body = await bodyAt(address);
       const forms = body.match(/<form[\s\S]*?<\/form>/g) ?? [];
+      const kinds = forms.map((form) => /^<form class="([^"]*)"/.exec(form)?.[1]);
+      const item = address === "/conferir" || address === at(proposals.gravel.id);
+      const none = [proposals.relink, proposals.mixed].some((proposal) => address === at(proposal.id));
 
-      expect(forms.length).toBeLessThanOrEqual(1);
+      expect([address, kinds]).toEqual([address, item ? ["correct-form", "q-actions"] : none ? [] : ["q-actions"]]);
       expect(forms.join("").match(/<button/g)?.length ?? 0).toBe(body.match(/<button/g)?.length ?? 0);
       expect(body).not.toMatch(/<select|<textarea/);
     }
@@ -1245,7 +1299,7 @@ describe("accept-decide-answers: the page after a decision says what was decided
   });
 
   it("says nothing for a feito that names no proposal, one not decided, one whose last decision no button of this screen records, or one this screen cannot decide", async () => {
-    const corrected = decidedAs(item(), "corrected", [pressed(item().id, "correct")]);
+    const corrected = decidedAs(proposals.pair, "corrected", [pressed(proposals.pair.id, "correct")]);
     const byAnother = decidedAs(proposals.gravel, "confirmed", [pressed(proposals.gravel.id, "confirm", "intake")]);
     const rejectedThenCorrected = decidedAs(proposals.alone, "corrected", [
       pressed(proposals.alone.id, "defer"),
@@ -1500,12 +1554,161 @@ describe("accept-review-decided-list: Decididas lists what was decided, the most
   });
 });
 
+/** `records` after the owner corrects the proposal `id`'s item to `item`, as the form that corrects it would. */
+const correctedOn = (records: Records, id: string, item: ReturnType<typeof proposedItem>): Records => {
+  const outcome = decide(records, {
+    id: "pedido-correct",
+    proposal: id,
+    expectedVersion: keptOf(records, id).version,
+    author: "owner",
+    at: "2026-12-10T17:05:00.000Z",
+    action: "correct",
+    changes: [{ kind: "record-item", item }],
+  });
+  if (!outcome.ok) {
+    throw new Error(`refused: ${JSON.stringify(outcome.refusal)}`);
+  }
+  return { ...records, ...outcome.value };
+};
+
+describe("accept-correct-item: a receipt's item that waits can be corrected before it is confirmed", () => {
+  it("closes the disclosure, under the facts and above the bar, of an item that waits, suggested or left for later, sending the form where the bar sends it", async () => {
+    const pending = pendingItem();
+    const records = queue([pending]);
+
+    expect(await detailAt(at(proposals.gravel.id, "?tipo=itens"), records)).toContain(
+      `</section>${correctionOf(proposals.gravel.id, gravelFields, { query: "?tipo=itens" })}<form class="q-actions"`,
+    );
+    expect(await detailAt(at(pending.id), records)).toContain(
+      `</section>${correctionOf(pending.id, gravelFields, { version: 2 })}<form class="q-actions"`,
+    );
+  });
+
+  it("draws an arrow in its summary, which turns once it is open", async () => {
+    expect(await bodyAt(at(proposals.gravel.id))).toContain(
+      '<details class="correct"><summary><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false">',
+    );
+  });
+
+  it("offers the jobs of the ledger and of the items that wait, each once, in Portuguese alphabetical order, and no other", async () => {
+    const waiting = (hash: string, job: string) => itemProposal(proposedItem(hash, { job }));
+    const records: Records = {
+      ...queue([
+        waiting(contents.sand, "Banheiro"),
+        waiting(contents.quote, "cozinha"),
+        decidedAs(waiting(contents.voice, "Telhado"), "rejected", [
+          pressed(waiting(contents.voice, "Telhado").id, "reject"),
+        ]),
+      ]),
+      ledger: { ...queue().ledger, items: [bought("a", 10, { job: "Zélia" }), bought("b", 10, { job: "área" })] },
+    };
+
+    expect(await detailAt(at(proposals.gravel.id), records)).toContain(
+      '<datalist id="obras"><option value="área"><option value="Banheiro"><option value="cozinha">' +
+        '<option value="Zélia"></datalist>',
+    );
+  });
+
+  it("offers no correction for any question but a receipt's item, nor for one decided", async () => {
+    const confirmed = decidedAs(proposals.gravel, "confirmed", [pressed(proposals.gravel.id, "confirm")]);
+    for (const proposal of [...Object.values(proposals).slice(1), confirmed]) {
+      expect(await detailAt(at(proposal.id), queue([confirmed]))).not.toMatch(/<details|correct-form|corrigir/);
+    }
+  });
+});
+
+describe("accept-corrected-shown: a corrected item says what it was corrected to, and what changed", () => {
+  const corrected = proposedItem(contents.gravel, {
+    job: "banheiro",
+    amount: centavos(490_00),
+    day: undefined,
+    description: "Brita 1",
+  });
+  const records = perTest(() => correctedOn(queue(), proposals.gravel.id, corrected));
+  const question = `Registrar este recibo de R$${nbsp}490,00 em banheiro?`;
+  const amountOf = (reais: string) => `<span class="amt"><span class="cur">R$ </span>${reais}</span>`;
+
+  it("says Confirmada com correções, the question as corrected, its job and the form that undoes it", async () => {
+    const main = await mainAt(`/conferir?tipo=itens&feito=${codeOf(proposals.gravel.id)}`, records());
+
+    expect(main).toContain(
+      `<span>Confirmada com correções.</span> <a href="${at(proposals.gravel.id, "?tipo=itens")}">${question}</a> ` +
+        `<a class="to-job" href="/obras/${codeOf("banheiro")}">Ver na obra</a>` +
+        `${undoFormOf(keptOf(records(), proposals.gravel.id), at(proposals.gravel.id, "?tipo=itens"))}</div>`,
+    );
+  });
+
+  it("shows under Decididas the question as corrected, one line under it for each field changed, then its job and the undo", async () => {
+    const detail = await detailAt(at(proposals.gravel.id, "?tipo=decididas"), records());
+
+    expect(detail).toContain(
+      `<h2 class="question" id="pergunta">${question}</h2><p class="decided-line">Já decidida: corrigida em ` +
+        '10/12/2026 às 14:05</p><ul class="corrections"><li>Obra: cozinha → banheiro</li>' +
+        `<li>Valor: ${amountOf("480,00")} → ${amountOf("490,00")}</li><li>Data: 14/01/2026 → sem data</li>` +
+        '<li>Descrição: Brita 2 m³ → Brita 1</li></ul><p class="to-job-line"><a class="to-job" href="/obras/' +
+        `${codeOf("banheiro")}">Ver na obra</a></p>`,
+    );
+    expect(await listAt("/conferir?tipo=decididas", records())).toContain(
+      row(at(proposals.gravel.id, "?tipo=decididas"), question, "corrigida em 10/12/2026 às 14:05", true),
+    );
+  });
+
+  it("has no such lines for an item confirmed as proposed", async () => {
+    const confirmed = takenOn(queue(), proposals.gravel.id, "confirm");
+
+    expect(await detailAt(at(proposals.gravel.id), confirmed)).not.toContain("corrections");
+  });
+
+  it("asks again with what was read once the correction is undone", async () => {
+    const undone = takenOn(records(), proposals.gravel.id, "undo");
+    const detail = await detailAt(at(proposals.gravel.id), undone);
+
+    expect(detail).toContain(`<h2 class="question" id="pergunta">Registrar este recibo de R$${nbsp}480,00 em cozinha?`);
+    expect(detail).toContain(correctionOf(proposals.gravel.id, gravelFields, { version: 3 }));
+    expect(detail).not.toContain("corrections");
+  });
+});
+
 /** `text` as a regular expression that matches it literally. */
 function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 describe("the visual system: A conferir's rules", () => {
+  it("draws the correction's summary as a quiet control whose arrow turns once open, its fields one column on a phone and the amount beside the day from 720 px, a field it cannot take in the colour of what asks, and nothing of it under the bar", () => {
+    const sheet = stylesheet();
+
+    expect(sheet).toContain("border-radius: var(--r-ctl); color: var(--accent); font-size: 14px; font-weight: 500;");
+    expect(sheet).toContain("cursor: pointer; list-style: none;");
+    expect(sheet).toContain(".correct > summary::-webkit-details-marker { display: none; }");
+    expect(sheet).toContain(".correct[open] > summary .ic { transform: rotate(90deg); }");
+    expect(sheet).toContain(".correct > summary, .correct-form :is(.input, .btn) { scroll-margin-bottom: 128px; }");
+    expect(sheet).toContain(".q-detail:has(> .correct[open]) > .q-actions { position: static; }");
+    expect(sheet).toContain(
+      ".q-detail:has(> .correct[open]) > .q-actions .btn.primary {\n  background: var(--sheet); border-color: var(--rule); color: var(--ink);\n}",
+    );
+    expect(sheet).toContain(
+      ".q-detail:has(> .correct[open]) > .q-actions .btn.primary:hover { background: var(--sheet-2); border-color: var(--rule-strong); }",
+    );
+    expect(sheet).toContain("display: grid; gap: 16px; max-width: 560px;");
+    expect(sheet).toContain(".correct-form label { font-size: 13px; font-weight: 600; color: var(--ink-2); }");
+    expect(sheet).toContain(".correct-form .input { width: 100%; min-width: 0; }");
+    expect(sheet).toContain(".correct-form .input.text { font: 400 15px var(--font-ui); }");
+    expect(sheet).toContain(".correct-form .pair { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }");
+    expect(sheet).toContain(
+      "@media (min-width: 720px) {\n  .correct-form .pair { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }\n}",
+    );
+    expect(sheet).toContain(".field-error { font-size: 13px; font-weight: 500; line-height: 1.4; color: var(--ask); }");
+    expect(sheet).toContain(
+      ".state ~ .corrections { margin: 16px 0 0; padding-top: 16px; border-top: 1px solid var(--rule); }",
+    );
+    expect(sheet).toContain('.input[aria-invalid="true"] { border-color: var(--ask); }');
+    expect(sheet).toContain("margin: -16px 0 0; padding: 0; list-style: none; font-size: 14px; color: var(--ink-2);");
+    const phone = sheet.slice(sheet.lastIndexOf("@media (max-width: 600px)"));
+    expect(phone).toContain("\n  .correct-form { padding: 12px 14px 16px; }");
+    expect(phone).toContain("\n  .correct-form .btn { justify-self: stretch; }");
+  });
+
   it("sets the list at 380 px beside the detail, one column below 1100 px with the detail first", () => {
     const sheet = stylesheet();
 

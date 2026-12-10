@@ -5,8 +5,8 @@ import { type Command, decide, type Proposal } from "../../src/core/proposals.ts
 import type { Records } from "../../src/store/rows.ts";
 import { type Asked, askedOf, decided, decisionAnswer, decisionAt } from "../../src/web/decision.ts";
 import { bodyLimit, refusedUnread, type Sender, tooLarge } from "../../src/web/own-form.ts";
-import type { Response, View } from "../../src/web/respond.ts";
-import { owed } from "../core/support.ts";
+import { type Response, respond, type View } from "../../src/web/respond.ts";
+import { owed, reais } from "../core/support.ts";
 import { week } from "./money-support.ts";
 import { codeOf, contents, friday, holding, itemProposal, keys, mainOf, proposedItem } from "./support.ts";
 
@@ -358,15 +358,20 @@ describe("accept-decide-request-limits: a decision is a small form with the bar'
   });
 });
 
-/** The command a decision `asked` gives the engine. */
-const commandOf = (value: Asked, id: string): Command => ({
-  id: value.id,
-  proposal: id,
-  expectedVersion: value.expectedVersion,
-  author: "owner",
-  at: value.at,
-  action: value.action,
-});
+/** The command a decision `asked` of a button of the bar or of the undo gives the engine. */
+const commandOf = (value: Asked, id: string): Command => {
+  if (value.action === "correct") {
+    throw new Error("a correction's command depends on its fields");
+  }
+  return {
+    id: value.id,
+    proposal: id,
+    expectedVersion: value.expectedVersion,
+    author: "owner",
+    at: value.at,
+    action: value.action,
+  };
+};
 
 describe("accept-decide-writes-once: a decision is the engine's, taken against the version shown, once for each request", () => {
   it("confirms an item as the engine does, recording it with the decision by the owner, at the server's time", () => {
@@ -664,6 +669,268 @@ describe("accept-decide-answers: after a decision the browser goes on to the nex
     expect(answer.status).toBe(409);
     expect(answer.body).toContain('<p class="q-actions none">Esta proposta ainda não pode ser decidida por aqui.</p>');
     expect(alertIn(answer)).toBeUndefined();
+  });
+});
+
+/** What the form that corrects an item sends in its fields: the gravel's as proposed, with `fields` instead. */
+type Corrected = { readonly obra: string; readonly valor: string; readonly data: string; readonly descricao: string };
+
+const asProposed: Corrected = { obra: "cozinha", valor: "480,00", data: "2026-01-14", descricao: "Brita 2 m³" };
+
+/** The form that corrects an item, at `versao`, under `pedido`, its fields `typed`. */
+const correction = (typed: Partial<Corrected> = {}, fields: { versao?: string; pedido?: string } = {}) =>
+  body([
+    ["versao", fields.versao ?? "1"],
+    ["pedido", fields.pedido ?? "pedido-1"],
+    ["chave", keys.secret],
+    ...Object.entries({ ...asProposed, ...typed }),
+    ["acao", "corrigir"],
+  ]);
+
+/** The gravel's item, as proposed, with `fields` instead. */
+const gravelWith = (fields: Parameters<typeof proposedItem>[1]) => proposedItem(contents.gravel, fields);
+
+describe("accept-correct-item: the owner corrects a receipt's item and confirms it in one step", () => {
+  it("reads acao=corrigir with its four fields, each by its first value, as they were typed", () => {
+    const bytes = body([
+      ["acao", "corrigir"],
+      ["versao", "1"],
+      ["pedido", "p"],
+      ["chave", keys.secret],
+      ["obra", " banheiro "],
+      ["obra", "outra"],
+      ["valor", "x"],
+      ["data", ""],
+      ["descricao", "<b>"],
+    ]);
+
+    expect(asked(ids.gravel, bytes, "?tipo=itens")).toEqual({
+      code: codeOf(ids.gravel),
+      filter: "items",
+      id: "p",
+      expectedVersion: 1,
+      action: "correct",
+      typed: { job: " banheiro ", amount: "x", day: "", description: "<b>" },
+      at,
+    });
+  });
+
+  it("refuses as malformed a correction missing any of its fields, deciding nothing", () => {
+    for (const missing of ["obra", "valor", "data", "descricao"]) {
+      const fields = [...new URLSearchParams(new TextDecoder().decode(correction()))].filter(
+        ([key]) => key !== missing,
+      );
+
+      expect([missing, ask(ids.gravel, body(fields))]).toEqual([missing, { ok: false, refusal: malformed }]);
+    }
+  });
+
+  it("records the corrected item, the proposal corrected with the correction as its decision, as the engine does", () => {
+    const before = records();
+    const value = asked(ids.gravel, correction({ obra: "banheiro", valor: "R$ 490,00", data: "15/01/2026" }));
+    const item = gravelWith({ job: "banheiro", amount: reais(490), day: "2026-01-15" });
+    const command: Command = {
+      id: "pedido-1",
+      proposal: ids.gravel,
+      expectedVersion: 1,
+      author: "owner",
+      at,
+      action: "correct",
+      changes: [{ kind: "record-item", item }],
+    };
+    const engine = decide(before, command);
+    const outcome = decided(before, value);
+
+    expect(engine.ok).toBe(true);
+    expect(outcome).toEqual({ ok: true, value: { ...before, ...(engine.ok ? engine.value : {}) } });
+    const after = outcome.ok ? outcome.value : before;
+    expect(after.ledger.items).toEqual([item]);
+    expect(after.proposals.find(({ id }) => id === ids.gravel)).toMatchObject({
+      state: "corrected",
+      version: 2,
+      changes: proposals().gravel.changes,
+      decisions: [command],
+    });
+  });
+
+  it("confirms the item as proposed when nothing typed differs from it, however it is written", () => {
+    for (const typed of [
+      {},
+      { obra: "  cozinha ", valor: "R$ 480", data: "14/01/2026", descricao: " Brita  2 m³" },
+      { obra: "COZINHA", valor: "480,00" },
+    ]) {
+      const outcome = decided(records(), asked(ids.gravel, correction(typed)));
+      const after = outcome.ok ? outcome.value : records();
+
+      expect(after.ledger.items).toEqual([proposedItem(contents.gravel)]);
+      expect(after.proposals.find(({ id }) => id === ids.gravel)).toMatchObject({
+        state: "confirmed",
+        decisions: [{ action: "confirm" }],
+      });
+    }
+  });
+
+  it("writes a job typed as a known job but for case, accents and spaces as the job is known", () => {
+    const known = proposedItem(contents.late, { job: "Área de serviço" });
+    const before: Records = { ...records(), ledger: { ...records().ledger, items: [known] } };
+    const outcome = decided(before, asked(ids.gravel, correction({ obra: " area  DE servico" })));
+
+    expect(outcome.ok && outcome.value.ledger.items).toEqual([known, gravelWith({ job: "Área de serviço" })]);
+  });
+
+  it("gives no day when the day is emptied", () => {
+    const outcome = decided(records(), asked(ids.gravel, correction({ data: " " })));
+
+    expect(outcome.ok && outcome.value.ledger.items).toEqual([gravelWith({ day: undefined })]);
+  });
+
+  it("takes the same correction arriving twice as one, and a correction arriving under an id already taken as that one", () => {
+    const once = takenOn(records(), ids.gravel, correction({ obra: "banheiro" }));
+
+    for (const again of [correction({ obra: "banheiro" }), correction({ obra: "" }), form("recusar")]) {
+      expect(decided(once, asked(ids.gravel, again))).toEqual({ ok: true, value: once });
+    }
+    expect(answerTo(once, ids.gravel, correction({ obra: "" }))).toMatchObject({
+      status: 303,
+      location: `/conferir/${address(ids.pair)}?feito=${address(ids.gravel)}`,
+    });
+  });
+
+  it("sends the browser on as any decision, naming the corrected one as done", () => {
+    expect(answerTo(records(), ids.gravel, correction({ valor: "490" }), "?tipo=itens")).toEqual({
+      status: 303,
+      type: "text/plain; charset=utf-8",
+      body: "",
+      location: `/conferir/${address(ids.quote)}?tipo=itens&feito=${address(ids.gravel)}`,
+    });
+  });
+
+  it("says on the document's page and in the list of documents that its item was corrected, showing it as recorded and what changed", async () => {
+    const after = takenOn(records(), ids.gravel, correction({ obra: "banheiro", data: "" }));
+    const shown = async (path: string) =>
+      String((await respond(after, view(), { method: "GET", path, query: "" })).body);
+    const page = await shown(`/documentos/${contents.gravel}`);
+
+    expect(page).toContain(
+      '<h2>Item registrado</h2><p class="state">Corrigido</p><dl class="fields"><div><dt>Obra</dt><dd>banheiro</dd>',
+    );
+    expect(page).toContain(
+      "<div><dt>Dia da compra</dt><dd>Não informado</dd></div>" +
+        "<div><dt>Fornecedor</dt><dd>Depósito Exemplo Ltda</dd></div><div><dt>CPF ou CNPJ do fornecedor</dt><dd>" +
+        '00000000000000</dd></div></dl><ul class="corrections"><li>Obra: cozinha → banheiro</li><li>Data: ' +
+        "14/01/2026 → sem data</li></ul></section>",
+    );
+    expect(await shown("/documentos")).toContain("<td>Corrigido</td>");
+  });
+
+  it("corrects an item left for later", () => {
+    const outcome = decided(records(), asked(ids.quote, correction({ obra: "banheiro" })));
+
+    expect(outcome.ok && outcome.value.proposals.find(({ id }) => id === ids.quote)?.state).toBe("corrected");
+  });
+
+  it("corrects only a receipt's item: who is who, and what this screen cannot decide, are answered 409 as undecidable", () => {
+    for (const id of [ids.pair, ids.relink]) {
+      const before = records();
+      const outcome = decided(before, asked(id, correction()));
+
+      expect(outcome).toMatchObject({
+        ok: false,
+        refusal: { records: before, reason: "undecidable", proposal: { id } },
+      });
+      expect(answerTo(before, id, correction()).status).toBe(409);
+    }
+  });
+});
+
+describe("accept-correct-item-refused: a value that cannot be taken decides nothing, and the form says which", () => {
+  const faultsIn = (answer: Response) =>
+    [...String(answer.body).matchAll(/<p class="field-error" id="([a-z]+)-erro">([^<]*)<\/p>/g)].map(
+      (match) => `${match[1]}: ${match[2]}`,
+    );
+
+  it.each([
+    [{ obra: "  " }, ["obra: Diga a obra."]],
+    [{ valor: "4,8" }, ["valor: Escreva o valor como 1.234,56."]],
+    [{ valor: "0" }, ["valor: Escreva o valor como 1.234,56."]],
+    [{ valor: "1.000.000.000,01" }, ["valor: Escreva o valor como 1.234,56."]],
+    [{ data: "2026-02-30" }, ["data: Escreva a data como dd/mm/aaaa."]],
+    [{ descricao: "\t" }, ["descricao: Diga o que é."]],
+    [
+      { obra: "", valor: "", data: "x", descricao: "" },
+      [
+        "obra: Diga a obra.",
+        "valor: Escreva o valor como 1.234,56.",
+        "data: Escreva a data como dd/mm/aaaa.",
+        "descricao: Diga o que é.",
+      ],
+    ],
+  ])(
+    "answers %j with 422, the form open holding what was typed under a new id, a line under each field it cannot take",
+    (typed, faults) => {
+      const before = records();
+      const value = asked(ids.gravel, correction(typed), "?tipo=itens");
+      const outcome = decided(before, value);
+      const answer = decisionAnswer(outcome, value, view());
+      const main = mainOf(String(answer.body));
+
+      expect(outcome).toMatchObject({ ok: false, refusal: { records: before, reason: "unreadable" } });
+      expect(answer).toMatchObject({ status: 422, type: "text/html; charset=utf-8" });
+      expect(faultsIn(answer)).toEqual(faults);
+      expect(main).toContain('<details class="correct" open><summary>');
+      for (const [name, sent] of Object.entries({ ...asProposed, ...typed })) {
+        expect(main).toContain(`name="${name}" value="${sent}"`);
+      }
+      expect(main.match(/<input type="hidden" name="pedido" value="([^"]*)">/g)).toEqual([
+        `<input type="hidden" name="pedido" value="${keys.decisionId}">`,
+        `<input type="hidden" name="pedido" value="${keys.decisionId}">`,
+      ]);
+      expect(main).not.toContain("pedido-1");
+      expect(main).not.toContain('role="alert"');
+      expect(main).toContain('<a href="/conferir?tipo=itens" aria-current="true">Itens');
+    },
+  );
+
+  it("names the refusal of the records as they were, and what was typed", () => {
+    const before = records();
+    const typed = { obra: " ", valor: "x", data: "", descricao: "Areia" };
+
+    expect(decided(before, asked(ids.gravel, correction(typed)))).toEqual({
+      ok: false,
+      refusal: {
+        records: before,
+        reason: "unreadable",
+        proposal: proposals().gravel,
+        correcting: { typed: { job: " ", amount: "x", day: "", description: "Areia" }, faults: ["job", "amount"] },
+      },
+    });
+  });
+
+  it("answers as any decision would, before reading the fields, one whose version is not kept or that was decided already", () => {
+    const changed = "Esta proposta mudou enquanto você olhava. Confira de novo antes de decidir.";
+    const stale = answerTo(records(), ids.gravel, correction({ obra: "" }, { versao: "2" }));
+    const done = answerTo(records(), ids.done, correction({ obra: "" }, { versao: "2" }));
+
+    expect(stale.status).toBe(409);
+    expect(String(stale.body)).toContain(`<p class="alert" role="alert">${changed}</p>`);
+    expect(String(stale.body)).not.toContain("field-error");
+    expect(String(stale.body)).toContain('<details class="correct"><summary>');
+    expect(done.status).toBe(409);
+    expect(String(done.body)).toContain('<p class="alert" role="alert">Esta proposta já tinha sido decidida.</p>');
+  });
+
+  it("refuses as the engine does what the fields take but the ledger does not, writing nothing", () => {
+    const before = records();
+    const answer = answerTo(before, ids.gravel, correction({ descricao: "x".repeat(201) }));
+
+    expect(decided(before, asked(ids.gravel, correction({ descricao: "x".repeat(201) })))).toMatchObject({
+      ok: false,
+      refusal: { records: before, reason: "refused", refusal: { reason: "change-refused" } },
+    });
+    expect(answer.status).toBe(409);
+    expect(String(answer.body)).toContain(
+      '<p class="alert" role="alert">Não foi possível registrar o que esta proposta pede. Nada foi alterado.',
+    );
   });
 });
 

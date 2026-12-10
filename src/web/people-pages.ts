@@ -192,8 +192,9 @@ function unidentifiedLine({ messages, movements, parties }: Appearances["unident
 
 /**
  * What an entry's page shows besides what the records hold: its money in the period `query` asks for; what its form
- * carries; whether the address says the person was just registered; and, after a registration refused, the name to put
- * in the form's field, as it was typed, and the alert that says why it was refused.
+ * carries; whether the address says the person was just registered; after a registration refused for its name, the
+ * name as it was typed, which the form's field then holds and says cannot be taken; and, after one refused for anything
+ * else, the alert that says why.
  */
 export type EntryShown = {
   readonly query: PeriodQuery;
@@ -269,19 +270,24 @@ function unconfirmed(entry: Someone, asking: readonly Waiting[]): string {
 /**
  * For an entry of nobody's that no question of who is who that waits touches, the form that registers it as a person,
  * sent to the entry's own address with the id of its request and the secret of this run: the field of the name, holding
- * the name typed when a registration was refused, else the entry's, else nothing, as long as a person's name may be and
- * required; the product's primary button; and what registering does. Nothing for any other entry.
+ * the name typed when a registration was refused for it, marked as one that cannot be taken with the line under it that
+ * says how long a name may be, as the form that corrects an item says it, else the entry's, else nothing, as long as a
+ * person's name may be and required; the product's primary button; and what registering does. Nothing for any other
+ * entry.
  */
 function registerForm(entry: Someone, asking: readonly Waiting[], shown: EntryShown): string {
   if (entry.as !== "unknown" || asking.length > 0) {
     return "";
   }
   const name = shown.name ?? entry.name ?? "";
+  const refused = shown.name !== undefined;
   return (
     `<form class="sheet register" method="post" action="${entryPath(entry)}">${requestFields(shown.keys)}` +
     '<label for="nome">Nome</label><div class="register-row">' +
     `<input class="input name" id="nome" name="nome" type="text" value="${escapeHtml(name)}" ` +
-    `maxlength="${longestName}" required><button class="btn primary">Registrar como pessoa</button></div>` +
+    `maxlength="${longestName}" required${refused ? ' aria-invalid="true" aria-describedby="nome-erro"' : ""}>` +
+    '<button class="btn primary">Registrar como pessoa</button></div>' +
+    `${refused ? `<p class="field-error" id="nome-erro">Escreva um nome com até ${longestName} letras.</p>` : ""}` +
     '<p class="note">Junta estes registros sob este nome. Dá para desfazer depois.</p></form>'
   );
 }

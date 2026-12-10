@@ -49,13 +49,13 @@ jobs:
           - part: core ledger
             files: "src/core/ledger.ts"
           - part: core proposals
-            files: "src/core/proposals.ts,src/core/item-proposals.ts,src/core/evidence.ts,src/core/relink.ts"
+            files: "src/core/proposals.ts,src/core/item-proposals.ts,src/core/item-corrections.ts,src/core/evidence.ts,src/core/relink.ts"
           - part: core people
             files: "src/core/people.ts,src/core/who-is-who.ts"
           - part: core appearances
             files: "src/core/appearances.ts,src/core/everyone.ts,src/core/entries.ts,src/core/register.ts"
           - part: core
-            files: "src/core/**/*.ts,!src/core/conversation.ts,!src/core/kept-readings.ts,!src/core/reading.ts,!src/core/shape.ts,!src/core/bank.ts,!src/core/days.ts,!src/core/fields.ts,!src/core/ledger.ts,!src/core/proposals.ts,!src/core/item-proposals.ts,!src/core/evidence.ts,!src/core/relink.ts,!src/core/people.ts,!src/core/who-is-who.ts,!src/core/appearances.ts,!src/core/everyone.ts,!src/core/entries.ts,!src/core/register.ts"
+            files: "src/core/**/*.ts,!src/core/conversation.ts,!src/core/kept-readings.ts,!src/core/reading.ts,!src/core/shape.ts,!src/core/bank.ts,!src/core/days.ts,!src/core/fields.ts,!src/core/ledger.ts,!src/core/proposals.ts,!src/core/item-proposals.ts,!src/core/item-corrections.ts,!src/core/evidence.ts,!src/core/relink.ts,!src/core/people.ts,!src/core/who-is-who.ts,!src/core/appearances.ts,!src/core/everyone.ts,!src/core/entries.ts,!src/core/register.ts"
           - part: connectors
             files: "src/connectors/**/*.ts"
           - part: model access
@@ -67,7 +67,7 @@ jobs:
           - part: web requests
             files: "src/web/server.ts,src/web/respond.ts,src/web/decision.ts"
           - part: web review
-            files: "src/web/review-page.ts,src/web/review-questions.ts,src/web/review-query.ts"
+            files: "src/web/review-page.ts,src/web/review-questions.ts,src/web/review-query.ts,src/web/correction-fields.ts,src/web/correction-form.ts"
           - part: web people
             files: "src/web/people-pages.ts,src/web/people-query.ts"
           - part: web documents
@@ -77,7 +77,7 @@ jobs:
           - part: web home
             files: "src/web/pages.ts,src/web/home-page.ts,src/web/home-sheets.ts"
           - part: web
-            files: "src/web/**/*.ts,!src/web/server.ts,!src/web/respond.ts,!src/web/decision.ts,!src/web/review-page.ts,!src/web/review-questions.ts,!src/web/review-query.ts,!src/web/people-pages.ts,!src/web/people-query.ts,!src/web/document-pages.ts,!src/web/document-bank.ts,!src/web/documents.ts,!src/web/money-page.ts,!src/web/money-period.ts,!src/web/money-query.ts,!src/web/period-query.ts,!src/web/period-control.ts,!src/web/pages.ts,!src/web/home-page.ts,!src/web/home-sheets.ts"
+            files: "src/web/**/*.ts,!src/web/server.ts,!src/web/respond.ts,!src/web/decision.ts,!src/web/review-page.ts,!src/web/review-questions.ts,!src/web/review-query.ts,!src/web/correction-fields.ts,!src/web/correction-form.ts,!src/web/people-pages.ts,!src/web/people-query.ts,!src/web/document-pages.ts,!src/web/document-bank.ts,!src/web/documents.ts,!src/web/money-page.ts,!src/web/money-period.ts,!src/web/money-query.ts,!src/web/period-query.ts,!src/web/period-control.ts,!src/web/pages.ts,!src/web/home-page.ts,!src/web/home-sheets.ts"
           - part: rest
             files: "src/**/*.ts,scripts/acceptance.ts,!src/core/**/*.ts,!src/connectors/**/*.ts,!src/extraction/**/*.ts,!src/store/**/*.ts,!src/web/**/*.ts"
     steps:

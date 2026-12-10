@@ -6,6 +6,7 @@ import { type MovementPayment, movementPayments } from "../core/document-payment
 import type { DocumentType } from "../core/document-type.ts";
 import { entryHolding } from "../core/entries.ts";
 import { everyone } from "../core/everyone.ts";
+import { correctedItem, itemChanges } from "../core/item-corrections.ts";
 import type { FailedProblem, ReadingRecord, UnsupportedProblem } from "../core/kept-readings.ts";
 import type { Item } from "../core/ledger.ts";
 import { centavos, sum } from "../core/money.ts";
@@ -13,6 +14,7 @@ import { type NearDocuments, nearDocuments } from "../core/near-movements.ts";
 import type { Proposal, ProposalState } from "../core/proposals.ts";
 import { arithmeticOf, type DocumentKind, type Field, type Reading } from "../core/reading.ts";
 import type { Records } from "../store/rows.ts";
+import { correctionLines } from "./correction-form.ts";
 import { documentPath, nearPlace } from "./document-bank.ts";
 import type { KeptDocument } from "./documents.ts";
 import { formatDay, formatInstant } from "./format.ts";
@@ -419,15 +421,24 @@ function messagesView(messages: readonly MessageObservation[], senders: Senders)
   return `<section class="sheet"><h2>${heading}</h2><ul class="messages">${items.join("")}</ul></section>`;
 }
 
-/** The item proposed from the document, in its state, and what it proposes; or that none was proposed. */
+/**
+ * The item proposed from the document, in its state: while it waits or once rejected, under `Item proposto`, what the
+ * proposal records; once confirmed or corrected, under `Item registrado`, what was recorded, the item as a correction
+ * recorded it (`correctedItem`) followed by what the correction changed (`correctionLines`), as A conferir says it; or
+ * that none was proposed.
+ */
 function proposalView(proposal: Proposal | undefined): string {
   if (proposal === undefined) {
     return '<section class="sheet"><h2>Item proposto</h2><p>Nenhum item foi proposto deste documento.</p></section>';
   }
-  const items = proposal.changes.flatMap((change) => (change.kind === "record-item" ? [itemView(change.item)] : []));
+  const corrected = correctedItem(proposal);
+  const proposed = proposal.changes.flatMap((change) => (change.kind === "record-item" ? [change.item] : []));
+  const items = corrected === undefined ? proposed : [corrected];
+  const recorded = proposal.state === "confirmed" || proposal.state === "corrected";
   return (
-    `<section class="sheet"><h2>Item proposto</h2><p class="state">${proposalState(proposal.state)}</p>` +
-    `${items.join("")}</section>`
+    `<section class="sheet"><h2>${recorded ? "Item registrado" : "Item proposto"}</h2>` +
+    `<p class="state">${proposalState(proposal.state)}</p>${items.map(itemView).join("")}` +
+    `${correctionLines(itemChanges(proposal))}</section>`
   );
 }
 

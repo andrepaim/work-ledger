@@ -307,6 +307,9 @@ describe("accept-pages-show-text-as-text: what a reading, a message or a proposa
       '<h2 class="question" id="pergunta">Registrar este recibo de R$\u00a0480,00 em &lt;i&gt;cozinha&lt;/i&gt;?</h2>',
     );
     expect(queue).toContain('<span class="qm">&lt;u&gt;Depósito&lt;/u&gt; · 14/01/2026</span>');
+    expect(queue).toContain('id="obra" name="obra" value="&lt;i&gt;cozinha&lt;/i&gt;">');
+    expect(queue).toContain('<option value="&lt;i&gt;cozinha&lt;/i&gt;">');
+    expect(queue).toContain('id="descricao" name="descricao" value="Brita &lt;br&gt;">');
     expect(queue).toContain(
       '<span class="m">Brita &lt;br&gt;</span><span class="m">&lt;u&gt;Depósito&lt;/u&gt; · 14/01/2026</span>',
     );
@@ -345,10 +348,16 @@ describe("accept-pages-show-text-as-text: what a reading, a message or a proposa
 
 /**
  * The tags of a page, each address of a page under Pessoas, which holds the code of an entry's key and maybe a period,
- * made one but for its period.
+ * made one but for its period, and the job and the description the form that corrects an item holds, and the jobs it
+ * offers, each made one.
  */
 const senderTagsOf = (page: string) =>
-  tagsOf(page.replace(/ (href|action)="\/pessoas\/[0-9a-f]{32}(?=["?])/g, ' $1="/pessoas/…'));
+  tagsOf(
+    page
+      .replace(/ (href|action)="\/pessoas\/[0-9a-f]{32}(?=["?])/g, ' $1="/pessoas/…')
+      .replace(/ (name="(?:obra|descricao)") value="[^"]*"/g, " $1 value")
+      .replace(/<option value="[^"]*">/g, "<option value>"),
+  );
 
 /** Every text the pages of Pessoas show from the records: a person's name, a sender's, a counterparty's, a party's. */
 type PeopleTexts = {
@@ -715,8 +724,17 @@ async function jobPagesOf(texts: ItemTexts): Promise<readonly string[]> {
   return answers.map(({ body }) => String(body));
 }
 
-/** The tags of a page, each address of a job's page, which holds the code of the job's name, made one. */
-const jobTagsOf = (page: string) => tagsOf(page.replace(/ href="\/obras\/[0-9a-f]{32}"/g, ' href="/obras/…"'));
+/**
+ * The tags of a page, each address of a job's page, which holds the code of the job's name, made one, and so the job
+ * and the description the form that corrects an item holds, and the jobs it offers.
+ */
+const jobTagsOf = (page: string) =>
+  tagsOf(
+    page
+      .replace(/ href="\/obras\/[0-9a-f]{32}"/g, ' href="/obras/…"')
+      .replace(/ (name="(?:obra|descricao)") value="[^"]*"/g, " $1 value")
+      .replace(/<option value="[^"]*">/g, "<option value>"),
+  );
 
 describe("accept-pages-show-text-as-text: what an item holds is shown on the jobs' pages as text, never as markup", () => {
   it("shows markup in a job, a supplier and a description as the text it is", async () => {
@@ -741,7 +759,7 @@ describe("accept-pages-show-text-as-text: what an item holds is shown on the job
     }
   });
 
-  it("shows any text of an item as itself, only in the content of an element, leaving the pages' markup as it is", async () => {
+  it("shows any text of an item as itself, only in the content of an element or the value of a field of the correction, leaving the pages' markup as it is", async () => {
     const neutral = await jobPagesOf({ job: "x", supplierName: "y", description: "z" });
     const jobText = fc
       .string({ unit: fc.constantFrom("<", ">", "&", '"', "'", "/", "=", " ", "%", "?", "#", "a", "é"), minLength: 1 })
@@ -760,6 +778,8 @@ describe("accept-pages-show-text-as-text: what an item holds is shown on the job
         for (const page of pages.slice(2)) {
           expect(page).toContain(`<a class="to-job" href="/obras/${codeOf(itemTexts.job)}">Ver na obra</a>`);
         }
+        expect(pages[3]).toContain(`name="obra" value="${asText(itemTexts.job)}">`);
+        expect(pages[3]).toContain(`<datalist id="obras"><option value="${asText(itemTexts.job)}"></datalist>`);
       }),
     );
   });

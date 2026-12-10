@@ -1,0 +1,86 @@
+import type { ItemChange } from "../core/item-corrections.ts";
+import type { Item } from "../core/ledger.ts";
+import { longestDescription } from "../core/reading.ts";
+import { type Correcting, type CorrectionField, fieldNames, typedFrom } from "./correction-fields.ts";
+import { formatDay } from "./format.ts";
+import { amount, escapeHtml } from "./markup.ts";
+
+// What A conferir draws to correct a receipt's item before confirming it, in Portuguese: the fields of the form, each
+// under its label, with the line that says why what was typed in it cannot be taken; and, once corrected, what the
+// correction changed. Every text from the records or typed goes through `escapeHtml`.
+
+/** Each field's label. */
+const labels: Readonly<Record<CorrectionField, string>> = {
+  job: "Obra",
+  amount: "Valor (R$)",
+  day: "Data",
+  description: "Descrição",
+};
+
+/** What each field's line says when what was typed in it cannot be taken. */
+const faultWords: Readonly<Record<CorrectionField, string>> = {
+  job: "Diga a obra.",
+  amount: "Escreva o valor como 1.234,56.",
+  day: "Escreva a data como dd/mm/aaaa.",
+  description: "Diga o que é.",
+};
+
+/** The attributes of each field besides its name, its id and its value. */
+const kinds: Readonly<Record<CorrectionField, string>> = {
+  job: 'class="input text" type="text" list="obras" required',
+  amount: 'class="input" type="text" inputmode="decimal" required',
+  day: 'class="input" type="date"',
+  description: `class="input text" type="text" maxlength="${longestDescription}" required`,
+};
+
+/**
+ * The inside of the form that corrects `item` before confirming it: the job, with the list of the jobs `known`, each
+ * once as given; the amount and the day side by side where there is room; the description; and the primary button. Each
+ * field under its label, holding what was typed when `correcting` says so, else what `item` says; a field that cannot
+ * be taken marked as such, with the line that says why under it.
+ */
+export function correctionInside(item: Item, correcting: Correcting | undefined, known: readonly string[]): string {
+  const typed = correcting?.typed ?? typedFrom(item);
+  const field = (which: CorrectionField, more = "") => {
+    const name = fieldNames[which];
+    const faulty = correcting?.faults.includes(which) ?? false;
+    const fault = faulty ? ` aria-invalid="true" aria-describedby="${name}-erro"` : "";
+    const line = faulty ? `<p class="field-error" id="${name}-erro">${faultWords[which]}</p>` : "";
+    return (
+      `<div class="field"><label for="${name}">${labels[which]}</label><input ${kinds[which]} id="${name}" ` +
+      `name="${name}" value="${escapeHtml(typed[which])}"${fault}>${more}${line}</div>`
+    );
+  };
+  const options = known.map((job) => `<option value="${escapeHtml(job)}">`).join("");
+  return (
+    `${field("job", `<datalist id="obras">${options}</datalist>`)}<div class="pair">${field("amount")}` +
+    `${field("day")}</div>${field("description")}` +
+    '<button class="btn primary" name="acao" value="corrigir">Confirmar com as correções</button>'
+  );
+}
+
+/** What a correction changed, one line per field, in the secondary text; nothing when it changed nothing. */
+export function correctionLines(changes: readonly ItemChange[]): string {
+  return changes.length === 0
+    ? ""
+    : `<ul class="corrections">${changes.map((change) => `<li>${changeWords(change)}</li>`).join("")}</ul>`;
+}
+
+/** One field a correction changed, in words: the field, what the proposal said, an arrow, what was recorded. */
+function changeWords(change: ItemChange): string {
+  switch (change.field) {
+    case "job":
+      return `Obra: ${escapeHtml(change.was)} → ${escapeHtml(change.now)}`;
+    case "amount":
+      return `Valor: ${amount(change.was)} → ${amount(change.now)}`;
+    case "day":
+      return `Data: ${dayWords(change.was)} → ${dayWords(change.now)}`;
+    case "description":
+      return `Descrição: ${escapeHtml(change.was)} → ${escapeHtml(change.now)}`;
+  }
+}
+
+/** A day as the pages write it, or that there is none. */
+function dayWords(day: string | undefined): string {
+  return day === undefined ? "sem data" : formatDay(day);
+}

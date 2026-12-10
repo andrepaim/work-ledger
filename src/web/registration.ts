@@ -1,7 +1,6 @@
 import { appearancesOf } from "../core/appearances.ts";
 import { everyone, type Someone } from "../core/everyone.ts";
 import { accepted, type Outcome, refused } from "../core/outcome.ts";
-import { longestName } from "../core/reading.ts";
 import { type RegistrationRefusal, registerPerson, registrationUnder } from "../core/register.ts";
 import type { Records } from "../store/rows.ts";
 import { formFrom, malformed, requestIdOf, seeOther } from "./own-form.ts";
@@ -89,9 +88,10 @@ const changedMeanwhile = "Isto mudou enquanto você olhava. Confira de novo.";
 /**
  * The answer to a registration: once taken, or when its request was taken already, `303 See Other` to the page of the
  * person it recorded, saying they were just registered, or not found when the records hold no registration under its
- * request. When it was not taken, the page not found for an unknown entry; `400` with the entry's page, the name as it
- * was typed in its field, and an alert that says how long a name may be, for a name the people refuse; and else `409`
- * with the entry's page as it is kept and an alert that says it changed meanwhile. Either page shows the money of the
+ * request. When it was not taken, the page not found for an unknown entry; `422` with the entry's page, the name as it
+ * was typed in its field, marked as one that cannot be taken, with the line under it that says how long a name may be,
+ * for a name the people refuse, as a correction's fields that cannot be taken are answered; and else `409` with the
+ * entry's page as it is kept and an alert that says it changed meanwhile. Either page shows the money of the
  * period `query`, the query of the address posted to, says, as the entry's page at that address would.
  */
 export function registrationAnswer(
@@ -116,7 +116,7 @@ export function registrationAnswer(
     keys: view.keys,
     registered: false,
     name: named ? asked.name : undefined,
-    alert: named ? `Escreva um nome com até ${longestName} letras.` : changedMeanwhile,
+    alert: named ? undefined : changedMeanwhile,
   };
-  return page(frame, entryPageOf(why.records, why.entry, shown), named ? 400 : 409);
+  return page(frame, entryPageOf(why.records, why.entry, shown), named ? 422 : 409);
 }

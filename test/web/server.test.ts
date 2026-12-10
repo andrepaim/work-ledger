@@ -792,6 +792,123 @@ describe("accept-undo-from-screen: Desfazer, sent from the page, undoes the last
   });
 });
 
+describe("accept-correct-item: the owner corrects a receipt's item from its page and confirms it, written whole, once", () => {
+  /** The page at `address` of the application at `own`. */
+  const pageAt = async (own: string, address: string) => String((await ask(`${own}${address}`)).body);
+
+  /** The form that corrects the item on `page`, as the browser sends it with its fields as typed, `typed` instead. */
+  const correctionOf = (page: string, typed: Readonly<Record<string, string>>) => ({
+    acao: "corrigir",
+    versao: String(fieldIn(page, "versao")),
+    pedido: String(fieldIn(page, "pedido")),
+    ...Object.fromEntries(
+      ["obra", "valor", "data", "descricao"].map((name) => [
+        name,
+        String(new RegExp(` name="${name}" value="([^"]*)"`).exec(page)?.[1]),
+      ]),
+    ),
+    ...typed,
+  });
+
+  it("records the corrected item, says so, shows what changed under Decididas and its job's page, and undoes it", async () => {
+    const { store, own } = await deciding();
+    const page = await pageAt(own, `/conferir/${codeOf(ids.gravel)}?tipo=itens`);
+
+    const corrected = await send(own, ids.gravel, {
+      query: "?tipo=itens",
+      fields: correctionOf(page, { obra: "banheiro", valor: "490,00" }),
+    });
+    const location = String(corrected.headers.location);
+    const next = mainOf(await pageAt(own, location));
+    const item = proposedItem(contents.gravel, { job: "banheiro", amount: reais(490) });
+
+    expect(corrected.status).toBe(303);
+    expect(location).toBe(`/conferir/${codeOf(ids.sand)}?tipo=itens&feito=${codeOf(ids.gravel)}`);
+    expect(store.read().ledger.items).toEqual([...friday.ledger.items, item]);
+    expect(store.read().proposals[0]).toMatchObject({
+      state: "corrected",
+      version: 2,
+      decisions: [
+        {
+          id: fieldIn(page, "pedido"),
+          author: "owner",
+          at: clock,
+          action: "correct",
+          changes: [{ kind: "record-item", item }],
+        },
+      ],
+    });
+    expect(next).toContain(
+      '<div class="done-line" role="status"><span>Confirmada com correções.</span> <a href="/conferir/' +
+        `${codeOf(ids.gravel)}?tipo=itens">Registrar este recibo de R$\u00a0490,00 em banheiro?</a> ` +
+        `<a class="to-job" href="/obras/${codeOf("banheiro")}">Ver na obra</a>` +
+        `<form class="undo" method="post" action="/conferir/${codeOf(ids.gravel)}?tipo=itens">`,
+    );
+
+    const decided = mainOf(await pageAt(own, `/conferir/${codeOf(ids.gravel)}?tipo=decididas`));
+    expect(decided).toContain(
+      '<ul class="corrections"><li>Obra: cozinha → banheiro</li><li>Valor: <span class="amt"><span class="cur">R$ ' +
+        '</span>480,00</span> → <span class="amt"><span class="cur">R$ </span>490,00</span></li></ul>',
+    );
+    expect(decided).toContain("Registrar este recibo de R$\u00a0490,00 em banheiro?");
+    const job = mainOf(await pageAt(own, `/obras/${codeOf("banheiro")}`));
+    expect(job).toContain(
+      '<td class="desc" role="cell">Brita 2 m³</td><td class="num" role="cell"><span class="amt"><span class="cur">R$ ' +
+        `</span>490,00</span></td><td class="docs" role="cell"><a href="/documentos/${contents.gravel}">`,
+    );
+    expect((await ask(`${own}/obras/${codeOf("cozinha")}`)).status).toBe(404);
+
+    const undone = await send(own, ids.gravel, {
+      fields: { acao: "desfazer", versao: "2", pedido: String(fieldIn(next, "pedido")) },
+    });
+    const back = mainOf(await pageAt(own, String(undone.headers.location)));
+
+    expect(undone.status).toBe(303);
+    expect(store.read().ledger).toEqual(toDecide().ledger);
+    expect(store.read().proposals[0]).toMatchObject({ state: "suggested", version: 3 });
+    expect(back).toContain("Registrar este recibo de R$\u00a0480,00 em cozinha?");
+    expect(back).toContain('<span>Um item de <span class="amt"><span class="cur">R$ </span>480,00</span> em cozinha');
+    expect(back).toContain('id="obra" name="obra" value="cozinha">');
+    expect(back).toContain('id="valor" name="valor" value="480,00">');
+    expect((await ask(`${own}/obras/${codeOf("banheiro")}`)).status).toBe(404);
+  });
+
+  it("confirms the item as proposed when the form is sent as the page filled it", async () => {
+    const { store, own } = await deciding();
+    const page = await pageAt(own, `/conferir/${codeOf(ids.gravel)}`);
+
+    expect((await send(own, ids.gravel, { fields: correctionOf(page, {}) })).status).toBe(303);
+    expect(store.read().proposals[0]).toMatchObject({ state: "confirmed", decisions: [{ action: "confirm" }] });
+    expect(store.read().ledger.items).toEqual([...friday.ledger.items, proposedItem(contents.gravel)]);
+  });
+
+  it("answers fields it cannot take with 422, the form open holding them under a new id, writing nothing", async () => {
+    const { store, own } = await deciding();
+    const page = await pageAt(own, `/conferir/${codeOf(ids.gravel)}`);
+    const kept = keptIn(store);
+
+    const refused = await send(own, ids.gravel, { fields: correctionOf(page, { valor: "4,8", descricao: " " }) });
+
+    expect(refused.status).toBe(422);
+    expect(refused.headers["content-type"]).toBe("text/html; charset=utf-8");
+    expect(refused.body).toContain('<details class="correct" open>');
+    expect(refused.body).toContain('id="valor" name="valor" value="4,8" aria-invalid="true"');
+    expect(refused.body).toContain('<p class="field-error" id="descricao-erro">Diga o que é.</p>');
+    expect(fieldIn(refused.body, "pedido")).toMatch(/^[0-9a-f]{32}$/);
+    expect(fieldIn(refused.body, "pedido")).not.toBe(fieldIn(page, "pedido"));
+    expect(keptIn(store)).toBe(kept);
+
+    const again = await send(own, ids.gravel, {
+      fields: correctionOf(refused.body, { valor: "4,80", descricao: "Brita" }),
+    });
+    expect(again.status).toBe(303);
+    expect(store.read().ledger.items).toEqual([
+      ...friday.ledger.items,
+      proposedItem(contents.gravel, { amount: reais(4.8), description: "Brita" }),
+    ]);
+  });
+});
+
 /** The headers, as `own` gives them, of a form that does not come from the application's page, by what is wrong. */
 const elsewhere = [
   ["no Origin", (_own: string) => ({ origin: undefined })],
@@ -884,6 +1001,30 @@ describe("accept-decide-only-from-own-page: a decision is taken only from the ap
     await refusedUnread(send(own, ids.gravel, { body: ["versao=1&pedido=p&acao=confirmar"] }));
   });
 
+  /** A correction of the gravel's item, `fields` instead. */
+  const forgedCorrection = (fields: Readonly<Record<string, string>> = {}) => ({
+    acao: "corrigir",
+    obra: "outra",
+    valor: "1,00",
+    data: "",
+    descricao: "x",
+    ...fields,
+  });
+
+  it.each(elsewhere)("refuses a correction with %s, reading and writing nothing", async (_what, headers) => {
+    const { store, own } = await deciding();
+    store.close();
+
+    await refusedUnread(send(own, ids.gravel, { headers: headers(own), fields: forgedCorrection() }));
+  });
+
+  it.each(otherChaves)("refuses a correction with %s, reading and writing nothing", async (_what, chave) => {
+    const { store, own } = await deciding();
+    store.close();
+
+    await refusedUnread(send(own, ids.gravel, { fields: forgedCorrection(chave) }));
+  });
+
   it("tells the browser to show none of its pages in a frame, so that no other page can lay itself over a button", async () => {
     const { own } = await deciding();
 
@@ -944,7 +1085,8 @@ describe("accept-decide-only-from-own-page: a decision is taken only from the ap
     const pages = ["/", "/conferir", `/conferir/${codeOf(ids.other)}`, "/documentos", "/nada", "/estilo.css"];
     const answers = await Promise.all(pages.map((path) => ask(`${own}${path}`)));
 
-    expect(answers.map(({ body }) => body.split(secret).length - 1)).toEqual([0, 1, 0, 0, 0, 0]);
+    // A conferir shows the gravel's item: its bar and the form that corrects it.
+    expect(answers.map(({ body }) => body.split(secret).length - 1)).toEqual([0, 2, 0, 0, 0, 0]);
     expect(answers[1]?.body).toContain(`<input type="hidden" name="chave" value="${secret}">`);
     expect(answers[1]?.headers["cache-control"]).toBe("no-store");
     for (const answer of [
@@ -1030,7 +1172,9 @@ describe("accept-decide-request-limits: a decision is a small form with the bar'
   });
 
   it.each([
-    ["an unknown button", { acao: "corrigir" }],
+    ["an unknown button", { acao: "corregir" }],
+    ["a correction without its fields", { acao: "corrigir" }],
+    ["a correction missing its description", { acao: "corrigir", obra: "a", valor: "1", data: "" }],
     ["a version that is not plain digits", { versao: "1.0" }],
     ["an empty id of the request", { pedido: "" }],
     ["an id of the request of 101 characters", { pedido: "p".repeat(101) }],
@@ -1254,10 +1398,10 @@ describe("accept-register-from-screen: a person is registered from an entry's pa
   });
 
   it.each([
-    ["an empty name", { nome: "" }, 400, "Escreva um nome com até 200 letras."],
-    ["a name of 201 letters", { nome: "x".repeat(201) }, 400, "Escreva um nome com até 200 letras."],
+    ["an empty name", { nome: "" }, 422, "Escreva um nome com até 200 letras."],
+    ["a name of 201 letters", { nome: "x".repeat(201) }, 422, "Escreva um nome com até 200 letras."],
   ])(
-    "answers %s with 400 and the page holding the name as typed, writing nothing",
+    "answers %s with 422 and the page holding the name as typed, saying under it why it cannot be taken, writing nothing",
     async (_what, fields, status, alert) => {
       const { store, own } = await registering();
       const before = keptIn(store);
@@ -1265,8 +1409,9 @@ describe("accept-register-from-screen: a person is registered from an entry's pa
 
       expect(answer.status).toBe(status);
       expect(answer.headers["content-type"]).toBe("text/html; charset=utf-8");
-      expect(answer.body).toContain(`<p class="alert person-alert" role="alert">${alert}</p>`);
+      expect(answer.body).toContain(`<p class="field-error" id="nome-erro">${alert}</p>`);
       expect(answer.body).toContain(`name="nome" type="text" value="${fields.nome}"`);
+      expect(answer.body).not.toContain('role="alert"');
       expect(keptIn(store)).toBe(before);
     },
   );
@@ -1461,7 +1606,7 @@ describe("accept-register-only-from-own-page: a registration is refused as a dec
     expect(pedidos).toEqual([1, 2, 3].map(() => expect.stringMatching(/^[0-9a-f]{32}$/)));
     for (const [answer, status, carried] of [
       [await register(own, streetKeys.post), 303, false],
-      [await register(own, streetKeys.market, { fields: { pedido: "pedido-2", nome: "" } }), 400, true],
+      [await register(own, streetKeys.market, { fields: { pedido: "pedido-2", nome: "" } }), 422, true],
       [await register(own, streetKeys.stranger, { fields: { pedido: "pedido-3" } }), 409, false],
       [await register(own, streetKeys.market, { fields: { pedido: "pedido-4", chave: "x" } }), 403, false],
     ] as const) {

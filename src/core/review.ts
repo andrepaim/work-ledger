@@ -1,5 +1,6 @@
 import type { Appearance } from "./appearances.ts";
 import { otherSideOf, type PaymentAsked, paymentAsked } from "./document-payments.ts";
+import { correctedItem } from "./item-corrections.ts";
 import { itemProposalId } from "./item-proposals.ts";
 import type { Item } from "./ledger.ts";
 import { type Identifier, type People, type Person, sameIdentifier } from "./people.ts";
@@ -13,7 +14,8 @@ import { isRegistration } from "./who-is-who.ts";
  * What a proposal asks, by the kind of decision it is (`waitingKindOf`):
  *
  * - an item from a receipt: the proposal's one change records an item, and the file is the content its id names, which
- *   the item's evidence holds too;
+ *   the item's evidence holds too; the item is the one the proposal's last decision recorded in its place when that
+ *   decision corrected it (`correctedItem`), else the proposal's;
  * - a new person, for who is who: the proposal's one change records a person, whose identifiers are the ones proposed;
  * - identifiers for someone: every change gives one identifier to the same person, recorded or not any more, the
  *   identifiers in the order of the changes;
@@ -53,7 +55,7 @@ export type Decision = { readonly state: "confirmed" | "corrected" | "rejected";
 
 /**
  * What `proposal` asks, given the people recorded and `appearances`, the list `appearancesOf` gives. It decides
- * nothing, and is the same whether the proposal waits or was decided.
+ * nothing, and is the same whether the proposal waits or was decided, but for the item a correction recorded.
  */
 export function questionOf(proposal: Proposal, people: People, appearances: readonly Appearance[]): Question {
   const { changes } = proposal;
@@ -65,7 +67,7 @@ export function questionOf(proposal: Proposal, people: People, appearances: read
   if (first?.kind === "record-item" && rest.length === 0) {
     const file = first.item.evidence.find((hash) => itemProposalId(hash) === proposal.id);
     if (file !== undefined) {
-      return { kind: "items", as: "item", item: first.item, file };
+      return { kind: "items", as: "item", item: correctedItem(proposal) ?? first.item, file };
     }
   }
   if (first?.kind === "record-person" && rest.length === 0) {

@@ -203,7 +203,8 @@ tr.link:focus-within td { background: var(--accent-soft); }
 
 /**
  * A document's page: the file beside its reading, the excerpts quoted, the bank's movements near it, each with a muted
- * line of how far it is under its description, the messages and the proposal; and, wherever a movement or a receipt is
+ * line of how far it is under its description, the messages and the proposal, what a correction changed set apart
+ * under its item by a rule; and, wherever a movement or a receipt is
  * listed, the line of what it pays or who paid it, a fact in the text's colour with the check mark in the accent's.
  */
 function documents(): string {
@@ -261,6 +262,7 @@ form.pay { margin-top: 8px; }
 .sheet.table.near > .paid-line + table th { border-top: 1px solid var(--rule); }
 .state ~ .fields { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px 24px; }
 .state ~ .fields + .fields { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--rule); }
+.state ~ .corrections { margin: 16px 0 0; padding-top: 16px; border-top: 1px solid var(--rule); }
 `;
 }
 
@@ -452,8 +454,13 @@ function home(): string {
  * kind, its question cut at two lines and its muted line, the one in the detail marked with the accent's edge and soft
  * fill, and tagged when left for later; in the detail the alert of a refused decision, the question, then each part
  * under its label, the "from → to" strip and the evidence, and the bar of answers kept at the foot of the pane as it
- * scrolls, the primary first and the quiet one at the far end, each as wide as it can on a phone; above the panes, the
- * line that says what was just decided, as the prototype draws it.
+ * scrolls, the primary first and the quiet one at the far end, each as wide as it can on a phone; above the bar of a
+ * receipt's item, the disclosure that corrects it, its summary a quiet control whose arrow turns down once open, and its
+ * form a small sheet of labelled fields, one column on a phone and the amount beside the day from 720 px, a field that
+ * cannot be taken edged and explained in the colour of what asks, the bar, while it is open, no longer kept at the foot
+ * nor its first button primary, so that the form's is the one primary in view, and no control of it scrolled to under
+ * the bar; under a corrected item, what was changed, in the
+ * secondary text; above the panes, the line that says what was just decided, as the prototype draws it.
  */
 function review(): string {
   return `
@@ -563,6 +570,40 @@ a.ev-card:hover { border-color: var(--rule-strong); background: var(--sheet-2); 
 .open { font-size: 14px; font-weight: 500; }
 .near-line { font-size: 14px; color: var(--ink-2); }
 .near-line a { font-weight: 500; }
+.correct { margin: -12px 0 0; }
+.correct > summary {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 40px; margin-left: -8px; padding: 0 12px 0 8px;
+  border-radius: var(--r-ctl); color: var(--accent); font-size: 14px; font-weight: 500; cursor: pointer; list-style: none;
+}
+.correct > summary::-webkit-details-marker { display: none; }
+.correct > summary:hover { background: var(--accent-soft); }
+.correct > summary .ic { width: 16px; height: 16px; }
+.correct[open] > summary .ic { transform: rotate(90deg); }
+.correct > summary, .correct-form :is(.input, .btn) { scroll-margin-bottom: 128px; }
+.q-detail:has(> .correct[open]) > .q-actions { position: static; }
+.q-detail:has(> .correct[open]) > .q-actions .btn.primary {
+  background: var(--sheet); border-color: var(--rule); color: var(--ink);
+}
+.q-detail:has(> .correct[open]) > .q-actions .btn.primary:hover { background: var(--sheet-2); border-color: var(--rule-strong); }
+.correct-form {
+  display: grid; gap: 16px; max-width: 560px; margin-top: 8px; padding: 16px 20px 20px; background: var(--sheet-2);
+  border: 1px solid var(--rule); border-radius: var(--r-ctl);
+}
+.correct-form .field { display: grid; gap: 6px; min-width: 0; align-content: start; }
+.correct-form label { font-size: 13px; font-weight: 600; color: var(--ink-2); }
+.correct-form .input { width: 100%; min-width: 0; }
+.correct-form .input.text { font: 400 15px var(--font-ui); }
+.correct-form .pair { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.correct-form .btn { justify-self: start; }
+.field-error { font-size: 13px; font-weight: 500; line-height: 1.4; color: var(--ask); }
+.input[aria-invalid="true"] { border-color: var(--ask); }
+.corrections {
+  display: grid; gap: 2px; margin: -16px 0 0; padding: 0; list-style: none; font-size: 14px; color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+@media (min-width: 720px) {
+  .correct-form .pair { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+}
 @media (max-width: 1099px) {
   .queue { grid-template-columns: minmax(0, 1fr); }
   .q-detail { grid-column: 1; grid-row: 1; }
@@ -753,6 +794,9 @@ function narrow(): string {
   .q-actions { margin: auto -16px -16px; padding: 12px 16px; }
   .q-actions .btn { flex: 1 1 auto; }
   .q-actions .btn.quiet { margin-left: 0; }
+  .correct { margin-top: -8px; }
+  .correct-form { padding: 12px 14px 16px; }
+  .correct-form .btn { justify-self: stretch; }
   .q-item { padding: 12px 16px; }
   .strip { grid-template-columns: minmax(0, 1fr); }
   .strip .arrow { transform: rotate(90deg); height: 24px; }

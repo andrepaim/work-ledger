@@ -132,7 +132,7 @@ export function notFound(frame: Frame): Response {
 
 /** What the address of A conferir, with the query `search`, asks to show, with `shown` in the detail. */
 function reviewOf(search: string, shown: Proposal | undefined) {
-  return { filter: reviewFilterOf(search), shown, done: reviewDoneOf(search), alert: undefined };
+  return { filter: reviewFilterOf(search), shown, done: reviewDoneOf(search), alert: undefined, correcting: undefined };
 }
 
 /** The bytes of the font `name`, as the application was given them; none when it was given no font. */

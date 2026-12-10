@@ -44,9 +44,16 @@ export type PeopleRefusal =
 const companyKinds: readonly string[] = ["ltda", "me", "mei", "epp", "eireli", "sa"];
 
 /**
- * What stays the same across the ways a name is written. The name in lower case, as `toLowerCase` gives it with no
- * locale, decomposed (NFD) and without its combining marks, so without its accents; cut into words at every character
- * that is not a letter or a digit; without the words that close it to say what kind of company it is, `ltda`, `me`,
+ * `text` as names and jobs are compared whatever their case and accents: in lower case, as `toLowerCase` gives it with
+ * no locale, decomposed (NFD) and without its combining marks, so without its accents.
+ */
+export function folded(text: string): string {
+  return text.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "");
+}
+
+/**
+ * What stays the same across the ways a name is written. The name `folded`, so in lower case and without its accents;
+ * cut into words at every character that is not a letter or a digit; without the words that close it to say what kind of company it is, `ltda`, `me`,
  * `mei`, `epp`, `eireli` and `sa`, and `s` followed by `a`, which is `S/A` or `S.A.` written apart, taken away from the
  * end for as long as one closes it (`ACME LTDA - ME` is `acme`); unless those are all its words, which are then kept;
  * and the words joined by one space. Such words at the start or in the middle stay: `Sá Carvalho Ltda` is `sa
@@ -55,10 +62,7 @@ const companyKinds: readonly string[] = ["ltda", "me", "mei", "epp", "eireli", "
  * not the key, decides who is who. A name with no letter or digit has no key. The key of a key is itself.
  */
 export function nameKey(name: string): string | undefined {
-  const words = name
-    .toLowerCase()
-    .normalize("NFD")
-    .replace(/\p{M}/gu, "")
+  const words = folded(name)
     .split(/[^\p{L}\p{N}]/u)
     .filter((word) => word !== "");
   if (words.length === 0) {

@@ -163,7 +163,11 @@ confirming would record and the evidence, what was read from a receipt or where 
 appear, for an item how many movements of its amount the bank has near its document's date, linking to them, or,
 once a payment names its document, the day it was paid, linking to the payment, and under
 them the buttons that answer it: an item read from a receipt and who is who can be confirmed, refused
-or left for later there, and any other proposal says it cannot be decided there yet. Such a decision can be undone
+or left for later there, and any other proposal says it cannot be decided there yet. An item read from a receipt can
+also be corrected before it is confirmed, in one step: under *Corrigir antes de confirmar* its job, amount, day and
+description can be changed, the job offering those already known, and *Confirmar com as correções* records the item as
+corrected, saying under *Decididas* what changed; a value that cannot be taken is said under its field and nothing is
+recorded. Such a decision can be undone
 from the line that says what was just decided or from the proposal's page, found under the chip *Decididas*, which
 lists what was decided, the latest first: *Desfazer* takes back what the decision recorded and puts the question back
 in the queue, unless something recorded since rests on it, which the page then says. A decision, an undo among them, a
@@ -208,7 +212,7 @@ receipts were recorded for it and their total, and opens the page of each: what 
 job, as the business `--business` names sees it or, by default, as the business's own side, the side the payments said
 from a document's page name, once anything of the job is recorded for that side; then the receipts confirmed for it, the most recent first, with their total, what of them
 the business paid, who paid each when a payment names its document, and a link to each document; and how many items
-read for it still wait in *A conferir*. Confirming an item in *A conferir* puts it in its job, linked from there as *Ver na obra*, and undoing it takes it
+read for it still wait in *A conferir*. Confirming an item in *A conferir*, corrected or not, puts it in its job, linked from there as *Ver na obra*, and undoing it takes it
 out. A payment said from a document's page counts for the job of the item that has the document in its evidence, whether
 the item was confirmed before or after it, and for none once that item is undone; a payment confirmed to a job counts
 for that job. No address holds a name, a job's name, an identifier or an id, since addresses end up in the browser's history: a

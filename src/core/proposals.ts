@@ -76,7 +76,7 @@ export const proposalChart: Readonly<Record<ProposalState, Readonly<Partial<Reco
 };
 
 /** What a decision asks: an action, and for a correction the changes it applies in place of the proposal's. */
-type Asked =
+export type Asking =
   | { readonly action: "confirm" | "reject" | "defer" | "undo" }
   | { readonly action: "correct"; readonly changes: readonly Change[] };
 
@@ -90,7 +90,7 @@ export type Command = {
   readonly expectedVersion: number;
   readonly author: string;
   readonly at: string;
-} & Asked;
+} & Asking;
 
 /**
  * Changes suggested for the ledger and the people, and what was decided about them. `changes` stays as suggested; a
@@ -163,28 +163,52 @@ export function suggest(
   return accepted({ ...books, proposals: [...books.proposals, proposal] });
 }
 
+/** What a decision names, besides its changes: its id, its proposal, the version it was made on and its action. */
+export type Heading = Pick<Command, "id" | "proposal" | "expectedVersion" | "action">;
+
 /**
- * Takes a decision on a proposal. Confirming applies all of its changes, in order, to the ledger and the people
- * together, each seeing what those before it did, or none if one is refused; correcting applies the command's changes
- * instead. Undoing takes back what the proposal's last decision applied (`undone`). A command already taken changes
- * nothing, and one made on an outdated version is refused.
+ * What `decide` makes of a decision named by `heading` before it looks at any change: taken already, when the
+ * proposal's history holds a decision of its id; else to be taken, with its proposal and the state the chart takes it
+ * to. Refused, in this order, when no proposal has its id, when it was made on a version that is not the proposal's,
+ * and when the chart allows its action in no state from the proposal's. It changes nothing.
  */
-export function decide(books: Books, command: Command): Outcome<Books, ProposalRefusal> {
-  const proposal = books.proposals.find((each) => each.id === command.proposal);
+export function admission(
+  books: Books,
+  heading: Heading,
+): Outcome<"taken" | { readonly proposal: Proposal; readonly state: ProposalState }, ProposalRefusal> {
+  const proposal = books.proposals.find((each) => each.id === heading.proposal);
   if (proposal === undefined) {
-    return refused({ reason: "unknown-proposal", id: command.proposal });
+    return refused({ reason: "unknown-proposal", id: heading.proposal });
   }
-  if (proposal.decisions.some((decision) => decision.id === command.id)) {
-    return accepted(books);
+  if (proposal.decisions.some((decision) => decision.id === heading.id)) {
+    return accepted("taken");
   }
-  if (command.expectedVersion !== proposal.version) {
+  if (heading.expectedVersion !== proposal.version) {
     return refused({ reason: "stale-version", current: proposal.version });
   }
-  const taken = take(books, proposal, command);
-  if (!taken.ok) {
-    return taken;
+  const state = stateAfter(proposal, heading.action);
+  return state.ok ? accepted({ proposal, state: state.value }) : state;
+}
+
+/**
+ * Takes a decision on a proposal, once `admission` admits it. Confirming applies all of its changes, in order, to the
+ * ledger and the people together, each seeing what those before it did, or none if one is refused; correcting applies
+ * the command's changes instead. Undoing takes back what the proposal's last decision applied (`undone`). A command
+ * already taken changes nothing, and one made on an outdated version is refused.
+ */
+export function decide(books: Books, command: Command): Outcome<Books, ProposalRefusal> {
+  const admitted = admission(books, command);
+  if (!admitted.ok) {
+    return admitted;
   }
-  const { state, ...changed } = taken.value;
+  if (admitted.value === "taken") {
+    return accepted(books);
+  }
+  const { proposal, state } = admitted.value;
+  const changed = changedBy(books, proposal, command);
+  if (!changed.ok) {
+    return changed;
+  }
   const decided: Proposal = {
     ...proposal,
     state,
@@ -193,7 +217,7 @@ export function decide(books: Books, command: Command): Outcome<Books, ProposalR
   };
   return accepted({
     ...books,
-    ...changed,
+    ...changed.value,
     proposals: books.proposals.map((each) => (each === proposal ? decided : each)),
   });
 }
@@ -207,26 +231,27 @@ export function undoRefusal(books: Books, id: string): ProposalRefusal | undefin
   if (proposal === undefined) {
     return { reason: "unknown-proposal", id };
   }
-  const taken = take(books, proposal, { action: "undo" });
-  return taken.ok ? undefined : taken.refusal;
+  const state = stateAfter(proposal, "undo");
+  if (!state.ok) {
+    return state.refusal;
+  }
+  const changed = changedBy(books, proposal, { action: "undo" });
+  return changed.ok ? undefined : changed.refusal;
 }
 
-/** The state `asked` takes `proposal` to, with the ledger and the people as it leaves them; or why it is refused. */
-function take(
-  books: Books,
-  proposal: Proposal,
-  asked: Asked,
-): Outcome<Changed & { readonly state: ProposalState }, ProposalRefusal> {
-  const state = proposalChart[proposal.state][asked.action];
-  if (state === undefined) {
-    return refused({ reason: "not-allowed", state: proposal.state, action: asked.action });
-  }
-  const changed = asked.action === "undo" ? undone(books, proposal) : apply(books, changesToApply(proposal, asked));
-  return changed.ok ? accepted({ ...changed.value, state }) : changed;
+/** The state the chart takes `proposal` to on `action`; refused when it allows that action in none. */
+function stateAfter(proposal: Proposal, action: Action): Outcome<ProposalState, ProposalRefusal> {
+  const state = proposalChart[proposal.state][action];
+  return state === undefined ? refused({ reason: "not-allowed", state: proposal.state, action }) : accepted(state);
+}
+
+/** The ledger and the people as `asked` leaves them, deciding `proposal`; or why it is refused. */
+function changedBy(books: Books, proposal: Proposal, asked: Asking): Outcome<Changed, ProposalRefusal> {
+  return asked.action === "undo" ? undone(books, proposal) : apply(books, changesToApply(proposal, asked));
 }
 
 /** The changes a decision applies, or `undefined` for a correction that proposes nothing. */
-function changesToApply(proposal: Proposal, asked: Asked): readonly Change[] | undefined {
+function changesToApply(proposal: Proposal, asked: Asking): readonly Change[] | undefined {
   if (asked.action === "confirm") {
     return proposal.changes;
   }

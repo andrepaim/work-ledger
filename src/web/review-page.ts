@@ -1,9 +1,12 @@
 import type { Appearance } from "../core/appearances.ts";
 import { appearancesOf } from "../core/appearances.ts";
+import { itemChanges, knownJobs } from "../core/item-corrections.ts";
 import { type Action, type Proposal, type ProposalRefusal, proposalChart, undoRefusal } from "../core/proposals.ts";
 import { type Decision, decisionOf, type Question, questionOf, waitingQuestions } from "../core/review.ts";
 import { type WaitingKind, waitingKinds } from "../core/waiting.ts";
 import type { Records } from "../store/rows.ts";
+import type { Correcting } from "./correction-fields.ts";
+import { correctionInside, correctionLines } from "./correction-form.ts";
 import { documentPath, nearPlace } from "./document-bank.ts";
 import { documentsOf } from "./documents.ts";
 import { type FormKeys, hiddenField, requestFields } from "./form-fields.ts";
@@ -11,7 +14,15 @@ import { formatInstant, writtenAtUtc } from "./format.ts";
 import { icon } from "./markup.ts";
 import { jobPath } from "./pages.ts";
 import { proposalCode, proposalCoded, type ReviewFilter, reviewAddress } from "./review-query.ts";
-import { answerWords, detailWords, kindIcons, mutedWords, paidWords, questionWords } from "./review-questions.ts";
+import {
+  type Answers,
+  answerWords,
+  detailWords,
+  kindIcons,
+  mutedWords,
+  paidWords,
+  questionWords,
+} from "./review-questions.ts";
 import type { Page } from "./shell.ts";
 
 // A conferir, the queue of what waits for the owner's decision, in Portuguese: every proposal that waits, as a question,
@@ -40,20 +51,25 @@ export const formActions = [
 /** The action of the button that undoes the last decision on a proposal, as its form sends it in `acao`. */
 export const undoAction = ["desfazer", "undo"] as const satisfies readonly [string, Action];
 
+/** The action of the button that confirms a receipt's item with corrections, as its form sends it in `acao`. */
+export const correctAction = ["corrigir", "correct"] as const satisfies readonly [string, Action];
+
 /** An action a button of this screen takes. */
-export type FormAction = (typeof formActions)[number][1] | (typeof undoAction)[1];
+export type FormAction = (typeof formActions)[number][1] | (typeof undoAction)[1] | (typeof correctAction)[1];
 
 /**
  * What a page of A conferir shows of `records`: what it lists, a kind of decision that waits, every kind that waits, or
  * what was decided; the proposal in the detail, when one is asked for, else the first of the list; the code of the
- * proposal the address says was just decided, if any; and a line that tells why a decision on the proposal shown was
- * refused, if one was.
+ * proposal the address says was just decided, if any; a line that tells why a decision on the proposal shown was
+ * refused, if one was; and, when a correction of the proposal shown could not be taken, what was typed in its form and
+ * which of its fields cannot be taken.
  */
 export type Review = {
   readonly filter: ReviewFilter | undefined;
   readonly shown: Proposal | undefined;
   readonly done: string | undefined;
   readonly alert: string | undefined;
+  readonly correcting: Correcting | undefined;
 };
 
 /** A proposal of the list, with what it asks and the muted line under it. */
@@ -190,9 +206,10 @@ function row(
 
 /**
  * The detail of `proposal`: first the alert, when a decision on it was refused; its question as the heading, then,
- * while it waits, its tag when it was left for later, why it is asked, what confirming would record, the evidence and
- * the bar that answers it; once decided, how and, when its last decision says it in a form a page can write, when, in
- * São Paulo, then the form that undoes it or why it cannot be undone.
+ * while it waits, its tag when it was left for later, why it is asked, what confirming would record, the evidence, for
+ * a receipt's item the form that corrects it, and the bar that answers it; once decided, how and, when its last
+ * decision says it in a form a page can write, when, in São Paulo, what a correction changed, then the form that undoes
+ * it or why it cannot be undone.
  */
 function detail(
   records: Records,
@@ -206,8 +223,9 @@ function detail(
   const rest =
     decision === undefined
       ? `${proposal.state === "pending" ? `<p class="later">${later}</p>` : ""}` +
-        `${detailWords(question, documentsOf(records), records.bank, records.ledger)}${bar(proposal, question, review.filter, keys)}`
-      : `<p class="decided-line">Já decidida: ${howDecided(decision)}</p>` +
+        `${detailWords(question, documentsOf(records), records.bank, records.ledger)}` +
+        `${correction(records, proposal, question, review, keys)}${bar(proposal, question, review.filter, keys)}`
+      : `<p class="decided-line">Já decidida: ${howDecided(decision)}</p>${correctionLines(itemChanges(proposal))}` +
         `${seenInJob(records, proposal, question, (link) => `<p class="to-job-line">${link}</p>`)}` +
         `${seenInDocument(question)}${undoPart(records, proposal, question, review.filter, keys)}`;
   const alert = review.alert === undefined ? "" : `<p class="alert" role="alert">${review.alert}</p>`;
@@ -290,6 +308,24 @@ function undoForm(proposal: Proposal, filter: ReviewFilter | undefined, keys: Fo
 }
 
 /**
+ * Above the bar of a receipt's item, a disclosure, closed unless a correction of it could not be taken, that holds the
+ * form that confirms it with corrections: sent to the proposal's own address, keeping the filter, with the hidden fields
+ * of the bar, its fields filled with what the proposal says or, after a correction that could not be taken, with what
+ * was typed, the job's offering the jobs known (`knownJobs`). Nothing for any other question.
+ */
+function correction(records: Records, proposal: Proposal, question: Question, review: Review, keys: FormKeys): string {
+  if (question.as !== "item") {
+    return "";
+  }
+  const { correcting } = review;
+  const inside = correctionInside(question.item, correcting, knownJobs(records.ledger, records.proposals));
+  return (
+    `<details class="correct"${correcting === undefined ? "" : " open"}><summary>${icon("right")}Corrigir antes de ` +
+    `confirmar</summary>${form("correct-form", proposal, review.filter, keys, inside)}</details>`
+  );
+}
+
+/**
  * The bar at the foot of the detail of a proposal that waits: a form sent to the proposal's own address, keeping the
  * filter, with the version shown, the id of the decision and the secret of this run, and a button for each answer the
  * chart allows in the proposal's state, the primary first; or, for a proposal this screen cannot decide, a line that
@@ -310,15 +346,16 @@ function bar(proposal: Proposal, question: Question, filter: ReviewFilter | unde
 
 /**
  * The line that says what was just decided, when the address names, by its code, a proposal whose last decision a
- * button of this screen records, the owner's on a proposal this screen can decide: for confirming, rejecting or leaving for later, the
- * button's words, worked out from the records and never from the address, then the question, as a link to the
- * proposal, keeping the filter, and at its end the form that undoes it, when the engine says it can be undone; for an
- * undo, that the question is back in the queue.
+ * button of this screen records, the owner's on a proposal this screen can decide: for confirming, rejecting, leaving
+ * for later or confirming a receipt's item with corrections, what it was (`doneWords`), worked out from the records and
+ * never from the address, then the question, as a link to the proposal, keeping the filter, for an item recorded the
+ * link to its job, and at its end the form that undoes it, when the engine says it can be undone; for an undo, that the
+ * question is back in the queue.
  */
 function doneLine(records: Records, appearances: readonly Appearance[], review: Review, keys: FormKeys): string {
   const proposal = review.done === undefined ? undefined : proposalCoded(records.proposals, review.done);
   const last = proposal?.decisions.at(-1);
-  if (proposal === undefined || last === undefined || last.author !== "owner" || last.action === "correct") {
+  if (proposal === undefined || last === undefined || last.author !== "owner") {
     return "";
   }
   const question = questionOf(proposal, records.people, appearances);
@@ -332,11 +369,10 @@ function doneLine(records: Records, appearances: readonly Appearance[], review: 
       "<span>Desfeito. A pergunta voltou para a fila.</span></div>"
     );
   }
-  const words = last.action === "defer" ? undefined : answers[last.action];
-  if (last.action !== "defer" && words === undefined) {
+  const said = doneWords(last.action, answers, question);
+  if (said === undefined) {
     return "";
   }
-  const said = words === undefined ? "Deixada para depois." : `Decidido: ${sentence(words)}`;
   const undo = whyNotUndone(records, proposal, question) === undefined ? undoForm(proposal, review.filter, keys) : "";
   return (
     `<div class="done-line" role="status">${icon("done")}<span>${said}</span> ` +
@@ -346,12 +382,32 @@ function doneLine(records: Records, appearances: readonly Appearance[], review: 
 }
 
 /**
- * The link to the page of the job of the item a confirmed proposal recorded, as `placed` puts it, when the ledger holds
- * that item now, its job as the ledger keeps it; nothing for any other proposal.
+ * What the line of what was just decided says of the owner's last decision, other than an undo, on a question this
+ * screen can decide: `Deixada para depois.` for leaving it for later; `Confirmada com correções.` for confirming a
+ * receipt's item with corrections; and else `Decidido: ` and the words of the button that decision is, ending in one
+ * full stop. Nothing for a decision no button of this screen records: confirming a question that has no confirmation,
+ * or correcting any other question.
+ */
+function doneWords(action: Exclude<Action, "undo">, answers: Answers, question: Question): string | undefined {
+  switch (action) {
+    case "defer":
+      return "Deixada para depois.";
+    case "correct":
+      return question.as === "item" ? "Confirmada com correções." : undefined;
+    default: {
+      const words = answers[action];
+      return words === undefined ? undefined : `Decidido: ${sentence(words)}`;
+    }
+  }
+}
+
+/**
+ * The link to the page of the job of the item a confirmed or corrected proposal recorded, as `placed` puts it, when the
+ * ledger holds that item now, its job as the ledger keeps it; nothing for any other proposal.
  */
 function seenInJob(records: Records, proposal: Proposal, question: Question, placed: (link: string) => string): string {
   const item =
-    proposal.state === "confirmed" && question.as === "item"
+    (proposal.state === "confirmed" || proposal.state === "corrected") && question.as === "item"
       ? records.ledger.items.find(({ id }) => id === question.item.id)
       : undefined;
   return item === undefined ? "" : placed(`<a class="to-job" href="${jobPath(item.job)}">Ver na obra</a>`);

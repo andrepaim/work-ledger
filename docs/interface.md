@@ -214,7 +214,10 @@ Purpose: clear the queue fast and safely. This is the product.
        fecha exatamente").
     4. **As evidências**: the document mock beside *O que foi lido*, the message bubble, the bank line (until a movement is linked: how many movements of the same amount are near the date, linking to them on the document's page), as in the drawer but
        inline.
-    5. **Actions**, sticky at the bottom of the pane: the primary answer (worded for the question, e.g. "Sim, cobre os
+    5. **Correcting**, for a receipt's item: a closed disclosure above the actions, *Corrigir antes de confirmar*,
+       with the job, the amount, the day and the description, and its own button *Confirmar com as correções*. While
+       it is open the actions do not stick and their primary button steps back: one primary in view.
+    6. **Actions**, sticky at the bottom of the pane: the primary answer (worded for the question, e.g. "Sim, cobre os
        dois"), then secondary answers (e.g. "Dividir de outro jeito", "É de outra pessoa", "Não é do negócio"), and the
        quiet "Decidir depois". After a decision, a toast-like line at the top of the list: "Decidido: Sim, cobre os dois."
        with **Desfazer**.

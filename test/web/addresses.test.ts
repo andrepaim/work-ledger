@@ -169,15 +169,18 @@ const followed = (address: string) =>
   /^\/(\?|$)|^\/(conferir|pessoas|obras|documentos|dinheiro)(\/|\?|$)/.test(address);
 
 /**
- * A form sent with POST: its address, its version, the value of each of its buttons, and the movement it names, if it
- * names one.
+ * A form sent with POST: its address, its version, the value of each of its buttons, the movement it names, if it
+ * names one, and what its fields of text hold, their references to characters read back.
  */
 type Posted = {
   readonly action: string;
   readonly version: string;
   readonly buttons: readonly string[];
   readonly movement: string | undefined;
+  readonly fields: Readonly<Record<string, string>>;
 };
+
+const references: Readonly<Record<string, string>> = { amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'" };
 
 const postedIn = (page: string): readonly Posted[] =>
   [...page.matchAll(/<form class="[^"]*" method="post" action="([^"]*)">(.*?)<\/form>/g)].map((match) => ({
@@ -185,10 +188,23 @@ const postedIn = (page: string): readonly Posted[] =>
     version: String(/name="versao" value="([^"]*)"/.exec(String(match[2]))?.[1]),
     buttons: [...String(match[2]).matchAll(/<button [^>]*value="([^"]*)"/g)].map((button) => String(button[1])),
     movement: /name="movimento" value="([^"]*)"/.exec(String(match[2]))?.[1],
+    fields: Object.fromEntries(
+      [...String(match[2]).matchAll(/ name="(obra|valor|data|descricao)" value="([^"]*)"/g)].map((field) => [
+        String(field[1]),
+        String(field[2]).replace(/&(amp|lt|gt|quot|#39);/g, (_, name: string) => String(references[name])),
+      ]),
+    ),
   }));
 
-/** What a walk saw: every page by its address, and every address written, with the records it was written from. */
-type Seen = { readonly pages: Map<string, string>; readonly written: { address: string; records: Records }[] };
+/**
+ * What a walk saw: every page by its address, every address written, with the records it was written from, and how
+ * each correction sent was taken: the state it left its proposal in, or the status it was refused with.
+ */
+type Seen = {
+  readonly pages: Map<string, string>;
+  readonly written: { address: string; records: Records }[];
+  readonly corrected: string[];
+};
 
 /** Every page reachable from `starts` by following links, as `records` give them, adding to `seen`. */
 async function walk(records: Records, view: View, starts: readonly string[], seen: Seen): Promise<void> {
@@ -207,18 +223,18 @@ async function walk(records: Records, view: View, starts: readonly string[], see
 /**
  * Every address the application writes for `records`: in every page reachable from Hoje, from the list of what was
  * decided and from the address of every proposal; for every form of A conferir and each of its buttons, in the
- * redirect the decision is answered with and in the page it sends the browser to, or in the page that refuses it; for
- * every form that registers an entry of Pessoas, sent with a name and with none, the same; and for every form that says
- * a movement paid a document, the same, and in the money page and the jobs' pages that then say it was paid.
+ * redirect the decision is answered with and in the page it sends the browser to, or in the page that refuses it
+ * (`decideEvery`); for every form that registers an entry of Pessoas, sent with a name and with none, the same; and for
+ * every form that says a movement paid a document, the same, and in the money page and the jobs' pages that then say it
+ * was paid.
  */
 async function everyAddress(texts: Texts): Promise<Seen> {
   const records = recordsHolding(texts);
   const view = viewOf(texts);
-  const seen: Seen = { pages: new Map(), written: [] };
+  const seen: Seen = { pages: new Map(), written: [], corrected: [] };
   const proposals = records.proposals.map(({ id }) => `/conferir/${codeOf(id)}`);
   await walk(records, view, ["/", "/conferir?tipo=decididas", ...proposals], seen);
   const forms = [...seen.pages.values()].flatMap(postedIn);
-  const sent = new Set<string>();
   for (const { action } of forms.filter((form) => form.action.startsWith("/pessoas/"))) {
     for (const nome of [texts.newPersonName, ""]) {
       await register(records, view, action, nome, seen);
@@ -227,15 +243,35 @@ async function everyAddress(texts: Texts): Promise<Seen> {
   for (const { action, movement } of forms.filter((form) => form.action.startsWith("/documentos/"))) {
     await pay(records, view, action, String(movement), seen);
   }
-  for (const { action, version, buttons, movement } of forms) {
-    for (const button of buttons) {
-      if (!sent.has(`${action} ${button}`)) {
-        sent.add(`${action} ${button}`);
-        await decide(records, view, { action, version, buttons: [button], movement }, seen);
+  await decideEvery(records, view, forms, texts, seen);
+  return seen;
+}
+
+/**
+ * Each button of each of `forms` sent once, as `decide` sends it, a form that corrects an item sent with what it holds,
+ * with another job and amount, and with fields that cannot be taken, adding to `seen`.
+ */
+async function decideEvery(
+  records: Records,
+  view: View,
+  forms: readonly Posted[],
+  texts: Texts,
+  seen: Seen,
+): Promise<void> {
+  const sent = new Set<string>();
+  const corrections = (fields: Posted["fields"]) => [
+    fields,
+    { ...fields, obra: texts.otherJob, valor: "490,00" },
+    { obra: " ", valor: "quatro", data: "14/13/2026", descricao: "" },
+  ];
+  for (const { action, version, buttons, movement, fields } of forms) {
+    for (const button of buttons.filter((each) => !sent.has(`${action} ${each}`))) {
+      sent.add(`${action} ${button}`);
+      for (const typed of button === "corrigir" ? corrections(fields) : [{}]) {
+        await decide(records, view, { action, version, buttons: [button], movement, fields: typed }, seen);
       }
     }
   }
-  return seen;
 }
 
 /** The registration the form sent to `action` asks with `nome`, as the server takes it, and the page its answer sends the browser to, adding to `seen`. */
@@ -301,6 +337,7 @@ async function decide(records: Records, view: View, form: Posted, seen: Seen): P
     versao: form.version,
     pedido: `pedido-${seen.written.length}`,
     chave: keys.secret,
+    ...form.fields,
   });
   const asked = askedOf(
     { code: path.slice("/conferir/".length), query, body: new TextEncoder().encode(String(body)) },
@@ -314,6 +351,11 @@ async function decide(records: Records, view: View, form: Posted, seen: Seen): P
   const outcome = decided(records, asked.value);
   const answer: Response = decisionAnswer(outcome, asked.value, view);
   const after = outcome.ok ? outcome.value : records;
+  if (asked.value.action === "correct") {
+    const code = path.slice("/conferir/".length);
+    const state = after.proposals.find(({ id }) => codeOf(id) === code)?.state;
+    seen.corrected.push(outcome.ok ? String(state) : String(answer.status));
+  }
   if (answer.location === undefined) {
     seen.written.push(...addressesIn(String(answer.body)).map((address) => ({ address, records: after })));
     return;
@@ -489,6 +531,9 @@ describe("accept-addresses-hold-no-names: every address the application writes i
           `/documentos/${contents.gravel}?feito=pago#no-banco`,
         ]),
       );
+      // The quote's item is confirmed with what it holds and corrected; the gravel's, whose item is already recorded, is
+      // refused by the engine; and fields that cannot be taken are refused as such for both.
+      expect(new Set(seen.corrected)).toEqual(new Set(["confirmed", "corrected", "409", "422"]));
       expect(seen.pages.get("/dinheiro?periodo=total")).toContain(
         `Parece com: <a href="/documentos/${contents.gravel}#no-banco">`,
       );

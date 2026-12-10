@@ -421,6 +421,51 @@ describe("accept-document-beside-reading: a document's page shows the document b
     );
   });
 
+  it.each([
+    ["suggested", "Item proposto"],
+    ["pending", "Item proposto"],
+    ["rejected", "Item proposto"],
+    ["confirmed", "Item registrado"],
+    ["corrected", "Item registrado"],
+  ] as const)("heads the item of a proposal %s as %s", async (state: ProposalState, heading) => {
+    const records = {
+      ...onlyGravel(readFile(contents.gravel, readingOf())),
+      proposals: [itemProposal(proposedItem(contents.gravel), state)],
+    };
+
+    expect(await documentOf(contents.gravel, records)).toContain(
+      `<section class="sheet"><h2>${heading}</h2><p class="state">`,
+    );
+  });
+
+  it("shows a corrected item as the correction recorded it, then what the correction changed, as A conferir says it", async () => {
+    const corrected = proposedItem(contents.gravel, { amount: centavos(490_00), description: "Brita 1" });
+    const proposal = {
+      ...itemProposal(proposedItem(contents.gravel), "corrected"),
+      decisions: [
+        {
+          id: "pedido",
+          proposal: itemProposal(proposedItem(contents.gravel)).id,
+          expectedVersion: 1,
+          author: "owner",
+          at: "2026-12-10T17:05:00.000Z",
+          action: "correct",
+          changes: [{ kind: "record-item", item: corrected }],
+        },
+      ],
+    } as const;
+    const records = { ...onlyGravel(readFile(contents.gravel, readingOf())), proposals: [proposal] };
+
+    expect(await documentOf(contents.gravel, records)).toContain(
+      '<h2>Item registrado</h2><p class="state">Corrigido</p><dl class="fields"><div><dt>Obra</dt><dd>cozinha</dd></div>' +
+        `<div><dt>Valor</dt><dd>${reais("R$ 490,00")}</dd></div><div><dt>Descrição</dt><dd>Brita 1</dd></div>` +
+        "<div><dt>Dia da compra</dt><dd>14/01/2026</dd></div><div><dt>Fornecedor</dt><dd>Depósito Exemplo Ltda</dd>" +
+        "</div><div><dt>CPF ou CNPJ do fornecedor</dt><dd>00000000000000</dd></div></dl>" +
+        `<ul class="corrections"><li>Valor: ${reais("R$ 480,00")} → ${reais("R$ 490,00")}</li>` +
+        "<li>Descrição: Brita 2 m³ → Brita 1</li></ul></section>",
+    );
+  });
+
   it("shows each item a proposal records, and nothing of its other changes", async () => {
     const first = proposedItem(contents.gravel, { description: "Brita" });
     const second = proposedItem(contents.gravel, { id: "item:other", description: "Areia" });

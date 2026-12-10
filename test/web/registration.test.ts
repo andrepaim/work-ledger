@@ -193,18 +193,23 @@ describe("accept-register-from-screen: the post's answers", () => {
     expect(answer.status).toBe(409);
   });
 
-  it("answers a name the people refuse with 400, the entry's page holding the name as typed and saying how long a name may be, writing nothing", async () => {
+  it("answers a name the people refuse with 422, the entry's page holding the name as typed in its field, marked with the line under it that says how long a name may be, writing nothing", async () => {
     for (const nome of ["", "   ", "x".repeat(201)]) {
       const { outcome, answer } = register(streetKeys.post, street(), { nome });
       const page = withoutIcons(mainOf(String(answer.body)));
 
       expect(outcome).toMatchObject({ ok: false, refusal: { records: street(), reason: "refused" } });
-      expect(answer.status).toBe(400);
+      expect(answer.status).toBe(422);
       expect(String(answer.body)).toContain("<title>Auto Posto Avenida · Work Ledger</title>");
       expect(page).toContain(
-        '</div></div><p class="alert person-alert" role="alert">Escreva um nome com até 200 letras.</p>' +
-          formFor(streetKeys.post, nome),
+        `</div></div>${formFor(streetKeys.post, nome)
+          .replace(" required>", ' required aria-invalid="true" aria-describedby="nome-erro">')
+          .replace(
+            '</div><p class="note">',
+            '</div><p class="field-error" id="nome-erro">Escreva um nome com até 200 letras.</p><p class="note">',
+          )}`,
       );
+      expect(page).not.toContain('role="alert"');
     }
   });
 
@@ -273,7 +278,7 @@ describe("accept-register-from-screen: the post's answers", () => {
     const { answer } = register(streetKeys.post, street(), { nome: "" }, "de=2026-01-05&ate=2026-01-06");
     const { answer: plain } = register(streetKeys.post, street(), { nome: "" });
 
-    expect(answer.status).toBe(400);
+    expect(answer.status).toBe(422);
     expect(String(answer.body)).toContain('value="2026-01-05"');
     expect(String(plain.body)).not.toContain('value="2026-01-05"');
   });
