@@ -1,9 +1,10 @@
 import { type EntryFilter, entryFilters, keyOf } from "../core/entries.ts";
 import type { Someone } from "../core/everyone.ts";
+import { addressCode, coded } from "./address-code.ts";
 
 // The addresses of Pessoas, read and written: the list at `/pessoas`, what it lists in `mostrar`, read by its first
-// value, nothing else in the address being read; and one entry at `/pessoas/` and its key. A key is an address only,
-// never shown as text.
+// value, nothing else in the address being read; and one entry at `/pessoas/` and the code of its key. A key holds
+// names and identifiers, and is never shown, not even in an address.
 
 /** What the list may list besides everyone, as the address names it. */
 const filterNames: Readonly<Record<EntryFilter, string>> = {
@@ -24,7 +25,12 @@ export function peopleAddress(filter: EntryFilter | undefined): string {
   return filter === undefined ? "/pessoas" : `/pessoas?mostrar=${filterNames[filter]}`;
 }
 
-/** The address of the page of `entry`: `/pessoas/` and its key through `encodeURIComponent`, to be escaped as any. */
+/** The address of the page of `entry`: `/pessoas/` and the code of its key. */
 export function entryPath(entry: Someone): string {
-  return `/pessoas/${encodeURIComponent(keyOf(entry))}`;
+  return `/pessoas/${addressCode(keyOf(entry))}`;
+}
+
+/** The first of `entries`, in their order, whose code, the code of its key, is `code`, if any. */
+export function entryCoded(entries: readonly Someone[], code: string): Someone | undefined {
+  return coded(entries, code, keyOf);
 }

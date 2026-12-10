@@ -7,7 +7,7 @@ import { respond } from "../../src/web/respond.ts";
 import { stylesheet } from "../../src/web/stylesheet.ts";
 import { hashOf } from "../core/conversation-support.ts";
 import { bought, ledgerOf, owed, paid, reais } from "../core/support.ts";
-import { amountOf, contents, friday, holding, itemProposal, keys, mainOf, proposedItem } from "./support.ts";
+import { amountOf, codeOf, contents, friday, holding, itemProposal, keys, mainOf, proposedItem } from "./support.ts";
 
 // The jobs' pages over invented records: the invented Friday's documents, items recorded for an invented job, and
 // proposals of items that wait or were decided. Every job, supplier, description and amount here is invented.
@@ -17,6 +17,9 @@ const ask = (address: string, records: Records, business?: string) => {
   const [path = "", query = ""] = address.split(/(?=\?)/);
   return respond(records, { business, file: holding({}), today: "2026-01-10", keys }, { method: "GET", path, query });
 };
+
+/** The address of the page of `job`: `/obras/` and the code of its name. */
+const jobAt = (job: string) => `/obras/${codeOf(job)}`;
 
 /** What the page at `address` holds inside its `main` element, without icons. */
 const mainAt = async (address: string, records: Records, business?: string) =>
@@ -121,7 +124,7 @@ describe("accept-jobs-from-items: the list of jobs names those of the items too,
       ),
     };
     const rowOf = (job: string, line: string) =>
-      `<li><a href="/obras/${job}"><span class="job">${job}${line === "" ? "" : `<span class="sub">${line}</span>`}` +
+      `<li><a href="${jobAt(job)}"><span class="job">${job}${line === "" ? "" : `<span class="sub">${line}</span>`}` +
       "</span></a></li>";
     const list =
       '<main id="conteudo"><h1>Obras</h1><ul class="sheet rows">' +
@@ -155,15 +158,15 @@ describe("accept-jobs-from-items: the list of jobs names those of the items too,
 
     expect(await mainAt("/obras", records)).not.toContain("cozinha");
     for (const business of [undefined, "Empreiteiro"]) {
-      expect((await ask("/obras/cozinha", records, business)).status).toBe(404);
-      expect((await ask("/obras/banheiro", records, business)).status).toBe(200);
+      expect((await ask(jobAt("cozinha"), records, business)).status).toBe(404);
+      expect((await ask(jobAt("banheiro"), records, business)).status).toBe(200);
     }
   });
 });
 
 describe("accept-job-items: a job's page shows the items recorded for it", () => {
   it("shows under the back link and the title the section of the receipts: the total, how many and what they show, then the table", async () => {
-    expect(await mainAt("/obras/cozinha", kitchen())).toBe(
+    expect(await mainAt(jobAt("cozinha"), kitchen())).toBe(
       `<main id="conteudo">${back}<h1>cozinha</h1>` +
         section(
           `${figure("R$ 3.210,00", "3 recibos")}${waitingLine("3 recibos lidos desta obra esperam sua decisão.")}` +
@@ -191,7 +194,7 @@ describe("accept-job-items: a job's page shows the items recorded for it", () =>
       ),
     };
 
-    expect(await mainAt("/obras/cozinha", records)).toContain(
+    expect(await mainAt(jobAt("cozinha"), records)).toContain(
       `<tbody role="rowgroup">${row("01/02/2026", "Fornecedor", "Último", "R$ 7,00", [])}` +
         row("31/12/2025", dash, "Primeiro", "R$ 6,00", []) +
         row("31/12/2025", dash, "Primeiro também", "R$ 8,00", []) +
@@ -202,7 +205,7 @@ describe("accept-job-items: a job's page shows the items recorded for it", () =>
   });
 
   it("says one receipt in the singular, under the figure and in the foot row", async () => {
-    const main = await mainAt("/obras/banheiro", kitchen());
+    const main = await mainAt(jobAt("banheiro"), kitchen());
 
     expect(main).toContain(`<p class="count">1 recibo</p>`);
     expect(main).toContain(foot("1 recibo", "R$ 100,00"));
@@ -219,7 +222,7 @@ describe("accept-job-items: a job's page shows the items recorded for it", () =>
       ),
     };
 
-    expect(await mainAt("/obras/cozinha", records)).toContain(
+    expect(await mainAt(jobAt("cozinha"), records)).toContain(
       `<td class="docs" role="cell"><a href="/documentos/${contents.quote}">Ver documento</a> ` +
         `<a href="/documentos/${contents.gravel}">Ver documento 2</a> ` +
         `<a href="/documentos/${contents.sand}">Ver documento 3</a></td>`,
@@ -229,7 +232,7 @@ describe("accept-job-items: a job's page shows the items recorded for it", () =>
   it("says in one line in place of the figure that no receipt is recorded, for a job known only by a payment", async () => {
     const records: Records = { ...emptyRecords, ledger: ledgerOf([paid("transfer", 100, { job: "garagem" })], []) };
 
-    expect(await mainAt("/obras/garagem", records)).toBe(
+    expect(await mainAt(jobAt("garagem"), records)).toBe(
       `<main id="conteudo">${back}<h1>garagem</h1>` +
         section('<p class="sheet empty">Nenhum recibo registrado nesta obra ainda.</p>') +
         `${withoutBusiness}</main>`,
@@ -237,7 +240,7 @@ describe("accept-job-items: a job's page shows the items recorded for it", () =>
   });
 
   it("states the role of each part of the table, so that it is still read as one when its rows are drawn stacked", async () => {
-    const main = await mainAt("/obras/cozinha", kitchen());
+    const main = await mainAt(jobAt("cozinha"), kitchen());
     const table = main.slice(main.indexOf("<table"), main.indexOf("</table>"));
     const roles: Readonly<Record<string, string>> = {
       table: "table",
@@ -282,17 +285,17 @@ describe("accept-job-waiting-items: a job's page says how many items read for it
       proposals: [proposalFor(hashOf(0xb1), "cozinha", "pending"), proposalFor(hashOf(0xb2), "banheiro")],
     };
 
-    expect(await mainAt("/obras/cozinha", records)).toContain(
+    expect(await mainAt(jobAt("cozinha"), records)).toContain(
       `${figure("R$ 3.210,00", "3 recibos")}${waitingLine("1 recibo lido desta obra espera sua decisão.")}` +
         '<div class="sheet table">',
     );
-    expect(await mainAt("/obras/banheiro", records)).toContain(
+    expect(await mainAt(jobAt("banheiro"), records)).toContain(
       waitingLine("1 recibo lido desta obra espera sua decisão."),
     );
   });
 
   it("draws the clock of the design before the words", async () => {
-    expect(String((await ask("/obras/cozinha", kitchen())).body)).toContain(
+    expect(String((await ask(jobAt("cozinha"), kitchen())).body)).toContain(
       '<p class="line warn"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false">' +
         '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>3 recibos lidos',
     );
@@ -304,7 +307,7 @@ describe("accept-job-waiting-items: a job's page says how many items read for it
       ledger: ledgerOf([paid("transfer", 100, { job: "cozinha" })], []),
     };
 
-    expect(await mainAt("/obras/cozinha", records)).toContain(
+    expect(await mainAt(jobAt("cozinha"), records)).toContain(
       section(
         '<p class="sheet empty">Nenhum recibo registrado nesta obra ainda.</p>' +
           waitingLine("3 recibos lidos desta obra esperam sua decisão."),
@@ -315,13 +318,13 @@ describe("accept-job-waiting-items: a job's page says how many items read for it
   it("says nothing when none waits, whatever was decided", async () => {
     const records: Records = { ...kitchen(), proposals: [proposalFor(hashOf(0xb3), "cozinha", "confirmed")] };
 
-    expect(await mainAt("/obras/cozinha", records)).not.toMatch(/line warn|esper|A conferir/);
+    expect(await mainAt(jobAt("cozinha"), records)).not.toMatch(/line warn|esper|A conferir/);
   });
 
   it("never counts what waits in the table, the figure or the list", async () => {
     const waiting = proposedItem(hashOf(0xb4), { job: "cozinha", amount: reais(999) });
     const records: Records = { ...kitchen(), proposals: [itemProposal(waiting)] };
-    const main = await mainAt("/obras/cozinha", records);
+    const main = await mainAt(jobAt("cozinha"), records);
 
     expect(main).toContain(foot("3 recibos", "R$ 3.210,00"));
     expect(main).not.toContain("999");
@@ -331,7 +334,7 @@ describe("accept-job-waiting-items: a job's page says how many items read for it
 
 describe("accept-job-without-business: a job's page with no business named", () => {
   it("shows the receipts and says, at the end, how to see what was received and paid", async () => {
-    const main = await mainAt("/obras/cozinha", kitchen());
+    const main = await mainAt(jobAt("cozinha"), kitchen());
 
     expect(main).toMatch(/^<main id="conteudo"><a class="back" href="\/obras">Obras<\/a><h1>cozinha<\/h1><section /);
     expect(main).toMatch(new RegExp(`</section>${withoutBusiness}</main>$`));
@@ -340,7 +343,7 @@ describe("accept-job-without-business: a job's page with no business named", () 
 
   it("shows with a business named what was received and paid, as before, then the receipts, and nothing of --business", async () => {
     const records: Records = { ...demoFriday, conversations: friday().conversations, readings: friday().readings };
-    const main = await mainAt("/obras/Reforma%20da%20cozinha", records, demoBusiness);
+    const main = await mainAt(jobAt("Reforma da cozinha"), records, demoBusiness);
 
     expect(main).toMatch(
       new RegExp(
@@ -384,16 +387,16 @@ describe("accept-item-seen-in-job: an item confirmed in A conferir is seen in it
   const gravelId = () => proposalFor(contents.gravel, "cozinha").id;
   const quoteId = () => proposalFor(contents.quote, "cozinha").id;
   const proposedRow = (hash: string) => row("14/01/2026", "Depósito Exemplo Ltda", "Brita 2 m³", "R$ 480,00", [hash]);
-  const toJob = '<a class="to-job" href="/obras/cozinha">Ver na obra</a>';
+  const toJob = `<a class="to-job" href="${jobAt("cozinha")}">Ver na obra</a>`;
 
   it("makes the job of a confirmed item a job, with the item in its table and total, and counts what still waits", async () => {
     const before = proposed();
 
-    expect((await ask("/obras/cozinha", before)).status).toBe(404);
+    expect((await ask(jobAt("cozinha"), before)).status).toBe(404);
     const once = taken(before, gravelId(), "confirm");
 
     expect(await mainAt("/obras", once)).toContain(`1 recibo · ${amountOf("R$ 480,00")}`);
-    expect(await mainAt("/obras/cozinha", once)).toContain(
+    expect(await mainAt(jobAt("cozinha"), once)).toContain(
       section(
         `${figure("R$ 480,00", "1 recibo")}${waitingLine("1 recibo lido desta obra espera sua decisão.")}` +
           `<div class="sheet table"><table class="items" role="table">${head}<tbody role="rowgroup">` +
@@ -403,10 +406,10 @@ describe("accept-item-seen-in-job: an item confirmed in A conferir is seen in it
     const twice = taken(once, quoteId(), "confirm");
 
     expect(await mainAt("/obras", twice)).toContain(`2 recibos · ${amountOf("R$ 960,00")}`);
-    expect(await mainAt("/obras/cozinha", twice)).toContain(
+    expect(await mainAt(jobAt("cozinha"), twice)).toContain(
       `${figure("R$ 960,00", "2 recibos")}<div class="sheet table">`,
     );
-    expect(await mainAt("/obras/cozinha", twice)).toContain(
+    expect(await mainAt(jobAt("cozinha"), twice)).toContain(
       `<tbody role="rowgroup">${proposedRow(contents.gravel)}${proposedRow(contents.quote)}</tbody>` +
         foot("2 recibos", "R$ 960,00"),
     );
@@ -415,19 +418,19 @@ describe("accept-item-seen-in-job: an item confirmed in A conferir is seen in it
   it("takes an undone item out of its job, counting it as waiting again, and the job out when nothing else names it", async () => {
     const both = taken(taken(proposed(), gravelId(), "confirm"), quoteId(), "confirm");
     const undone = taken(both, gravelId(), "undo");
-    const main = await mainAt("/obras/cozinha", undone);
+    const main = await mainAt(jobAt("cozinha"), undone);
 
     expect(main).toContain(
       `${figure("R$ 480,00", "1 recibo")}${waitingLine("1 recibo lido desta obra espera sua decisão.")}` +
         `<div class="sheet table"><table class="items" role="table">${head}<tbody role="rowgroup">` +
         `${proposedRow(contents.quote)}</tbody>`,
     );
-    expect((await ask("/obras/cozinha", taken(undone, quoteId(), "undo"))).status).toBe(404);
+    expect((await ask(jobAt("cozinha"), taken(undone, quoteId(), "undo"))).status).toBe(404);
   });
 
   it("links from the line of a confirmation just made, before Desfazer, to the job's page", async () => {
     const once = taken(proposed(), gravelId(), "confirm");
-    const main = await mainAt(`/conferir?tipo=itens&feito=${encodeURIComponent(gravelId())}`, once);
+    const main = await mainAt(`/conferir?tipo=itens&feito=${codeOf(gravelId())}`, once);
 
     expect(main).toMatch(
       new RegExp(
@@ -439,7 +442,7 @@ describe("accept-item-seen-in-job: an item confirmed in A conferir is seen in it
 
   it("links from a confirmed item's decided page, under how it was decided, to the job's page", async () => {
     const once = taken(proposed(), gravelId(), "confirm");
-    const main = await mainAt(`/conferir/${encodeURIComponent(gravelId())}?tipo=decididas`, once);
+    const main = await mainAt(`/conferir/${codeOf(gravelId())}?tipo=decididas`, once);
 
     expect(main).toContain(
       `<p class="decided-line">Já decidida: confirmada em 10/12/2026 às 14:05</p><p class="to-job-line">${toJob}</p>` +
@@ -460,24 +463,21 @@ describe("accept-item-seen-in-job: an item confirmed in A conferir is seen in it
       taken(proposed(), gravelId(), "defer"),
     ];
     for (const records of cases) {
-      for (const address of [
-        `/conferir?feito=${encodeURIComponent(gravelId())}`,
-        `/conferir/${encodeURIComponent(gravelId())}`,
-      ]) {
+      for (const address of [`/conferir?feito=${codeOf(gravelId())}`, `/conferir/${codeOf(gravelId())}`]) {
         expect(await mainAt(address, records)).not.toContain("Ver na obra");
       }
     }
   });
 
-  it("links to the job of the item as the ledger keeps it, its name through encodeURIComponent", async () => {
+  it("links to the job of the item as the ledger keeps it, by the code of its name", async () => {
     const once = taken(proposed(), gravelId(), "confirm");
     const moved: Item = { ...proposedItem(contents.gravel), job: "Obra & Cia / 2" };
     const records: Records = { ...once, ledger: ledgerOf([], [], [], [moved]) };
 
-    expect(await mainAt(`/conferir/${encodeURIComponent(gravelId())}`, records)).toContain(
-      '<a class="to-job" href="/obras/Obra%20%26%20Cia%20%2F%202">Ver na obra</a>',
+    expect(await mainAt(`/conferir/${codeOf(gravelId())}`, records)).toContain(
+      `<a class="to-job" href="${jobAt("Obra & Cia / 2")}">Ver na obra</a>`,
     );
-    expect((await ask("/obras/Obra%20%26%20Cia%20%2F%202", records)).status).toBe(200);
+    expect((await ask(jobAt("Obra & Cia / 2"), records)).status).toBe(200);
   });
 });
 

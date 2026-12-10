@@ -8,7 +8,7 @@ import { documentsOf } from "./documents.ts";
 import { formatInstant, writtenAtUtc } from "./format.ts";
 import { escapeHtml, icon } from "./markup.ts";
 import { jobPath } from "./pages.ts";
-import { type ReviewFilter, reviewAddress } from "./review-query.ts";
+import { proposalCode, proposalCoded, type ReviewFilter, reviewAddress } from "./review-query.ts";
 import { answerWords, detailWords, kindIcons, mutedWords, questionWords } from "./review-questions.ts";
 import type { Page } from "./shell.ts";
 
@@ -46,8 +46,9 @@ export type FormKeys = { readonly secret: string; readonly decisionId: string };
 
 /**
  * What a page of A conferir shows of `records`: what it lists, a kind of decision that waits, every kind that waits, or
- * what was decided; the proposal in the detail, when one is asked for, else the first of the list; the id the address
- * says was just decided, if any; and a line that tells why a decision on the proposal shown was refused, if one was.
+ * what was decided; the proposal in the detail, when one is asked for, else the first of the list; the code of the
+ * proposal the address says was just decided, if any; and a line that tells why a decision on the proposal shown was
+ * refused, if one was.
  */
 export type Review = {
   readonly filter: ReviewFilter | undefined;
@@ -165,7 +166,7 @@ const later = '<span class="tag">deixada para depois</span>';
 function row({ proposal, question, muted }: Listed, filter: ReviewFilter | undefined, detailed: Proposal | undefined) {
   const current = proposal.id === detailed?.id ? ' aria-current="true"' : "";
   return (
-    `<li><a class="q-item" href="${escapeHtml(reviewAddress(filter, proposal.id))}"${current}>` +
+    `<li><a class="q-item" href="${reviewAddress(filter, proposalCode(proposal))}"${current}>` +
     `<span class="kind-ic">${icon(kindIcons[question.kind])}</span><span class="q-text">` +
     `<span class="qq">${questionWords(question)}</span><span class="qm">${muted}</span>` +
     `${proposal.state === "pending" ? later : ""}</span></a></li>`
@@ -258,7 +259,7 @@ function form(
   buttons: string,
 ) {
   return (
-    `<form class="${className}" method="post" action="${escapeHtml(reviewAddress(filter, proposal.id))}">` +
+    `<form class="${className}" method="post" action="${reviewAddress(filter, proposalCode(proposal))}">` +
     `${hiddenFields(proposal, keys)}${buttons}</form>`
   );
 }
@@ -294,14 +295,14 @@ function bar(proposal: Proposal, question: Question, filter: ReviewFilter | unde
 }
 
 /**
- * The line that says what was just decided, when the address names a proposal whose last decision a button of this
- * screen records, the owner's on a proposal this screen can decide: for confirming, rejecting or leaving for later, the
+ * The line that says what was just decided, when the address names, by its code, a proposal whose last decision a
+ * button of this screen records, the owner's on a proposal this screen can decide: for confirming, rejecting or leaving for later, the
  * button's words, worked out from the records and never from the address, then the question, as a link to the
  * proposal, keeping the filter, and at its end the form that undoes it, when the engine says it can be undone; for an
  * undo, that the question is back in the queue.
  */
 function doneLine(records: Records, appearances: readonly Appearance[], review: Review, keys: FormKeys): string {
-  const proposal = records.proposals.find(({ id }) => id === review.done);
+  const proposal = review.done === undefined ? undefined : proposalCoded(records.proposals, review.done);
   const last = proposal?.decisions.at(-1);
   if (proposal === undefined || last === undefined || last.author !== "owner" || last.action === "correct") {
     return "";
@@ -325,7 +326,7 @@ function doneLine(records: Records, appearances: readonly Appearance[], review: 
   const undo = whyNotUndone(records, proposal, question) === undefined ? undoForm(proposal, review.filter, keys) : "";
   return (
     `<div class="done-line" role="status">${icon("done")}<span>${said}</span> ` +
-    `<a href="${escapeHtml(reviewAddress(review.filter, proposal.id))}">${questionWords(question)}</a>` +
+    `<a href="${reviewAddress(review.filter, proposalCode(proposal))}">${questionWords(question)}</a>` +
     `${seenInJob(records, proposal, question, (link) => ` ${link}`)}${undo}</div>`
   );
 }
@@ -339,7 +340,7 @@ function seenInJob(records: Records, proposal: Proposal, question: Question, pla
     proposal.state === "confirmed" && question.as === "item"
       ? records.ledger.items.find(({ id }) => id === question.item.id)
       : undefined;
-  return item === undefined ? "" : placed(`<a class="to-job" href="${escapeHtml(jobPath(item.job))}">Ver na obra</a>`);
+  return item === undefined ? "" : placed(`<a class="to-job" href="${jobPath(item.job)}">Ver na obra</a>`);
 }
 
 /** `words` ended with a full stop, unless they end with one already, as a name such as `Marina L.` does. */

@@ -7,7 +7,7 @@ import { emptyRecords, type Records } from "../../src/store/rows.ts";
 import { respond, type View } from "../../src/web/respond.ts";
 import { ledgerOf, owed } from "../core/support.ts";
 import { week } from "./money-support.ts";
-import { contents, friday, gif, holding, jpeg, keys, pdf, png, proposedItem } from "./support.ts";
+import { codeOf, contents, friday, gif, holding, jpeg, keys, pdf, png, proposedItem } from "./support.ts";
 
 // The records here are invented: the demonstration's Friday, whose ledger has a job, with the invented Friday's
 // documents and the invented week at the bank beside it, so that every kind of page the application has is there.
@@ -153,7 +153,8 @@ const client = 'n:{"kind":"name","value":"cliente inventado"}';
 
 const unknown = [
   "/nada",
-  "/obras/banheiro",
+  `/obras/${codeOf("banheiro")}`,
+  "/obras/Reforma%20da%20cozinha",
   "/documentos/nada",
   "/arquivos/nada",
   "/letras/nada.woff2",
@@ -164,7 +165,9 @@ const unknown = [
   "/pessoas/nada",
   "/pessoas/",
   "/pessoas/%E0%A4%A",
-  `/pessoas/${encodeURIComponent('n:{"kind":"name","value":"ninguem"}')}`,
+  `/pessoas/${codeOf('n:{"kind":"name","value":"ninguem"}')}`,
+  `/pessoas/${encodeURIComponent(depot)}`,
+  `/conferir/item-proposal%3A${contents.gravel}`,
 ];
 
 describe("accept-shell-on-every-page: every page carries the navigation, marks its own screen, says nothing is sent or paid, and lets one skip to its content", () => {
@@ -177,11 +180,11 @@ describe("accept-shell-on-every-page: every page carries the navigation, marks i
         ...["dia", "semana", "15dias", "mes", "total", "outro"].map((period) => `/?periodo=${period}`),
         "/documentos",
         "/obras",
-        "/obras/Reforma%20da%20cozinha",
-        "/obras/cozinha",
+        `/obras/${codeOf("Reforma da cozinha")}`,
+        `/obras/${codeOf("cozinha")}`,
         "/pessoas",
         ...["conversa", "documentos", "banco"].map((filter) => `/pessoas?mostrar=${filter}`),
-        ...[contractor, depot].map((key) => `/pessoas/${encodeURIComponent(key)}`),
+        ...[contractor, depot].map((key) => `/pessoas/${codeOf(key)}`),
         ...[
           "",
           "?periodo=dia",
@@ -190,14 +193,14 @@ describe("accept-shell-on-every-page: every page carries the navigation, marks i
           "?periodo=mes",
           "?periodo=total",
           "?periodo=outro",
-        ].map((period) => `/pessoas/${encodeURIComponent(client)}${period}`),
+        ].map((period) => `/pessoas/${codeOf(client)}${period}`),
         ...[contents.gravel, contents.sand, contents.quote, contents.proof, contents.late].map(
           (hash) => `/documentos/${hash}`,
         ),
         "/conferir",
         "/conferir?tipo=itens",
-        `/conferir/item-proposal%3A${contents.gravel}`,
-        `/conferir/item-proposal%3A${contents.gravel}?tipo=itens`,
+        `/conferir/${codeOf(`item-proposal:${contents.gravel}`)}`,
+        `/conferir/${codeOf(`item-proposal:${contents.gravel}`)}?tipo=itens`,
         "/dinheiro",
         ...["dia", "semana", "15dias", "mes", "total", "outro"].flatMap((period) =>
           ["", "&filtro=entradas", "&filtro=saidas", "&filtro=suas-contas", "&filtro=cartao"].map(
@@ -254,12 +257,12 @@ describe("accept-shell-on-every-page: every page carries the navigation, marks i
 
     expect(await titleOf("/")).toBe("Hoje · Work Ledger");
     expect(await titleOf("/conferir?tipo=pessoas")).toBe("A conferir · Work Ledger");
-    expect(await titleOf(`/conferir/item-proposal%3A${contents.gravel}`)).toBe("A conferir · Work Ledger");
+    expect(await titleOf(`/conferir/${codeOf(`item-proposal:${contents.gravel}`)}`)).toBe("A conferir · Work Ledger");
     expect(await titleOf("/?periodo=outro")).toBe("Hoje · Work Ledger");
     expect(await titleOf("/pessoas?mostrar=conversa")).toBe("Pessoas · Work Ledger");
-    expect(await titleOf(`/pessoas/${encodeURIComponent(depot)}`)).toBe("Depósito Exemplo Ltda · Work Ledger");
+    expect(await titleOf(`/pessoas/${codeOf(depot)}`)).toBe("Depósito Exemplo Ltda · Work Ledger");
     expect(await titleOf("/obras")).toBe("Obras · Work Ledger");
-    expect(await titleOf("/obras/Reforma%20da%20cozinha")).toBe("Reforma da cozinha · Work Ledger");
+    expect(await titleOf(`/obras/${codeOf("Reforma da cozinha")}`)).toBe("Reforma da cozinha · Work Ledger");
     expect(await titleOf("/dinheiro?periodo=total")).toBe("Dinheiro · Work Ledger");
     expect(await titleOf("/documentos")).toBe("Documentos · Work Ledger");
     expect(await titleOf(`/documentos/${contents.sand}`)).toBe("Leitura falhou · Work Ledger");
@@ -277,11 +280,12 @@ describe("accept-shell-on-every-page: every page carries the navigation, marks i
         .replaceAll(">", "&gt;")
         .replaceAll('"', "&quot;")
         .replaceAll("'", "&#39;");
-    /** The tags of a page, the address of a job's summary, which holds the job, made one. */
-    const tagsOf = (page: string) => page.replace(/ href="\/obras\/[^"]*"/g, ' href="/obras/…"').match(/<[^>]*>/g);
+    /** The tags of a page, the address of a job's summary, which holds the code of the job's name, made one. */
+    const tagsOf = (page: string) =>
+      page.replace(/ href="\/obras\/[0-9a-f]{32}"/g, ' href="/obras/…"').match(/<[^>]*>/g);
     const pagesOf = async (business: string, job: string) => {
       const records = { ...emptyRecords, ledger: ledgerOf([], [owed("stage", 10, { job })]) };
-      const paths = ["/", `/obras/${encodeURIComponent(job)}`, "/dinheiro", "/documentos", "/nada", "/obras"];
+      const paths = ["/", `/obras/${codeOf(job)}`, "/dinheiro", "/documentos", "/nada", "/obras"];
       return Promise.all(paths.map(async (path) => String((await get(path, records, business)).body)));
     };
     const neutral = await pagesOf("x", "y");

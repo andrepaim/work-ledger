@@ -9,7 +9,6 @@ import {
   documentRoles,
   entryFilters,
   entryHolding,
-  entryOf,
   identifiersIn,
   inListOrder,
   keyOf,
@@ -107,25 +106,12 @@ describe("accept-person-page: each entry has a key that names it in an address, 
     );
   });
 
-  it("finds the entry of a key, the first that has it, and none for a key no entry has", () => {
-    const entries = everyone([client], [inChat(helperChat, "Ajudante"), inBank(clientName), inBank(depotName)]);
-
-    expect(entryOf(entries, "p:client")).toBe(entries[0]);
-    expect(entryOf(entries, `n:${JSON.stringify(depotName)}`)).toBe(entries[2]);
-    expect(entryOf(entries, "p:nobody")).toBeUndefined();
-    expect(entryOf(entries, "client")).toBeUndefined();
-  });
-
-  it("gives every entry of any people and appearances a key of its own, which finds exactly that entry", () => {
+  it("gives every entry of any people and appearances a key of its own", () => {
     fc.assert(
       fc.property(someHolders, someAppearances, (holders, listed) => {
         const entries = everyone(peopleHolding(holders), listed);
-        const keys = entries.map(keyOf);
 
-        expect(new Set(keys).size).toBe(entries.length);
-        for (const entry of entries) {
-          expect(entryOf(entries, keyOf(entry))).toBe(entry);
-        }
+        expect(new Set(entries.map(keyOf)).size).toBe(entries.length);
       }),
     );
   });

@@ -10,6 +10,7 @@ import { owed } from "../core/support.ts";
 import {
   amountOf,
   at,
+  codeOf,
   contents,
   forwarded,
   friday,
@@ -67,7 +68,7 @@ const reais = amountOf;
 
 /** The address of the page under Pessoas of the entry of nobody's that the chat sender `sender` makes. */
 const nobodysPath = (sender: string) =>
-  `/pessoas/${encodeURIComponent(`n:{"kind":"chat-sender","source":"wacli","value":"${sender}"}`)}`;
+  `/pessoas/${codeOf(`n:{"kind":"chat-sender","source":"wacli","value":"${sender}"}`)}`;
 
 /** The contractor's name, linked to their entry under Pessoas. */
 const contractorLink = `<a class="sender" href="${nobodysPath(gravel.sender ?? "")}">Empreiteiro Inventado</a>`;
@@ -230,7 +231,8 @@ describe("accept-documents-listed: the documents page lists every file read or t
     };
 
     expect(await onlyRow(records)).toContain(
-      '<td class="date">09/01/2026</td><td><a class="sender" href="/pessoas/p%3Aperson%3Acontractor">Seu Empreiteiro</a></td>',
+      `<td class="date">09/01/2026</td><td><a class="sender" href="/pessoas/${codeOf("p:person:contractor")}">Seu ` +
+        "Empreiteiro</a></td>",
     );
   });
 

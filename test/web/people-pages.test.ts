@@ -11,6 +11,7 @@ import { fetchedFile } from "../core/conversation-support.ts";
 import { absent, readFile } from "../core/reading-support.ts";
 import { bankOf, invented } from "./money-support.ts";
 import {
+  codeOf,
   contents,
   gravel,
   holding,
@@ -142,8 +143,8 @@ async function mainAt(address: string, records?: Records): Promise<string> {
   return withoutIcons(mainOf(String(answer.body)));
 }
 
-/** The address of the entry whose key is `key`. */
-const entryAt = (key: string, query = "") => `/pessoas/${encodeURIComponent(key)}${query}`;
+/** The address of the entry whose key is `key`: `/pessoas/` and the code of the key. */
+const entryAt = (key: string, query = "") => `/pessoas/${codeOf(key)}${query}`;
 
 /** The key of the entry of nobody's listed under `identifier`. */
 const keyOfNobody = (identifier: Identifier) => `n:${JSON.stringify(identifier, ["kind", "source", "value"])}`;
@@ -302,7 +303,7 @@ describe("accept-people-list: /pessoas lists everyone the business deals with, t
     };
 
     expect(await mainAt("/pessoas", records)).toContain(
-      '<span class="av t1" aria-hidden="true">AS</span><span class="person-text"><a href="/pessoas/p%3Aperson%3Aana">' +
+      `<span class="av t1" aria-hidden="true">AS</span><span class="person-text"><a href="${entryAt("p:person:ana")}">` +
         `Ana da Silva</a><span class="status">registrada</span></span></span></td><td class="where" role="cell">${dash}</td>`,
     );
   });
@@ -362,7 +363,7 @@ describe("accept-people-filters: the chips list the people recorded, those in th
   });
 });
 
-describe("accept-person-page: /pessoas/<key> is one entry: who, whether recorded, and how it appears", () => {
+describe("accept-person-page: /pessoas/<code of a key> is one entry: who, whether recorded, and how it appears", () => {
   it("heads a person's page with the way back, their circle, their name and that they are recorded, titled by their name", async () => {
     const answer = await get(marinaPath);
 
@@ -429,7 +430,13 @@ describe("accept-person-page: /pessoas/<key> is one entry: who, whether recorded
     entryAt("p:person:ninguem"),
     entryAt(keyOfNobody(name("ninguem"))),
     entryAt(`a:${JSON.stringify(tax(depotTax))}`),
-  ])("answers %s, of no entry, with the page not found", async (address) => {
+    `/pessoas/${encodeURIComponent("p:person:marina")}`,
+    "/pessoas/p:person:marina",
+    `/pessoas/${encodeURIComponent(strangerKey)}`,
+    `/pessoas/${codeOf("p:person:marina").toUpperCase()}`,
+    `/pessoas/${codeOf("person:marina")}`,
+    `${marinaPath}/`,
+  ])("answers %s, of no entry's code, with the page not found", async (address) => {
     const answer = await get(address);
 
     expect(answer.status).toBe(404);
@@ -514,10 +521,10 @@ describe("accept-person-documents-and-chat: an entry's page lists its documents,
 describe("accept-people-waiting: what waits for a decision of who is who is counted in the list, and reached from an entry's page", () => {
   it("links an entry of nobody's to the first question that touches it", async () => {
     expect(await mainAt(entryAt(strangerKey))).toContain(
-      '<a href="/conferir/who-is-who%3Astranger">Responder em A conferir</a></p>',
+      `<a href="/conferir/${codeOf("who-is-who:stranger")}">Responder em A conferir</a></p>`,
     );
     expect(await mainAt(entryAt(depotKey))).toContain(
-      '<a href="/conferir/who-is-who%3Adepot">Responder em A conferir</a></p>',
+      `<a href="/conferir/${codeOf("who-is-who:depot")}">Responder em A conferir</a></p>`,
     );
   });
 
@@ -601,7 +608,7 @@ describe("accept-person-documents-and-chat: an entry's documents, each as which 
   it("shows no line of identifiers for a person recorded with none, and says nothing imported brings them", async () => {
     const records = { ...recordsOf({}), people: [{ id: "person:sem", name: "Sem Rastro", identifiers: [] }] };
 
-    expect(await mainAt("/pessoas/p%3Aperson%3Asem", records)).toMatch(
+    expect(await mainAt(entryAt("p:person:sem"), records)).toMatch(
       /<div class="cards"><p class="m">Nada do que foi importado traz estes nomes ou números\.<\/p><\/div><\/section><\/main>$/,
     );
   });

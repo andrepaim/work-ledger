@@ -4,6 +4,7 @@ import type { Proposal } from "../core/proposals.ts";
 import { jobItems, jobs, jobTotals } from "../core/totals.ts";
 import { waitingByKind, waitingItemsFor } from "../core/waiting.ts";
 import type { Records } from "../store/rows.ts";
+import { coded } from "./address-code.ts";
 import { documentPage, documentsPage, sendersOf } from "./document-pages.ts";
 import { documentsOf } from "./documents.ts";
 import { type FontName, type Fonts, fontFaces, fontPath } from "./fonts.ts";
@@ -15,7 +16,7 @@ import { entryPage, peoplePage } from "./people-pages.ts";
 import { peopleFilterOf } from "./people-query.ts";
 import { periodQueryOf } from "./period-query.ts";
 import { type FormKeys, reviewPage } from "./review-page.ts";
-import { reviewDoneOf, reviewFilterOf } from "./review-query.ts";
+import { proposalCoded, reviewDoneOf, reviewFilterOf } from "./review-query.ts";
 import { type Frame, type Page, shell } from "./shell.ts";
 import { stylesheet } from "./stylesheet.ts";
 
@@ -77,9 +78,9 @@ export async function respond(records: Records, view: View, request: Request): P
   if (path === "/pessoas") {
     return page(frame, peoplePage(records, peopleFilterOf(request.query)));
   }
-  const key = after(path, "/pessoas/");
-  if (key !== undefined) {
-    return entryAnswer(records, view, frame, key, request.query);
+  const entry = after(path, "/pessoas/");
+  if (entry !== undefined) {
+    return entryAnswer(records, view, frame, entry, request.query);
   }
   if (path === "/conferir") {
     return page(frame, reviewPage(records, reviewOf(request.query, undefined), view.keys));
@@ -139,12 +140,11 @@ export function after(path: string, prefix: string): string | undefined {
 }
 
 /**
- * A conferir showing the proposal whose id `encoded` writes through `encodeURIComponent`, listing what `query` asks; not
- * found when it names no proposal, or cannot be decoded.
+ * A conferir showing the first proposal, in the order kept, whose code is `code`, listing what `query` asks; not found
+ * when no proposal has that code.
  */
-function reviewAnswer(records: Records, view: View, frame: Frame, encoded: string, query: string): Response {
-  const id = decoded(encoded);
-  const proposal = records.proposals.find((each) => each.id === id);
+function reviewAnswer(records: Records, view: View, frame: Frame, code: string, query: string): Response {
+  const proposal = proposalCoded(records.proposals, code);
   return proposal === undefined
     ? notFound(frame)
     : page(frame, reviewPage(records, reviewOf(query, proposal), view.keys));
@@ -164,12 +164,11 @@ async function documentAnswer(records: Records, view: View, frame: Frame, hash: 
 }
 
 /**
- * The page of the entry of Pessoas whose key `encoded` writes through `encodeURIComponent`, with its money in the period
- * `query` asks for, by default everything; not found when no entry has that key now, or it cannot be decoded.
+ * The page of the entry of Pessoas whose code, the code of its key, is `code`, with its money in the period `query`
+ * asks for, by default everything; not found when no entry has that code now.
  */
-function entryAnswer(records: Records, view: View, frame: Frame, encoded: string, query: string): Response {
-  const key = decoded(encoded);
-  const shown = key === undefined ? undefined : entryPage(records, key, periodQueryOf(query, view.today, "total"));
+function entryAnswer(records: Records, view: View, frame: Frame, code: string, query: string): Response {
+  const shown = entryPage(records, code, periodQueryOf(query, view.today, "total"));
   return shown === undefined ? notFound(frame) : page(frame, shown);
 }
 
@@ -198,13 +197,14 @@ async function shownFile(file: FileReader, hash: string) {
 }
 
 /**
- * The page of the job `path` names, when it is one the ledger knows: with what the business received and paid when one
- * is named, the items recorded for it, and how many proposals of an item of it wait.
+ * The page of the job whose code `path` gives after `/obras/`, the first of the ledger's jobs in their order with that
+ * code: with what the business received and paid when one is named, the items recorded for it, and how many proposals
+ * of an item of it wait; not found when no job has it.
  */
 function jobAnswer(records: Records, view: View, frame: Frame, path: string): Response {
-  const encoded = after(path, "/obras/");
-  const job = encoded === undefined ? undefined : decoded(encoded);
-  if (job === undefined || !jobs(records.ledger).includes(job)) {
+  const code = after(path, "/obras/");
+  const job = code === undefined ? undefined : coded(jobs(records.ledger), code, (each) => each);
+  if (job === undefined) {
     return notFound(frame);
   }
   const { business } = view;
@@ -216,13 +216,4 @@ function jobAnswer(records: Records, view: View, frame: Frame, path: string): Re
       waiting: waitingItemsFor(records.proposals, job),
     }),
   );
-}
-
-/** The text a part of an address writes through `encodeURIComponent`, when it can be decoded. */
-export function decoded(encoded: string): string | undefined {
-  try {
-    return decodeURIComponent(encoded);
-  } catch {
-    return undefined;
-  }
 }

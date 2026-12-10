@@ -3,7 +3,7 @@ import { demoBusiness, friday } from "../../src/demo/friday.ts";
 import { emptyRecords, type Records } from "../../src/store/store.ts";
 import { respond } from "../../src/web/respond.ts";
 import { bought, ledgerOf, owed, paid } from "../core/support.ts";
-import { amountOf, keys, mainOf } from "./support.ts";
+import { amountOf, codeOf, keys, mainOf } from "./support.ts";
 
 const noFile = async () => ({ ok: false, refusal: "no files here" }) as const;
 
@@ -16,7 +16,10 @@ const unnamed = (path: string) =>
 
 const of = (ledger: Records["ledger"]): Records => ({ ...emptyRecords, ledger });
 
-const summary = "/obras/Reforma%20da%20cozinha";
+/** The address of the page of `job`: `/obras/` and the code of its name. */
+const jobAt = (job: string) => `/obras/${codeOf(job)}`;
+
+const summary = jobAt("Reforma da cozinha");
 
 /** The content of the page at `path`, without icons. */
 const contentAt = async (path: string, records?: Records, business?: string) =>
@@ -74,7 +77,7 @@ describe("accept-summary-shows-friday: the summary page shows the invented Frida
     const unexplained = of(
       ledgerOf([paid("transfer", 900)], [owed("documents", 850, { purpose: { kind: "service" } })]),
     );
-    const page = await contentAt("/obras/kitchen", unexplained, "contractor");
+    const page = await contentAt(jobAt("kitchen"), unexplained, "contractor");
 
     expect(page).toContain(`<dl class="parts"><div><dt>A identificar</dt><dd>${reais("R$ 900,00")}</dd></div></dl>`);
     expect((await get(summary)).body).not.toContain("A identificar");
@@ -98,7 +101,7 @@ describe("accept-summary-shows-friday: the summary page shows the invented Frida
       [bought("screws", 70)],
     );
 
-    expect(await contentAt("/obras/kitchen", of(ledger), "contractor")).toContain(
+    expect(await contentAt(jobAt("kitchen"), of(ledger), "contractor")).toContain(
       `<dl class="parts"><div><dt>Empreitada</dt><dd>${reais("R$ 30,00")}</dd></div>` +
         `<div><dt>Reembolsos pagos</dt><dd>${reais("R$ 70,00")}</dd></div>` +
         `<div><dt>A identificar</dt><dd>${reais("R$ 5,00")}</dd></div></dl>`,
@@ -106,7 +109,7 @@ describe("accept-summary-shows-friday: the summary page shows the invented Frida
   });
 
   it("says the costs are not stated yet while nothing was paid, and marks nothing as a statement", async () => {
-    const page = await contentAt("/obras/kitchen", of(ledgerOf([paid("transfer", 100)], [])), "contractor");
+    const page = await contentAt(jobAt("kitchen"), of(ledgerOf([paid("transfer", 100)], [])), "contractor");
 
     expect(page).toContain(
       `<section class="sheet"><h2>Pago a fornecedores e equipe</h2><p class="figure">${reais("R$ 0,00")}</p>` +
@@ -118,7 +121,7 @@ describe("accept-summary-shows-friday: the summary page shows the invented Frida
   it("marks a received amount known only from a statement", async () => {
     const inCash = of(ledgerOf([paid("in-cash", 40, { origin: "statement" })], []));
 
-    expect(await contentAt("/obras/kitchen", inCash, "contractor")).toContain(
+    expect(await contentAt(jobAt("kitchen"), inCash, "contractor")).toContain(
       `<p class="note">Dos quais ${reais("R$ 40,00")} informados por você, sem confirmação do banco.</p></section>` +
         '<section class="sheet"><h2>Pago',
     );
@@ -137,14 +140,14 @@ describe("accept-jobs-from-items: the list of jobs, at /obras", () => {
     expect(page.body).toContain("<title>Obras · Work Ledger</title>");
     expect(mainOf(String(page.body))).toBe(
       '<main id="conteudo"><h1>Obras</h1><ul class="sheet rows">' +
-        '<li><a href="/obras/a%20b"><span class="job">a b</span></a></li>' +
-        '<li><a href="/obras/kitchen"><span class="job">kitchen</span></a></li></ul></main>',
+        `<li><a href="${jobAt("a b")}"><span class="job">a b</span></a></li>` +
+        `<li><a href="${jobAt("kitchen")}"><span class="job">kitchen</span></a></li></ul></main>`,
     );
   });
 
   it("marks each row with a mark that it opens, after the job's name and its line", async () => {
     expect((await get("/obras")).body).toContain(
-      '<li><a href="/obras/Reforma%20da%20cozinha"><span class="job">Reforma da cozinha<span class="sub">3 recibos · ' +
+      `<li><a href="${summary}"><span class="job">Reforma da cozinha<span class="sub">3 recibos · ` +
         `${reais("R$ 950,00")}</span></span><svg class="ic" viewBox="0 0 24 24" ` +
         'aria-hidden="true" focusable="false"><path d="m9 6 6 6-6 6"/></svg></a></li>',
     );
@@ -163,19 +166,16 @@ describe("accept-jobs-from-items: the list of jobs, at /obras", () => {
 });
 
 describe("accept-page-shows-data-as-text: what comes from the data is shown as text, never as markup", () => {
-  it("escapes the name of a job in the page and in its link", async () => {
+  it("escapes the name of a job in the page, and links to it by the code of its name", async () => {
     const hostile = `<script>alert("x")</script> & 'co'`;
     const records = of(ledgerOf([], [owed("stage", 10, { job: hostile })]));
     const written = "&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt; &amp; &#39;co&#39;";
-    const link = "/obras/%3Cscript%3Ealert(%22x%22)%3C%2Fscript%3E%20%26%20&#39;co&#39;";
 
     expect(await contentAt("/obras", records)).toContain(
-      `<li><a href="${link}"><span class="job">${written}</span></a></li>`,
+      `<li><a href="${jobAt(hostile)}"><span class="job">${written}</span></a></li>`,
     );
-    expect((await get(`/obras/${encodeURIComponent(hostile)}`, records)).body).toContain(`<h1>${written}</h1>`);
-    expect((await get(`/obras/${encodeURIComponent(hostile)}`, records)).body).toContain(
-      `<title>${written} · Work Ledger</title>`,
-    );
+    expect((await get(jobAt(hostile), records)).body).toContain(`<h1>${written}</h1>`);
+    expect((await get(jobAt(hostile), records)).body).toContain(`<title>${written} · Work Ledger</title>`);
     expect((await get("/obras", records)).body).not.toContain("<script>");
   });
 });
@@ -184,9 +184,14 @@ describe("requests the application does not serve", () => {
   const notFound = '<main id="conteudo"><h1>Página não encontrada</h1></main>';
 
   it.each([
-    ["a job that does not exist", "/obras/banheiro"],
+    ["a job that does not exist", jobAt("banheiro")],
     ["an address that is not a page", "/nada"],
-    ["an address that only resembles a job's", "/outra/Reforma%20da%20cozinha"],
+    ["an address that only resembles a job's", `/outra/${codeOf("Reforma da cozinha")}`],
+    ["the job's name through encodeURIComponent, its old address", "/obras/Reforma%20da%20cozinha"],
+    ["the job's name as it is", "/obras/Reforma da cozinha"],
+    ["the code of its name in capitals", `/obras/${codeOf("Reforma da cozinha").toUpperCase()}`],
+    ["the code of its name cut short", `/obras/${codeOf("Reforma da cozinha").slice(0, 31)}`],
+    ["the code of its name followed by more", `${jobAt("Reforma da cozinha")}/`],
     ["an address that cannot be decoded", "/obras/%E0%A4%A"],
     ["the list of jobs under a longer address", "/obras/"],
   ])("answers 404 for %s", async (_what, path) => {

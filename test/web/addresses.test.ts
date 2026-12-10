@@ -1,0 +1,458 @@
+import fc from "fast-check";
+import { describe, expect, it } from "vitest";
+import { appearancesOf } from "../../src/core/appearances.ts";
+import type { Message } from "../../src/core/conversation.ts";
+import { keyOf } from "../../src/core/entries.ts";
+import { everyone } from "../../src/core/everyone.ts";
+import { type Identifier, nameKey } from "../../src/core/people.ts";
+import type { Change, Proposal } from "../../src/core/proposals.ts";
+import type { Records } from "../../src/store/rows.ts";
+import { askedOf, decided, decisionAnswer } from "../../src/web/decision.ts";
+import { type Response, respond, type View } from "../../src/web/respond.ts";
+import { fetchedFile } from "../core/conversation-support.ts";
+import { readFile } from "../core/reading-support.ts";
+import { ledgerOf } from "../core/support.ts";
+import { bankOf, invented } from "./money-support.ts";
+import {
+  codeOf,
+  contents,
+  gravel,
+  holding,
+  itemProposal,
+  kept,
+  keys,
+  png,
+  proposedItem,
+  readingOf,
+  recordsOf,
+  sand,
+} from "./support.ts";
+
+// The addresses the application writes, over invented records whose names, job names, identifiers and ids are any
+// text: a link, a form's action and a redirect hold none of them, only the code of what they name. Every text here is
+// invented.
+
+/** Every text of the records that names someone or something, and the ids the records give them. */
+type Texts = {
+  readonly business: string;
+  readonly job: string;
+  readonly otherJob: string;
+  readonly supplierName: string;
+  readonly description: string;
+  readonly personId: string;
+  readonly personName: string;
+  readonly otherPersonId: string;
+  readonly otherPersonName: string;
+  readonly sender: string;
+  readonly senderName: string;
+  readonly stranger: string;
+  readonly counterparty: string;
+  readonly partyName: string;
+  readonly newPersonProposalId: string;
+  readonly newPersonId: string;
+  readonly newPersonName: string;
+  readonly addedId: string;
+  readonly rejectedId: string;
+  readonly otherProposalId: string;
+};
+
+/** The tax numbers of the records, which no address may hold either. */
+const personTax = "12345678909";
+const otherTax = "98765432100";
+
+const chat = (value: string): Identifier => ({ kind: "chat-sender", source: "wacli", value });
+const tax = (value: string): Identifier => ({ kind: "tax-number", value });
+const name = (value: string): Identifier[] => {
+  const key = nameKey(value);
+  return key === undefined ? [] : [{ kind: "name", value: key }];
+};
+
+const at = "2026-12-10T17:05:00.000Z";
+
+/** A proposal under `id` holding `changes`, waiting unless `decision` decided it. */
+const proposalOf = (id: string, changes: readonly Change[], decision?: "confirm" | "reject"): Proposal =>
+  decision === undefined
+    ? { id, state: "suggested", version: 1, changes, decisions: [] }
+    : {
+        id,
+        state: decision === "confirm" ? "confirmed" : "rejected",
+        version: 2,
+        changes,
+        decisions: [{ id: "decidida", proposal: id, expectedVersion: 1, author: "owner", at, action: decision }],
+      };
+
+/**
+ * Records whose texts are `texts`: the gravel's receipt sent by a named sender, a person recorded with their id and a
+ * tax number, read with that tax number and a party's name that another person holds, so that the party is of more than
+ * one person; the sand's photo sent by a stranger with no name; a counterparty at the bank; an item recorded for a job
+ * from a confirmed proposal and one recorded for another; and, waiting, an item for the job, a new person, an
+ * identifier for the person and a proposal of no screen of its own, beside a rejected one.
+ */
+function recordsHolding(texts: Texts): Records {
+  const named: Message = { ...gravel, sender: texts.sender, senderName: texts.senderName };
+  const stranger: Message = { ...sand, sender: texts.stranger, senderName: undefined };
+  const said = (value: string) => ({ state: "read", value, excerpt: "x" }) as const;
+  const reading = readingOf({ receiver: { name: said(texts.partyName), taxNumber: said(personTax) } });
+  const recorded = proposedItem(contents.gravel, {
+    job: texts.job,
+    supplierName: texts.supplierName,
+    description: texts.description,
+  });
+  const confirmed = proposedItem(contents.sand, { job: texts.otherJob });
+  return {
+    ...recordsOf({
+      observations: [kept(named), kept(stranger)],
+      attachments: [fetchedFile(named, contents.gravel), fetchedFile(stranger, contents.sand)],
+      readings: [readFile(contents.gravel, reading)],
+      proposals: [
+        itemProposal(proposedItem(contents.quote, { job: texts.job })),
+        proposalOf(itemProposal(confirmed).id, [{ kind: "record-item", item: confirmed }], "confirm"),
+        proposalOf(texts.newPersonProposalId, [
+          {
+            kind: "record-person",
+            person: { id: texts.newPersonId, name: texts.newPersonName, identifiers: [chat(texts.stranger)] },
+          },
+        ]),
+        proposalOf(texts.addedId, [
+          { kind: "add-identifier", person: texts.personId, identifier: name(texts.counterparty)[0] ?? tax(otherTax) },
+        ]),
+        proposalOf(
+          texts.rejectedId,
+          [{ kind: "add-identifier", person: texts.otherPersonId, identifier: tax(otherTax) }],
+          "reject",
+        ),
+        proposalOf(texts.otherProposalId, [{ kind: "withdraw", allocation: "a" }]),
+      ],
+    }),
+    ledger: ledgerOf([], [], [], [recorded, confirmed]),
+    bank: bankOf([invented("t-1", { counterparty: texts.counterparty })]),
+    people: [
+      { id: texts.personId, name: texts.personName, identifiers: [chat(texts.sender), tax(personTax)] },
+      { id: texts.otherPersonId, name: texts.otherPersonName, identifiers: name(texts.partyName) },
+    ],
+  };
+}
+
+/** The view of the records: the business named, the gravel's file, and the tests' secret and id of a decision. */
+const viewOf = (texts: Texts): View => ({
+  business: texts.business,
+  file: holding({ [contents.gravel]: png }),
+  today: "2026-01-10",
+  keys,
+});
+
+/** The answer to a GET of `address`, a path and maybe a query, of `records`. */
+const get = (records: Records, view: View, address: string) => {
+  const [path = "", query = ""] = address.split(/(?=\?)/);
+  return respond(records, view, { method: "GET", path, query });
+};
+
+/** Every address a page links to, asks for or sends a form to, its entities read back: each `href`, `src` and `action`. */
+const addressesIn = (page: string) =>
+  [...page.matchAll(/ (?:href|src|action)="([^"]*)"/g)].map((match) => String(match[1]).replaceAll("&amp;", "&"));
+
+/** Whether an address is a page of the application, to be followed. */
+const followed = (address: string) =>
+  /^\/(\?|$)|^\/(conferir|pessoas|obras|documentos|dinheiro)(\/|\?|$)/.test(address);
+
+/** A form sent with POST: its address, its version and the value of each of its buttons. */
+type Posted = { readonly action: string; readonly version: string; readonly buttons: readonly string[] };
+
+const postedIn = (page: string): readonly Posted[] =>
+  [...page.matchAll(/<form class="[^"]*" method="post" action="([^"]*)">(.*?)<\/form>/g)].map((match) => ({
+    action: String(match[1]),
+    version: String(/name="versao" value="([^"]*)"/.exec(String(match[2]))?.[1]),
+    buttons: [...String(match[2]).matchAll(/<button [^>]*value="([^"]*)"/g)].map((button) => String(button[1])),
+  }));
+
+/** What a walk saw: every page by its address, and every address written, with the records it was written from. */
+type Seen = { readonly pages: Map<string, string>; readonly written: { address: string; records: Records }[] };
+
+/** Every page reachable from `starts` by following links, as `records` give them, adding to `seen`. */
+async function walk(records: Records, view: View, starts: readonly string[], seen: Seen): Promise<void> {
+  const waiting = [...starts];
+  for (let address = waiting.shift(); address !== undefined; address = waiting.shift()) {
+    if (!seen.pages.has(address)) {
+      const body = String((await get(records, view, address)).body);
+      seen.pages.set(address, body);
+      const addresses = addressesIn(body);
+      seen.written.push(...addresses.map((each) => ({ address: each, records })));
+      waiting.push(...addresses.filter(followed));
+    }
+  }
+}
+
+/**
+ * Every address the application writes for `records`: in every page reachable from Hoje, from the list of what was
+ * decided and from the address of every proposal; and, for every form of A conferir and each of its buttons, in the
+ * redirect the decision is answered with and in the page it sends the browser to, or in the page that refuses it.
+ */
+async function everyAddress(texts: Texts): Promise<Seen> {
+  const records = recordsHolding(texts);
+  const view = viewOf(texts);
+  const seen: Seen = { pages: new Map(), written: [] };
+  const proposals = records.proposals.map(({ id }) => `/conferir/${codeOf(id)}`);
+  await walk(records, view, ["/", "/conferir?tipo=decididas", ...proposals], seen);
+  const forms = [...seen.pages.values()].flatMap(postedIn);
+  const sent = new Set<string>();
+  for (const { action, version, buttons } of forms) {
+    for (const button of buttons) {
+      if (!sent.has(`${action} ${button}`)) {
+        sent.add(`${action} ${button}`);
+        await decide(records, view, { action, version, buttons: [button] }, seen);
+      }
+    }
+  }
+  return seen;
+}
+
+/** The decision a form sends, as the server takes it, and the page its answer sends the browser to, adding to `seen`. */
+async function decide(records: Records, view: View, form: Posted, seen: Seen): Promise<void> {
+  const [path = "", query = ""] = form.action.split(/(?=\?)/);
+  const body = new URLSearchParams({
+    acao: String(form.buttons[0]),
+    versao: form.version,
+    pedido: `pedido-${seen.written.length}`,
+    chave: keys.secret,
+  });
+  const asked = askedOf(
+    { code: path.slice("/conferir/".length), query, body: new TextEncoder().encode(String(body)) },
+    keys.secret,
+    at,
+  );
+  expect(asked.ok).toBe(true);
+  if (!asked.ok) {
+    return;
+  }
+  const outcome = decided(records, asked.value);
+  const answer: Response = decisionAnswer(outcome, asked.value, view);
+  const after = outcome.ok ? outcome.value : records;
+  if (answer.location === undefined) {
+    seen.written.push(...addressesIn(String(answer.body)).map((address) => ({ address, records: after })));
+    return;
+  }
+  seen.written.push({ address: answer.location, records: after });
+  const page = String((await get(after, view, answer.location)).body);
+  seen.written.push(...addressesIn(page).map((address) => ({ address, records: after })));
+}
+
+const hex32 = "[0-9a-f]{32}";
+const day = "[0-9]{4}-[0-9]{2}-[0-9]{2}";
+
+/** The paths the application writes: the fixed ones, and one of each list followed by a code, or a document's hash. */
+const paths = [
+  "/",
+  "/conferir",
+  "/pessoas",
+  "/obras",
+  "/dinheiro",
+  "/documentos",
+  `/conferir/${hex32}`,
+  `/pessoas/${hex32}`,
+  `/obras/${hex32}`,
+  "/documentos/[0-9a-f]{64}",
+  "/arquivos/[0-9a-f]{64}",
+];
+
+/** The names and values of a query the application defines. */
+const parameters = [
+  "tipo=(?:itens|pessoas|religar|outras|decididas)",
+  `feito=${hex32}`,
+  "mostrar=(?:registradas|conversa|documentos|banco)",
+  "periodo=(?:dia|semana|15dias|mes|total|outro)",
+  `de=${day}`,
+  `ate=${day}`,
+  "filtro=(?:tudo|entradas|saidas|suas-contas|cartao)",
+].join("|");
+
+const shape = new RegExp(
+  `^(?:#conteudo|/estilo\\.css|(?:${paths.join("|")})(?:\\?(?:${parameters})(?:&(?:${parameters}))*)?)$`,
+);
+
+/** The codes `records` give: of each proposal's id, of each entry's key, and of each job's name. */
+function codesOf(records: Records, texts: Texts) {
+  const { appearances } = appearancesOf(records.conversations, records.bank, records.readings);
+  return {
+    conferir: records.proposals.map(({ id }) => codeOf(id)),
+    pessoas: everyone(records.people, appearances).map((entry) => codeOf(keyOf(entry))),
+    obras: [texts.job, texts.otherJob].map(codeOf),
+  };
+}
+
+/** Every text of `texts` and of the records that no address may hold: names, job names, identifiers and ids. */
+const secretsOf = (texts: Texts): readonly string[] => [
+  ...Object.values(texts),
+  ...[texts.personName, texts.otherPersonName, texts.partyName, texts.counterparty].flatMap((text) =>
+    name(text).map(({ value }) => value),
+  ),
+  personTax,
+  otherTax,
+];
+
+/** Text that is not blank, often full of what an address gives a meaning to, and of what it cannot hold as it is. */
+const someText = fc
+  .oneof(
+    fc.string({
+      unit: fc.constantFrom("/", "?", "#", "%", '"', "'", " ", "&", "=", "<", ".", "-", "a", "7", "Z", "ç", "Ü", "😀"),
+      minLength: 1,
+      maxLength: 24,
+    }),
+    fc.string({ unit: "binary", minLength: 1, maxLength: 24 }),
+  )
+  .filter((text) => text.trim() !== "");
+
+const someTexts: fc.Arbitrary<Texts> = fc
+  .record({
+    business: someText,
+    job: someText,
+    otherJob: someText,
+    supplierName: someText,
+    description: someText,
+    personId: someText,
+    personName: someText,
+    otherPersonId: someText,
+    otherPersonName: someText,
+    sender: someText,
+    senderName: someText,
+    stranger: someText,
+    counterparty: someText,
+    partyName: someText,
+    newPersonProposalId: someText,
+    newPersonId: someText,
+    newPersonName: someText,
+    addedId: someText,
+    rejectedId: someText,
+    otherProposalId: someText,
+  })
+  .filter((texts) => new Set(Object.values(texts)).size === Object.values(texts).length);
+
+/** Texts as they may be, but for a job and the id of a proposal, which hold what an address gives a meaning to. */
+const plainTexts = (): Texts => ({
+  business: "Empreiteiro Inventado",
+  job: "Obra & Cia / 2 ?#%",
+  otherJob: "Reforma da cozinha",
+  supplierName: "Depósito Exemplo Ltda",
+  description: "Brita 2 m³",
+  personId: "person:marina",
+  personName: "Marina Lopes",
+  otherPersonId: "person:matriz",
+  otherPersonName: "Depósito Matriz",
+  sender: "5500000000001@s.whatsapp.net",
+  senderName: "Marina",
+  stranger: "5500000000777@s.whatsapp.net",
+  counterparty: "Cliente Inventado",
+  partyName: "Depósito Exemplo",
+  newPersonProposalId: 'who-is-who:"nova"/?#',
+  newPersonId: "person:nova",
+  newPersonName: "Pessoa Nova",
+  addedId: "who-is-who:dada",
+  rejectedId: "who-is-who:recusada",
+  otherProposalId: "outra",
+});
+
+/** Checks every address `seen` holds against the shapes, the codes its records give, and the texts it may not hold. */
+function check(seen: Seen, texts: Texts): void {
+  const secrets = secretsOf(texts).filter((text) => text.length >= 6);
+  for (const { address, records } of seen.written) {
+    expect(address).toMatch(shape);
+    const codes = codesOf(records, texts);
+    const [, list, code] = /^\/(conferir|pessoas|obras)\/([0-9a-f]{32})/.exec(address) ?? [];
+    if (list !== undefined) {
+      expect([address, codes[list as keyof typeof codes]]).toEqual([address, expect.arrayContaining([code])]);
+    }
+    const done = /feito=([0-9a-f]{32})/.exec(address)?.[1];
+    if (done !== undefined) {
+      expect([address, codes.conferir]).toEqual([address, expect.arrayContaining([done])]);
+    }
+    for (const secret of secrets) {
+      expect([address, secret, address.includes(secret)]).toEqual([address, secret, false]);
+      expect([address, secret, address.includes(encodeURIComponent(secret))]).toEqual([address, secret, false]);
+    }
+  }
+}
+
+describe("accept-addresses-hold-no-names: every address the application writes is of a fixed shape and holds no name", () => {
+  it("writes, for invented records, links to every list, entry, job, proposal and document, and redirects after every decision", async () => {
+    const seen = await everyAddress(plainTexts());
+    const quoteItem = `item-proposal:${contents.quote}`;
+    const sandItem = `item-proposal:${contents.sand}`;
+    const addresses = seen.written.map(({ address }) => address);
+    const lists = ["conferir", "pessoas", "obras", "documentos"];
+
+    for (const list of lists) {
+      expect([list, addresses.some((address) => address.startsWith(`/${list}/`))]).toEqual([list, true]);
+    }
+    expect(addresses).toEqual(
+      expect.arrayContaining([
+        `/obras/${codeOf("Obra & Cia / 2 ?#%")}`,
+        `/obras/${codeOf("Reforma da cozinha")}`,
+        `/conferir/${codeOf(quoteItem)}?tipo=itens`,
+        `/conferir/${codeOf('who-is-who:"nova"/?#')}?feito=${codeOf(quoteItem)}`,
+        `/conferir/${codeOf(sandItem)}?tipo=decididas`,
+        `/conferir/${codeOf(sandItem)}?feito=${codeOf(sandItem)}`,
+        `/conferir/${codeOf("who-is-who:recusada")}?feito=${codeOf("who-is-who:recusada")}`,
+        `/pessoas/${codeOf("p:person:marina")}`,
+        `/pessoas/${codeOf('n:{"kind":"name","value":"cliente inventado"}')}?periodo=semana`,
+      ]),
+    );
+    expect(addresses.filter((address) => address.includes("feito=")).length).toBeGreaterThan(5);
+    expect(addresses.filter((address) => address.startsWith("/obras/")).length).toBeGreaterThan(5);
+    check(seen, plainTexts());
+  });
+
+  it("writes in a link, a form's action and a redirect only the fixed shapes, each code the one of what it names, and no name, job, identifier or id, for any texts", async () => {
+    await fc.assert(
+      fc.asyncProperty(someTexts, async (texts) => {
+        check(await everyAddress(texts), texts);
+      }),
+      { numRuns: 15 },
+    );
+  }, 120_000);
+});
+
+describe("accept-addresses-hold-no-names: an address that is no code of what there is answers the page not found", () => {
+  it("answers the old address of each kind, and a code of the right shape that is nobody's, with the page not found", async () => {
+    const texts = plainTexts();
+    const records = recordsHolding(texts);
+    const view = viewOf(texts);
+    const { appearances } = appearancesOf(records.conversations, records.bank, records.readings);
+    const entryKeys = everyone(records.people, appearances).map(keyOf);
+    const old = [
+      ...records.proposals.map(({ id }) => `/conferir/${encodeURIComponent(id)}`),
+      ...entryKeys.map((key) => `/pessoas/${encodeURIComponent(key)}`),
+      ...[texts.job, texts.otherJob].map((job) => `/obras/${encodeURIComponent(job)}`),
+    ];
+    const nobodys = ["/conferir", "/pessoas", "/obras"].map((list) => `${list}/${codeOf("ninguém")}`);
+
+    expect(entryKeys.length).toBeGreaterThan(4);
+    for (const address of [...old, ...nobodys]) {
+      const answer = await get(records, view, address);
+
+      expect([address, answer.status]).toEqual([address, 404]);
+      expect(String(answer.body)).toContain("<title>Página não encontrada · Work Ledger</title>");
+    }
+    for (const address of [
+      ...records.proposals.map(({ id }) => `/conferir/${codeOf(id)}`),
+      ...entryKeys.map((key) => `/pessoas/${codeOf(key)}`),
+      ...[texts.job, texts.otherJob].map((job) => `/obras/${codeOf(job)}`),
+    ]) {
+      expect([address, (await get(records, view, address)).status]).toEqual([address, 200]);
+    }
+  });
+
+  it("answers a decision sent to a proposal's old address, or to a code that is nobody's, with the page not found, deciding nothing", () => {
+    const texts = plainTexts();
+    const records = recordsHolding(texts);
+    const body = new TextEncoder().encode(`acao=recusar&versao=1&pedido=p&chave=${keys.secret}`);
+    const id = texts.newPersonProposalId;
+    for (const code of [encodeURIComponent(id), id, codeOf("ninguém")]) {
+      const asked = askedOf({ code, query: "", body }, keys.secret, at);
+      const outcome = asked.ok ? decided(records, asked.value) : undefined;
+
+      expect(outcome).toMatchObject({ ok: false, refusal: { reason: "unknown", records } });
+      expect(asked.ok && outcome && decisionAnswer(outcome, asked.value, viewOf(texts))).toMatchObject({
+        status: 404,
+      });
+    }
+  });
+});

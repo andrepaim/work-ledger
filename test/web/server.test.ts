@@ -24,7 +24,7 @@ import { accepted, reais } from "../core/support.ts";
 import { invented } from "../intake/dry-run.ts";
 import { temporaryFolder } from "../temp.ts";
 import { week } from "./money-support.ts";
-import { amountOf, contents, gravel, itemProposal, mainOf, proposedItem, quote, readingOf } from "./support.ts";
+import { amountOf, codeOf, contents, gravel, itemProposal, mainOf, proposedItem, quote, readingOf } from "./support.ts";
 
 // The databases here are in memory, and the kept files in a folder made for these tests: all hold invented data only,
 // the invented Friday and the invented receipt's picture and PDF.
@@ -107,7 +107,7 @@ afterEach(async () => {
 describe("accept-summary-shows-friday: the application serves the summary over HTTP", () => {
   it("serves the invented Friday from the database at the address it reports", async () => {
     const { running } = await start();
-    const page = await ask(`${running.url}obras/Reforma%20da%20cozinha?de=2026-01-05`);
+    const page = await ask(`${running.url}obras/${codeOf("Reforma da cozinha")}?de=2026-01-05`);
 
     expect(running.url).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/$/);
     expect(page.status).toBe(200);
@@ -116,13 +116,13 @@ describe("accept-summary-shows-friday: the application serves the summary over H
 
   it("shows what the database holds at the moment of each request", async () => {
     const { running, store } = await start();
-    const before = await ask(`${running.url}obras/Reforma%20da%20cozinha`);
+    const before = await ask(`${running.url}obras/${codeOf("Reforma da cozinha")}`);
     store.change((records) => {
       const extra = { ...friday.ledger.payments[0], id: "another", amount: reais(100) } as Payment;
       const outcome = recordPayment(records.ledger, extra);
       return outcome.ok ? { ok: true, value: { ...records, ledger: outcome.value } } : outcome;
     });
-    const after = await ask(`${running.url}obras/Reforma%20da%20cozinha`);
+    const after = await ask(`${running.url}obras/${codeOf("Reforma da cozinha")}`);
 
     expect(before.body).toContain(`<h2>Recebido</h2><p class="figure">${amountOf("R$ 5.800,00")}</p>`);
     expect(after.body).toContain(`<h2>Recebido</h2><p class="figure">${amountOf("R$ 5.900,00")}</p>`);
@@ -526,7 +526,7 @@ const send = (
     readonly body?: readonly (string | Buffer)[];
   } = {},
 ) =>
-  ask(`${own}/conferir/${encodeURIComponent(id)}${options.query ?? ""}`, {
+  ask(`${own}/conferir/${codeOf(id)}${options.query ?? ""}`, {
     method: "POST",
     headers: fromPage(own, options.headers),
     body: options.body ?? [formOf(options.fields)],
@@ -586,8 +586,8 @@ describe("accept-decide-writes-once: a decision is written whole, with its histo
 
   it("refuses the form of a page that showed an earlier version, writing nothing", async () => {
     const { store, own } = await deciding();
-    const page = (await ask(`${own}/conferir/${encodeURIComponent(ids.gravel)}`)).body;
-    const other = (await ask(`${own}/conferir/${encodeURIComponent(ids.gravel)}`)).body;
+    const page = (await ask(`${own}/conferir/${codeOf(ids.gravel)}`)).body;
+    const other = (await ask(`${own}/conferir/${codeOf(ids.gravel)}`)).body;
     await send(own, ids.gravel, { fields: { pedido: String(fieldIn(page, "pedido")), acao: "depois" } });
     const kept = keptIn(store);
 
@@ -608,24 +608,22 @@ describe("accept-decide-answers: after a decision the browser goes on to the nex
     const next = await ask(`${own}${String(location)}`);
 
     expect(answer.status).toBe(303);
-    expect(location).toBe(
-      `/conferir/${encodeURIComponent(ids.sand)}?tipo=itens&feito=${encodeURIComponent(ids.gravel)}`,
-    );
+    expect(location).toBe(`/conferir/${codeOf(ids.sand)}?tipo=itens&feito=${codeOf(ids.gravel)}`);
     expect(next.status).toBe(200);
     expect(mainOf(next.body)).toContain(
       `<div class="done-line" role="status"><span>Decidido: Registrar.</span> <a href="/conferir/` +
-        `${encodeURIComponent(ids.gravel)}?tipo=itens">Registrar este recibo de R$ 480,00 em cozinha?</a> ` +
-        '<a class="to-job" href="/obras/cozinha">Ver na obra</a>' +
-        `<form class="undo" method="post" action="/conferir/${encodeURIComponent(ids.gravel)}?tipo=itens">`,
+        `${codeOf(ids.gravel)}?tipo=itens">Registrar este recibo de R$ 480,00 em cozinha?</a> ` +
+        `<a class="to-job" href="/obras/${codeOf("cozinha")}">Ver na obra</a>` +
+        `<form class="undo" method="post" action="/conferir/${codeOf(ids.gravel)}?tipo=itens">`,
     );
   });
 
   it("accept-item-seen-in-job: shows a confirmed item in its job's page, linked from the line of what was decided, and takes it out once undone", async () => {
     const { own } = await deciding();
 
-    expect((await ask(`${own}/obras/cozinha`)).status).toBe(404);
+    expect((await ask(`${own}/obras/${codeOf("cozinha")}`)).status).toBe(404);
     await send(own, ids.gravel);
-    const job = mainOf((await ask(`${own}/obras/cozinha`)).body);
+    const job = mainOf((await ask(`${own}/obras/${codeOf("cozinha")}`)).body);
 
     expect(job).toContain('<p class="count">1 recibo</p>');
     expect(job).toContain(
@@ -636,25 +634,40 @@ describe("accept-decide-answers: after a decision the browser goes on to the nex
     expect(job).toContain("1 recibo lido desta obra espera sua decisão.");
     await send(own, ids.gravel, { fields: { versao: "2", pedido: "pedido-2", acao: "desfazer" } });
 
-    expect((await ask(`${own}/obras/cozinha`)).status).toBe(404);
+    expect((await ask(`${own}/obras/${codeOf("cozinha")}`)).status).toBe(404);
   });
 
   it.each([
     ["a proposal of no screen of its own, which no page offers to decide", ids.other, 409, ""],
     ["a change the people refuse", ids.taken, 409, "Não foi possível registrar o que esta proposta pede."],
     ["a proposal no one has", "nada", 404, ""],
-    ["an address that cannot be decoded", "%E0%A4%A", 404, ""],
   ])("answers %s without writing anything", async (_what, id, status, alert) => {
     const { store, own } = await deciding();
     const before = keptIn(store);
-    const answer =
-      id === "%E0%A4%A"
-        ? await ask(`${own}/conferir/${id}`, { method: "POST", headers: fromPage(own), body: [formOf()] })
-        : await send(own, id);
+    const answer = await send(own, id);
 
     expect(answer.status).toBe(status);
     expect(answer.headers["content-type"]).toBe("text/html; charset=utf-8");
     expect(answer.body).toContain(alert);
+    expect(keptIn(store)).toBe(before);
+  });
+
+  it.each([
+    ["an address that cannot be decoded", "%E0%A4%A"],
+    ["the old address of a proposal, its id through encodeURIComponent", encodeURIComponent(ids.gravel)],
+    ["the code of a proposal's id in capitals", codeOf(ids.gravel).toUpperCase()],
+    ["the code of a proposal's id followed by more", `${codeOf(ids.gravel)}/`],
+  ])("answers a decision sent to %s with the page not found, writing nothing", async (_what, segment) => {
+    const { store, own } = await deciding();
+    const before = keptIn(store);
+    const answer = await ask(`${own}/conferir/${segment}`, {
+      method: "POST",
+      headers: fromPage(own),
+      body: [formOf()],
+    });
+
+    expect(answer.status).toBe(404);
+    expect(answer.headers["content-type"]).toBe("text/html; charset=utf-8");
     expect(keptIn(store)).toBe(before);
   });
 
@@ -673,8 +686,8 @@ describe("accept-decide-answers: after a decision the browser goes on to the nex
 
   it("says a proposal decided in another window was decided already, not that it changed, the page there showing no bar", async () => {
     const { store, own } = await deciding();
-    const page = (await ask(`${own}/conferir/${encodeURIComponent(ids.gravel)}`)).body;
-    const other = (await ask(`${own}/conferir/${encodeURIComponent(ids.gravel)}`)).body;
+    const page = (await ask(`${own}/conferir/${codeOf(ids.gravel)}`)).body;
+    const other = (await ask(`${own}/conferir/${codeOf(ids.gravel)}`)).body;
     await send(own, ids.gravel, { fields: { pedido: String(fieldIn(page, "pedido")) } });
     const kept = keptIn(store);
 
@@ -722,9 +735,7 @@ describe("accept-undo-from-screen: Desfazer, sent from the page, undoes the last
     const back = mainOf(await pageAt(own, location));
 
     expect(undone.status).toBe(303);
-    expect(location).toBe(
-      `/conferir/${encodeURIComponent(ids.gravel)}?tipo=itens&feito=${encodeURIComponent(ids.gravel)}`,
-    );
+    expect(location).toBe(`/conferir/${codeOf(ids.gravel)}?tipo=itens&feito=${codeOf(ids.gravel)}`);
     expect(store.read().ledger).toEqual(toDecide().ledger);
     expect(store.read().proposals[0]).toMatchObject({
       state: "suggested",
@@ -741,14 +752,12 @@ describe("accept-undo-from-screen: Desfazer, sent from the page, undoes the last
   it("undoes a rejection from the decided proposal's page under Decididas, back to the proposal with every kind", async () => {
     const { store, own } = await deciding();
     await send(own, ids.pair, { fields: { acao: "recusar" } });
-    const page = await pageAt(own, `/conferir/${encodeURIComponent(ids.pair)}?tipo=decididas`);
+    const page = await pageAt(own, `/conferir/${codeOf(ids.pair)}?tipo=decididas`);
 
     const undone = await send(own, ids.pair, { query: "?tipo=decididas", fields: undoOf(page) });
 
     expect(undone.status).toBe(303);
-    expect(undone.headers.location).toBe(
-      `/conferir/${encodeURIComponent(ids.pair)}?feito=${encodeURIComponent(ids.pair)}`,
-    );
+    expect(undone.headers.location).toBe(`/conferir/${codeOf(ids.pair)}?feito=${codeOf(ids.pair)}`);
     expect(store.read().people).toEqual(toDecide().people);
     expect(store.read().proposals[1]?.state).toBe("suggested");
   });
@@ -756,7 +765,7 @@ describe("accept-undo-from-screen: Desfazer, sent from the page, undoes the last
   it("refuses the undo of a second window once the first undid it, saying it was undone already, writing nothing", async () => {
     const { store, own } = await deciding();
     await send(own, ids.gravel);
-    const address = `/conferir/${encodeURIComponent(ids.gravel)}`;
+    const address = `/conferir/${codeOf(ids.gravel)}`;
     const first = await pageAt(own, address);
     const second = await pageAt(own, address);
     expect((await send(own, ids.gravel, { fields: undoOf(first) })).status).toBe(303);
@@ -801,7 +810,7 @@ describe("accept-decide-only-from-own-page: a decision is taken only from the ap
 
       expect(
         (
-          await ask(`http://127.0.0.1:${port}/conferir/${encodeURIComponent(ids.gravel)}`, {
+          await ask(`http://127.0.0.1:${port}/conferir/${codeOf(ids.gravel)}`, {
             method: "POST",
             host: `${name}:${port}`,
             headers: fromPage(own, { "sec-fetch-site": fetchSite }),
@@ -850,7 +859,7 @@ describe("accept-decide-only-from-own-page: a decision is taken only from the ap
   it("tells the browser to show none of its pages in a frame, so that no other page can lay itself over a button", async () => {
     const { own } = await deciding();
 
-    for (const path of ["/conferir", `/conferir/${encodeURIComponent(ids.gravel)}`]) {
+    for (const path of ["/conferir", `/conferir/${codeOf(ids.gravel)}`]) {
       expect(String((await ask(`${own}${path}`)).headers["content-security-policy"])).toMatch(
         /; frame-ancestors 'none'$/,
       );
@@ -904,14 +913,7 @@ describe("accept-decide-only-from-own-page: a decision is taken only from the ap
 
   it("writes the secret only in the hidden field of the form of its pages: never in an address, an answer or the records", async () => {
     const { store, own } = await deciding();
-    const pages = [
-      "/",
-      "/conferir",
-      `/conferir/${encodeURIComponent(ids.other)}`,
-      "/documentos",
-      "/nada",
-      "/estilo.css",
-    ];
+    const pages = ["/", "/conferir", `/conferir/${codeOf(ids.other)}`, "/documentos", "/nada", "/estilo.css"];
     const answers = await Promise.all(pages.map((path) => ask(`${own}${path}`)));
 
     expect(answers.map(({ body }) => body.split(secret).length - 1)).toEqual([0, 1, 0, 0, 0, 0]);
@@ -1023,9 +1025,9 @@ describe("accept-decide-nothing-else-writes: only a POST of a decision to a prop
   it.each([
     "/",
     "/conferir",
-    `/conferir?feito=${encodeURIComponent(ids.gravel)}`,
-    `/conferir%2F${encodeURIComponent(ids.gravel)}`,
-    `/obras/${encodeURIComponent(ids.gravel)}`,
+    `/conferir?feito=${codeOf(ids.gravel)}`,
+    `/conferir%2F${codeOf(ids.gravel)}`,
+    `/obras/${codeOf(ids.gravel)}`,
     "/documentos",
     "/dinheiro",
   ])("refuses a decision's form sent to %s with 405, writing nothing", async (path) => {
@@ -1046,7 +1048,7 @@ describe("accept-decide-nothing-else-writes: only a POST of a decision to a prop
       const before = keptIn(store);
 
       expect(
-        await ask(`${own}/conferir/${encodeURIComponent(ids.gravel)}`, {
+        await ask(`${own}/conferir/${codeOf(ids.gravel)}`, {
           method,
           headers: fromPage(own),
           body: [formOf()],
@@ -1059,7 +1061,7 @@ describe("accept-decide-nothing-else-writes: only a POST of a decision to a prop
   it("writes nothing on a GET of a proposal's address carrying a decision's form, its fields and its headers", async () => {
     const { store, own } = await deciding();
     const before = keptIn(store);
-    const answer = await ask(`${own}/conferir/${encodeURIComponent(ids.gravel)}?${formOf()}`, {
+    const answer = await ask(`${own}/conferir/${codeOf(ids.gravel)}?${formOf()}`, {
       headers: fromPage(own),
       body: [formOf()],
     });
@@ -1072,11 +1074,11 @@ describe("accept-decide-nothing-else-writes: only a POST of a decision to a prop
     const { store, own } = await deciding();
     const before = keptIn(store);
     const paths = fc.oneof(
-      fc.constantFrom("/", "/conferir", ...Object.values(ids).map((id) => `/conferir/${encodeURIComponent(id)}`)),
+      fc.constantFrom("/", "/conferir", ...Object.values(ids).map((id) => `/conferir/${codeOf(id)}`)),
       fc.webPath(),
     );
     const queries = fc.oneof(
-      fc.constantFrom("", `?${formOf()}`, `?tipo=itens&feito=${encodeURIComponent(ids.gravel)}&acao=confirmar`),
+      fc.constantFrom("", `?${formOf()}`, `?tipo=itens&feito=${codeOf(ids.gravel)}&acao=confirmar`),
       fc.webQueryParameters().map((query) => `?${query}`),
     );
 

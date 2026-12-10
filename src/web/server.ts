@@ -117,7 +117,7 @@ async function answerTo(
     };
     const decision = request.method === "POST" ? decisionAt(pathname) : undefined;
     if (decision !== undefined) {
-      return await decisionAnswerTo(request, { host, encoded: decision, query: search, at: now }, store, view);
+      return await decisionAnswerTo(request, { host, code: decision, query: search, at: now }, store, view);
     }
     return await respond(store.read(), view, { method: String(request.method), path: pathname, query: search });
   } catch {
@@ -132,11 +132,11 @@ async function answerTo(
  */
 async function decisionAnswerTo(
   request: IncomingMessage,
-  asked: { readonly host: string; readonly encoded: string; readonly query: string; readonly at: string },
+  asked: { readonly host: string; readonly code: string; readonly query: string; readonly at: string },
   store: Store,
   view: View,
 ): Promise<Response> {
-  const { host, encoded, query, at } = asked;
+  const { host, code, query, at } = asked;
   const { origin, "sec-fetch-site": fetchSite, "content-type": contentType } = request.headers;
   const unread = refusedUnread({ host, origin, fetchSite, contentType });
   if (unread !== undefined) {
@@ -146,7 +146,7 @@ async function decisionAnswerTo(
   if (body === undefined) {
     return tooLarge;
   }
-  const form = askedOf({ encoded, query, body }, view.keys.secret, at);
+  const form = askedOf({ code, query, body }, view.keys.secret, at);
   if (!form.ok) {
     return form.refusal;
   }

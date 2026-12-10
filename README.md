@@ -50,8 +50,9 @@ out.
 
 ## Seeing it
 
-`npm run demo` serves the page of an invented job, with what was received and paid for it and its receipts, at <http://127.0.0.1:4320/obras/Reforma%20da%20cozinha>, under the
-list of jobs at <http://127.0.0.1:4320/obras>, with the fonts `npm run serve` uses. The
+`npm run demo` serves the page of an invented job, with what was received and paid for it and its receipts, at
+<http://127.0.0.1:4320/obras/3a7520526ea4e980e9d35c9af1798236>, under the list of jobs at <http://127.0.0.1:4320/obras>,
+with the fonts `npm run serve` uses. The
 data is made up, lives in memory and is gone when the program stops. The interface is in Portuguese.
 
 `npm run check:saldo [-- from to]` tries the bank connector on the [Saldo](docs/design.md#contracts-with-the-sources)
@@ -188,7 +189,10 @@ receipts were recorded for it and their total, and opens the page of each: the r
 recent first, with their total and a link to each document, and how many items read for it still wait in *A conferir*;
 with `--business` it shows above them what that business received and paid for the job, and without it says how to see
 that. Confirming an item in *A conferir* puts it in its job, linked from there as *Ver na obra*, and undoing it takes it
-out. The stylesheet and its fonts, IBM Plex Sans and IBM Plex
+out. No address holds a name, a job's name, an identifier or an id, since addresses end up in the browser's history: a
+proposal, an entry of *Pessoas* and a job are named in their address by a code, the first 32 hexadecimal characters of
+the SHA-256 of its id, its key or its name, worked out each time and kept nowhere; an address that held a name before
+is not found. The stylesheet and its fonts, IBM Plex Sans and IBM Plex
 Mono, which it reads once at start from the packages `@fontsource/ibm-plex-sans` and `@fontsource/ibm-plex-mono`, come
 from the application itself: a page asks no other machine for anything. It reaches neither wacli nor OpenAI, and
 stops with Ctrl-C. It listens on 127.0.0.1 only, but any program of the machine can reach that address, read what it

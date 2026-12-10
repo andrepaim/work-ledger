@@ -5,7 +5,6 @@ import {
   documentRoles,
   type EntryFilter,
   entryFilters,
-  entryOf,
   identifiersIn,
   inListOrder,
   lastDay,
@@ -27,18 +26,18 @@ import { formatDay } from "./format.ts";
 import { amount, escapeHtml, icon } from "./markup.ts";
 import { figures, movementsTable, noMovement } from "./money-page.ts";
 import { chooseDays, figuresOf } from "./money-period.ts";
-import { entryPath, peopleAddress } from "./people-query.ts";
+import { entryCoded, entryPath, peopleAddress } from "./people-query.ts";
 import { notValidLine, periodControl } from "./period-control.ts";
 import type { PeriodQuery } from "./period-query.ts";
-import { reviewAddress } from "./review-query.ts";
+import { proposalCode, reviewAddress } from "./review-query.ts";
 import { appearanceCards, identifierWords } from "./review-questions.ts";
 import type { Page } from "./shell.ts";
 
 // Pessoas, in Portuguese: everyone the business deals with as the engine finds them, and one entry's page with where it
 // appears, its money at the bank and its documents. Read only, with no form. Only what the engine can tell is shown:
 // no balance, agreement, role or timeline. Every name comes from the records and goes through `escapeHtml`, and is only
-// ever the content of an element; a key is only ever in an address, through `encodeURIComponent` and escaped, and an
-// id, a person's or a chat sender's, is never shown.
+// ever the content of an element; an entry's address holds the code of its key, and neither a key nor an id, a
+// person's or a chat sender's, is ever shown.
 
 /** Each filter of the list, as its chip names it. */
 const chipLabels: Readonly<Record<EntryFilter, string>> = {
@@ -129,7 +128,7 @@ function row(entry: Someone, waiting: readonly Waiting[]): string {
   const asking = touching(waiting, entry).length;
   return (
     `<tr class="link" role="row"><td class="who" role="cell"><span class="person">${avatar(entry, "")}` +
-    `<span class="person-text"><a href="${escapeHtml(entryPath(entry))}">${shownName(entry)}</a>` +
+    `<span class="person-text"><a href="${entryPath(entry)}">${shownName(entry)}</a>` +
     `<span class="status">${statusOf(entry)}</span></span></span></td>` +
     `<td class="where" role="cell">${whereWords(seen)}</td>` +
     `${moneyCell(seen.bank?.cameIn, "in")}${moneyCell(seen.bank?.wentOut, "out")}` +
@@ -187,12 +186,12 @@ function unidentifiedLine({ messages, movements, parties }: Appearances["unident
 }
 
 /**
- * The page of the entry whose key is `key`, with its money in the period `query` asks for; none when no entry has that
- * key now.
+ * The page of the first entry, in the order of everyone, whose code is `code`, with its money in the period `query`
+ * asks for; none when no entry has that code now.
  */
-export function entryPage(records: Records, key: string, query: PeriodQuery): Page | undefined {
+export function entryPage(records: Records, code: string, query: PeriodQuery): Page | undefined {
   const { entries, waiting } = everyoneIn(records);
-  const entry = entryOf(entries, key);
+  const entry = entryCoded(entries, code);
   if (entry === undefined) {
     return undefined;
   }
@@ -220,7 +219,7 @@ function unconfirmed(entry: Someone, waiting: readonly Waiting[]): string {
   const answer =
     first === undefined
       ? ""
-      : ` <a href="${escapeHtml(reviewAddress(undefined, first.proposal.id))}">Responder em A conferir</a>`;
+      : ` <a href="${reviewAddress(undefined, proposalCode(first.proposal))}">Responder em A conferir</a>`;
   return `<p class="unconfirmed">Estes registros ainda não foram confirmados como uma pessoa.${answer}</p>`;
 }
 

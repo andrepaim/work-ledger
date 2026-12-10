@@ -1,6 +1,7 @@
 import type { Item, Ledger } from "../core/ledger.ts";
 import type { Centavos } from "../core/money.ts";
 import { type Flow, type JobItems, type JobTotals, jobItems, jobs } from "../core/totals.ts";
+import { addressCode } from "./address-code.ts";
 import { documentPath } from "./document-pages.ts";
 import { formatDay } from "./format.ts";
 import { amount, escapeHtml, icon } from "./markup.ts";
@@ -8,12 +9,12 @@ import { reviewAddress } from "./review-query.ts";
 import type { Page } from "./shell.ts";
 
 // The pages of the jobs, in Portuguese. Everything that comes from the data, a job, a supplier or a description, goes
-// through `escapeHtml` before it enters a page, and is only ever the content of an element; a job's name in an address
-// goes through `encodeURIComponent` too.
+// through `escapeHtml` before it enters a page, and is only ever the content of an element; a job's address holds the
+// code of its name, never the name.
 
-/** The address of a job's page. */
+/** The address of a job's page: `/obras/` and the code of its name. */
 export function jobPath(job: string): string {
-  return `/obras/${encodeURIComponent(job)}`;
+  return `/obras/${addressCode(job)}`;
 }
 
 /**
@@ -32,8 +33,7 @@ export function jobsPage(ledger: Ledger): Page {
 function jobRow(job: string, { items, total }: JobItems): string {
   const line = items.length === 0 ? "" : `<span class="sub">${receipts(items.length)} · ${amount(total)}</span>`;
   return (
-    `<li><a href="${escapeHtml(jobPath(job))}"><span class="job">${escapeHtml(job)}${line}</span>` +
-    `${icon("right")}</a></li>`
+    `<li><a href="${jobPath(job)}"><span class="job">${escapeHtml(job)}${line}</span>` + `${icon("right")}</a></li>`
   );
 }
 

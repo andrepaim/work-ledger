@@ -10,6 +10,7 @@ import { failedFile, readFile } from "../core/reading-support.ts";
 import { ledgerOf } from "../core/support.ts";
 import { bankOf, invented, recordsWith } from "./money-support.ts";
 import {
+  codeOf,
   contents,
   forwarded,
   gravel,
@@ -157,7 +158,7 @@ const proposalOf = (id: string, changes: readonly Change[]): Proposal => ({
 /** The pages of A conferir the records of `recordsHolding` give: the queue, the gravel's item first, and who is who. */
 const reviewPaths = [
   "/conferir",
-  ...["new", "recorded", "unrecorded"].map((id) => `/conferir/${encodeURIComponent(`who-is-who:${id}`)}`),
+  ...["new", "recorded", "unrecorded"].map((id) => `/conferir/${codeOf(`who-is-who:${id}`)}`),
 ];
 
 /** The list of documents, the page of each of the two, and the pages of A conferir, as served for `records`. */
@@ -174,10 +175,8 @@ async function pagesOf(records: Records): Promise<readonly string[]> {
 
 const tagsOf = (page: string) => page.match(/<[^>]*>/g);
 
-/** The address of the contractor's page under Pessoas, as an attribute writes it. */
-const contractorPath = asText(
-  `/pessoas/${encodeURIComponent('n:{"kind":"chat-sender","source":"wacli","value":"5500000000001@s.whatsapp.net"}')}`,
-);
+/** The address of the contractor's page under Pessoas: the code of the key of their entry. */
+const contractorPath = `/pessoas/${codeOf('n:{"kind":"chat-sender","source":"wacli","value":"5500000000001@s.whatsapp.net"}')}`;
 
 /** Text that is not blank and at most `longest` long, often full of the characters markup gives a meaning to. */
 const someText = (longest: number) =>
@@ -326,7 +325,7 @@ describe("accept-pages-show-text-as-text: what a reading, a message or a proposa
     }
   });
 
-  it("shows any text in every field as itself, leaving the page's markup and attributes but a sender's address as they are", async () => {
+  it("shows any text in every field as itself, leaving the page's markup and attributes but the code in a sender's address as they are", async () => {
     const neutral = await pagesOf(recordsHolding(everyText("x")));
 
     await fc.assert(
@@ -343,8 +342,12 @@ describe("accept-pages-show-text-as-text: what a reading, a message or a proposa
   });
 });
 
-/** The tags of a page, each address of a page under Pessoas, which holds an entry's key, made one. */
-const senderTagsOf = (page: string) => tagsOf(page.replace(/ href="\/pessoas\/[^"?]*/g, ' href="/pessoas/…'));
+/**
+ * The tags of a page, each address of a page under Pessoas, which holds the code of an entry's key and maybe a period,
+ * made one but for its period.
+ */
+const senderTagsOf = (page: string) =>
+  tagsOf(page.replace(/ (href|action)="\/pessoas\/[0-9a-f]{32}(?=["?])/g, ' $1="/pessoas/…'));
 
 /** Every text the pages of Pessoas show from the records: a person's name, a sender's, a counterparty's, a party's. */
 type PeopleTexts = {
@@ -437,7 +440,9 @@ describe("accept-pages-show-text-as-text: what the records hold is shown on the 
       sender: "<em>sicrano</em>",
     });
 
-    expect(list).toContain(`<span class="person-text"><a href="/pessoas/p%3Aperson%3Arecorded">${written}</a>`);
+    expect(list).toContain(
+      `<span class="person-text"><a href="/pessoas/${codeOf("p:person:recorded")}">${written}</a>`,
+    );
     expect(list).toContain('">&quot;&gt;&lt;iframe src=&quot;//elsewhere.example&quot;&gt;</a>');
     expect(list).toContain('">&lt;img src=x onerror=alert(1)&gt;</a>');
     expect(list).toContain('">Remetente sem nome</a>');
@@ -448,7 +453,7 @@ describe("accept-pages-show-text-as-text: what the records hold is shown on the 
     }
   });
 
-  it("shows any text as itself, leaving the pages' markup as it is but an entry's address and a circle's tint", async () => {
+  it("shows any text as itself, leaving the pages' markup as it is but the code in an entry's address and a circle's tint", async () => {
     const neutral = await peoplePagesOf({
       personName: "x",
       senderName: "y",
@@ -616,8 +621,8 @@ async function jobPagesOf(texts: ItemTexts): Promise<readonly string[]> {
     ...recordsOf({ proposals: [confirmed, itemProposal(proposedItem(contents.sand, { job: texts.job }))] }),
     ledger: ledgerOf([], [], [], [item]),
   };
-  const id = encodeURIComponent(confirmed.id);
-  const addresses = ["/obras", `/obras/${encodeURIComponent(texts.job)}`, `/conferir/${id}`, `/conferir?feito=${id}`];
+  const code = codeOf(confirmed.id);
+  const addresses = ["/obras", `/obras/${codeOf(texts.job)}`, `/conferir/${code}`, `/conferir?feito=${code}`];
   const answers = await Promise.all(
     addresses.map((address) => {
       const [path = "", query = ""] = address.split(/(?=\?)/);
@@ -635,8 +640,8 @@ async function jobPagesOf(texts: ItemTexts): Promise<readonly string[]> {
   return answers.map(({ body }) => String(body));
 }
 
-/** The tags of a page, each address of a job's page, which holds the job, made one. */
-const jobTagsOf = (page: string) => tagsOf(page.replace(/ href="\/obras\/[^"]*"/g, ' href="/obras/…"'));
+/** The tags of a page, each address of a job's page, which holds the code of the job's name, made one. */
+const jobTagsOf = (page: string) => tagsOf(page.replace(/ href="\/obras\/[0-9a-f]{32}"/g, ' href="/obras/…"'));
 
 describe("accept-pages-show-text-as-text: what an item holds is shown on the jobs' pages as text, never as markup", () => {
   it("shows markup in a job, a supplier and a description as the text it is", async () => {
@@ -645,7 +650,7 @@ describe("accept-pages-show-text-as-text: what an item holds is shown on the job
       supplierName: "<u>Depósito</u>",
       description: '"><iframe src="//elsewhere.example">',
     });
-    const link = "/obras/%3Cscript%3Ealert(%22x%22)%3C%2Fscript%3E%20%26%20&#39;co&#39;";
+    const link = `/obras/${codeOf(hostile)}`;
 
     expect(list).toContain(`<li><a href="${link}"><span class="job">${written}<span class="sub">1 recibo`);
     expect(job).toContain(`<h1>${written}</h1>`);
@@ -678,9 +683,7 @@ describe("accept-pages-show-text-as-text: what an item holds is shown on the job
         expect(pages[1]).toContain(`<td class="who" role="cell">${asText(itemTexts.supplierName)}</td>`);
         expect(pages[1]).toContain(`<td class="desc" role="cell">${asText(itemTexts.description)}</td>`);
         for (const page of pages.slice(2)) {
-          expect(page).toContain(
-            `<a class="to-job" href="${asText(`/obras/${encodeURIComponent(itemTexts.job)}`)}">Ver na obra</a>`,
-          );
+          expect(page).toContain(`<a class="to-job" href="/obras/${codeOf(itemTexts.job)}">Ver na obra</a>`);
         }
       }),
     );

@@ -17,7 +17,7 @@ import {
 import type { Response, View } from "../../src/web/respond.ts";
 import { owed } from "../core/support.ts";
 import { week } from "./money-support.ts";
-import { contents, friday, holding, itemProposal, keys, mainOf, proposedItem } from "./support.ts";
+import { codeOf, contents, friday, holding, itemProposal, keys, mainOf, proposedItem } from "./support.ts";
 
 // Decisions sent from A conferir, worked out without a socket: over the invented Friday's documents and the bank's
 // invented week, with proposals of every form made of invented names, numbers and changes.
@@ -102,7 +102,8 @@ const form = (acao: string, fields: { versao?: string; pedido?: string; chave?: 
     ["acao", acao],
   ]);
 
-const posted = (id: string, bytes: Uint8Array, query = "") => ({ encoded: encodeURIComponent(id), query, body: bytes });
+/** The form `bytes` sent with `query` to the address of the proposal `id`, which holds its code. */
+const posted = (id: string, bytes: Uint8Array, query = "") => ({ code: codeOf(id), query, body: bytes });
 
 /** What the form `bytes` sent to the proposal `id` asks, the secret being the tests'. */
 const ask = (id: string, bytes: Uint8Array, query = "") => askedOf(posted(id, bytes, query), keys.secret, at);
@@ -123,6 +124,7 @@ const malformed = { status: 400, type: "text/plain; charset=utf-8", body: "Pedid
 
 describe("accept-decide-only-from-own-page: a decision is taken only from the application's own page", () => {
   it("takes a POST to a proposal's address as a decision, and nothing else", () => {
+    expect(decisionAt(`/conferir/${codeOf(ids.pair)}`)).toBe(codeOf(ids.pair));
     expect(decisionAt("/conferir/who-is-who%3Apair")).toBe("who-is-who%3Apair");
     expect(decisionAt("/conferir/")).toBe("");
     for (const path of ["/conferir", "/", "/obras/conferir/x", "/conferirx/a", "/documentos/x"]) {
@@ -238,7 +240,7 @@ describe("accept-decide-request-limits: a decision is a small form with the bar'
     expect(tooLarge).toEqual({ status: 413, type: "text/plain; charset=utf-8", body: "Pedido grande demais." });
   });
 
-  it("reads each button's acao as its action, the version, the id of the request, the proposal and the kind listed", () => {
+  it("reads each button's acao as its action, the version, the id of the request, the proposal's code and the kind listed", () => {
     for (const [acao, action] of [
       ["confirmar", "confirm"],
       ["recusar", "reject"],
@@ -247,7 +249,7 @@ describe("accept-decide-request-limits: a decision is a small form with the bar'
     ] as const) {
       expect(ask(ids.pair, form(acao, { versao: "7", pedido: "pedido-a" }), "?tipo=pessoas")).toEqual({
         ok: true,
-        value: { proposal: ids.pair, filter: "people", id: "pedido-a", expectedVersion: 7, action, at },
+        value: { code: codeOf(ids.pair), filter: "people", id: "pedido-a", expectedVersion: 7, action, at },
       });
     }
   });
@@ -267,7 +269,7 @@ describe("accept-decide-request-limits: a decision is a small form with the bar'
     ]);
 
     expect(asked(ids.gravel, bytes)).toEqual({
-      proposal: ids.gravel,
+      code: codeOf(ids.gravel),
       filter: undefined,
       id: "primeiro",
       expectedVersion: 2,
@@ -348,11 +350,13 @@ describe("accept-decide-request-limits: a decision is a small form with the bar'
     ).toEqual({ ok: false, refusal: malformed });
   });
 
-  it("names no proposal when its address cannot be decoded", () => {
-    expect(askedOf({ encoded: "%E0%A4%A", query: "", body: form("confirmar") }, keys.secret, at)).toMatchObject({
-      ok: true,
-      value: { proposal: undefined },
-    });
+  it("takes what follows /conferir/ as the code of the proposal, as it is, decoding nothing", () => {
+    for (const code of ["%E0%A4%A", "who-is-who%3Apair", codeOf(ids.pair)]) {
+      expect(askedOf({ code, query: "", body: form("confirmar") }, keys.secret, at)).toMatchObject({
+        ok: true,
+        value: { code },
+      });
+    }
   });
 
   it("reads a body that is not UTF-8 as nothing it knows", () => {
@@ -452,11 +456,21 @@ describe("accept-decide-writes-once: a decision is the engine's, taken against t
     });
   });
 
-  it("decides nothing for an address that cannot be decoded", () => {
+  it("decides nothing for a code no proposal has, the id of a proposal or its id through encodeURIComponent among them", () => {
     const before = records();
-    const value = { ...asked(ids.gravel, form("confirmar")), proposal: undefined };
+    for (const code of [ids.gravel, encodeURIComponent(ids.gravel), codeOf("nada")]) {
+      const value = { ...asked(ids.gravel, form("confirmar")), code };
 
-    expect(decided(before, value)).toEqual({ ok: false, refusal: { records: before, reason: "unknown" } });
+      expect(decided(before, value)).toEqual({ ok: false, refusal: { records: before, reason: "unknown" } });
+    }
+  });
+
+  it("decides the proposal whose code the address gives, the command carrying its id", () => {
+    const before = records();
+    const value = asked(ids.pair, form("recusar"));
+    const engine = decide(before, commandOf(value, ids.pair));
+
+    expect(decided(before, value)).toEqual({ ok: true, value: engine.ok && { ...before, ...engine.value } });
   });
 
   it("passes on the engine's refusal, with the records as they were: a stale version, a state that allows it no more, a change refused", () => {
@@ -482,7 +496,7 @@ const answerTo = (before: Records, id: string, bytes: Uint8Array, query = "") =>
   return decisionAnswer(decided(before, value), value, view());
 };
 
-const address = (id: string) => encodeURIComponent(id);
+const address = codeOf;
 
 describe("accept-decide-answers: after a decision the browser goes on to the next proposal; a refusal shows the proposal again", () => {
   it("sends the browser on to the proposal that follows the decided one, saying which was decided", () => {
@@ -553,6 +567,26 @@ describe("accept-decide-answers: after a decision the browser goes on to the nex
     expect(answer).toMatchObject({ status: 404, type: "text/html; charset=utf-8" });
     expect(answer.body).toContain("<h1>Página não encontrada</h1>");
     expect(answer.body).toContain('<span class="count"><span class="sr-only">, </span>6</span>');
+  });
+
+  it("answers an address that is no proposal's code with the page not found, the old address of a proposal among them, writing nothing", () => {
+    const code = codeOf(ids.gravel);
+    for (const sent of [
+      encodeURIComponent(ids.gravel),
+      ids.gravel,
+      code.toUpperCase(),
+      code.slice(0, 31),
+      `${code}0`,
+      `${code}/`,
+      "",
+      codeOf("nada"),
+    ]) {
+      const value = askedOf({ code: sent, query: "", body: form("confirmar") }, keys.secret, at);
+      const outcome = value.ok ? decided(records(), value.value) : undefined;
+
+      expect(outcome).toMatchObject({ ok: false, refusal: { reason: "unknown", records: records() } });
+      expect(value.ok && outcome && decisionAnswer(outcome, value.value, view())).toMatchObject({ status: 404 });
+    }
   });
 
   /** The alert of the detail of `answer`, as the page shows it. */
@@ -648,7 +682,7 @@ const decidable = new Set<string>([ids.gravel, ids.pair, ids.taken, ids.quote, i
 /** A request's every part as the server reads it, then decided as the server decides it, on `before`. */
 function served(
   before: Records,
-  request: { readonly sender: Sender; readonly encoded: string; readonly query: string; readonly body: Uint8Array },
+  request: { readonly sender: Sender; readonly code: string; readonly query: string; readonly body: Uint8Array },
 ): { readonly after: Records; readonly answer: Response } {
   const unread = refusedUnread(request.sender);
   if (unread !== undefined) {
@@ -679,7 +713,7 @@ describe("accept-decide-only-from-own-page: whatever is sent, only a decision fr
         fetchSite: fc.option(someField(["same-origin", "cross-site", "same-site", "none"]), { nil: undefined }),
         contentType: fc.option(someField(["application/x-www-form-urlencoded", "text/plain"]), { nil: undefined }),
       }),
-      encoded: fc.oneof(fc.constantFrom(...known).map(encodeURIComponent), fc.string()),
+      code: fc.oneof(fc.constantFrom(...known).map(codeOf), fc.constantFrom(...known), fc.string()),
       query: fc.oneof(fc.constantFrom("", "?tipo=itens", "?tipo=pessoas"), fc.string()),
       body: fc.oneof(
         fc
@@ -709,8 +743,9 @@ describe("accept-decide-only-from-own-page: whatever is sent, only a decision fr
         const fields = new URLSearchParams(new TextDecoder().decode(sent.body));
         expect(sent.sender.origin).toBe(`http://${sent.sender.host}`);
         expect(fields.get("chave")).toBe(keys.secret);
-        expect(value.ok && decidable.has(String(value.value.proposal))).toBe(true);
-        const engine = value.ok ? decide(before, commandOf(value.value, String(value.value.proposal))) : undefined;
+        const id = known.find((each) => value.ok && codeOf(each) === value.value.code);
+        expect(decidable.has(String(id))).toBe(true);
+        const engine = value.ok ? decide(before, commandOf(value.value, String(id))) : undefined;
         expect(engine?.ok).toBe(true);
         expect(after).toEqual(engine?.ok ? { ...before, ...engine.value } : undefined);
       }),

@@ -509,7 +509,8 @@ The prototype is one page that keeps everything in memory. The product is the lo
 - **Pages with addresses.** Each screen is a page: `/` is *Hoje*, then `/conferir`, `/pessoas` and one person under it,
   `/combinados` and one under it, `/dinheiro`, `/agenda`, `/fontes`, `/perfil`, `/pergunta`. What the prototype kept in
   memory (the person opened, the tab, the period, the filters, the question) is in the address, so any view can be
-  reloaded, kept as a bookmark and opened in a second window.
+  reloaded, kept as a bookmark and opened in a second window. What names a person, a question or a job in an address is a
+  code, never their name, a number or an id: an address ends up in the browser's history.
 - **Complete without a script.** Every page is whole and every decision can be made with scripts off: navigation is
   links, a decision is a form. One small script of the application's own, served by it, may make what is already there
   quicker: the evidence as a drawer over the page instead of a page of its own, the keys of the queue, results while

@@ -6,7 +6,7 @@ import type { Records } from "../../src/store/rows.ts";
 import type { Fonts } from "../../src/web/fonts.ts";
 import { type Response, respond } from "../../src/web/respond.ts";
 import { week } from "./money-support.ts";
-import { contents, friday, gif, holding, jpeg, keys, pdf, png, proposedItem } from "./support.ts";
+import { codeOf, contents, friday, gif, holding, jpeg, keys, pdf, png, proposedItem } from "./support.ts";
 
 // The records, files and fonts here are invented: the demonstration's ledger with the invented Friday's documents and
 // the invented week at the bank, a few bytes that start as a PNG, a JPEG, a PDF or a GIF, and five runs of bytes
@@ -130,21 +130,23 @@ describe("accept-nothing-from-outside: a page asks no other machine for anything
         "/",
         "/?periodo=outro",
         "/obras",
-        "/obras/Reforma%20da%20cozinha",
-        "/obras/cozinha",
+        `/obras/${codeOf("Reforma da cozinha")}`,
+        `/obras/${codeOf("cozinha")}`,
         "/conferir",
         "/conferir?tipo=pessoas",
-        `/conferir/${encodeURIComponent(whoIsWho.id)}`,
+        `/conferir/${codeOf(whoIsWho.id)}`,
         "/pessoas",
         "/pessoas?mostrar=banco",
-        `/pessoas/${encodeURIComponent('n:{"kind":"name","value":"cliente inventado"}')}?periodo=semana`,
+        `/pessoas/${codeOf('n:{"kind":"name","value":"cliente inventado"}')}?periodo=semana`,
       ]),
     );
     expect(
       [...pages.values()].filter((page) => page.includes('<form class="q-actions" method="post"')).length,
     ).toBeGreaterThan(0);
-    expect(pages.get("/obras/cozinha")).toContain(`<a href="/documentos/${contents.sand}">Ver documento 2</a>`);
-    expect(pages.get("/obras/cozinha")).toContain('<a href="/conferir?tipo=itens">Ver em A conferir</a>');
+    expect(pages.get(`/obras/${codeOf("cozinha")}`)).toContain(
+      `<a href="/documentos/${contents.sand}">Ver documento 2</a>`,
+    );
+    expect(pages.get(`/obras/${codeOf("cozinha")}`)).toContain('<a href="/conferir?tipo=itens">Ver em A conferir</a>');
     for (const [path, page] of pages) {
       for (const address of addressesIn(page)) {
         expect([path, ownAddress(address)]).toEqual([path, true]);

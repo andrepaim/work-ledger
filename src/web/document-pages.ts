@@ -49,7 +49,7 @@ export function sendersOf(records: Records): Senders {
         : entryHolding(entries, { kind: "chat-sender", source: message.source, value: message.sender });
     const recorded = entry?.as === "person" ? entry.person.name : undefined;
     const name = escapeHtml(message.senderName ?? (message.fromOwner ? "Você" : recorded) ?? "Remetente sem nome");
-    return entry === undefined ? name : `<a class="sender" href="${escapeHtml(entryPath(entry))}">${name}</a>`;
+    return entry === undefined ? name : `<a class="sender" href="${entryPath(entry)}">${name}</a>`;
   };
 }
 

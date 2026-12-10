@@ -5,17 +5,18 @@ import { type Command, decide, type Proposal, type ProposalRefusal } from "../co
 import { questionOf } from "../core/review.ts";
 import { waitingKindOf, waits } from "../core/waiting.ts";
 import type { Records } from "../store/rows.ts";
-import { after, decoded, frameOf, notFound, page, type Response, type View } from "./respond.ts";
+import { after, frameOf, notFound, page, type Response, type View } from "./respond.ts";
 import { type FormAction, formActions, reviewPage, undoAction, undoRefusalWords } from "./review-page.ts";
-import { type ReviewFilter, reviewAddress, reviewFilterOf } from "./review-query.ts";
+import { proposalCode, proposalCoded, type ReviewFilter, reviewAddress, reviewFilterOf } from "./review-query.ts";
 import { answerWords } from "./review-questions.ts";
 
 // A decision sent from A conferir: a POST of the bar's form, or of the form that undoes the last decision, to the
-// proposal's own address. It is taken only from the application's own page, told by the headers the browser sends and
-// by the secret of this run the form carries, and only for a proposal this screen can decide; it is decided against
-// the version the page showed, under the id of the page's request, so the same form sent twice is one decision. This
-// module only works out answers: the server reads the headers and the body, and runs `decided` in one transaction of
-// the store.
+// proposal's own address, which holds its code, never its id. It is taken only from the application's own page, told
+// by the headers the browser sends and by the secret of this run the form carries, and only for a proposal this screen
+// can decide; it is decided against the version the page showed, under the id of the page's request, so the same form
+// sent twice is one decision. This module only works out answers: the server reads the headers and the body, and runs
+// `decided` in one transaction of the store; the command it decides carries the proposal's id, which the code is only
+// looked up by.
 
 const plain = "text/plain; charset=utf-8";
 
@@ -28,7 +29,7 @@ export const bodyLimit = 4096;
 /** The answer to a body longer than `bodyLimit`. */
 export const tooLarge: Response = { status: 413, type: plain, body: "Pedido grande demais." };
 
-/** The id, as the address writes it, of the proposal a POST to `path` decides; none for any other path. */
+/** The code, as the address writes it, of the proposal a POST to `path` decides; none for any other path. */
 export function decisionAt(path: string): string | undefined {
   return after(path, "/conferir/");
 }
@@ -62,11 +63,11 @@ export function refusedUnread(sender: Sender): Response | undefined {
 }
 
 /**
- * What a decision asks: the proposal its address names, when that can be decoded, what the page listed, which the
- * address keeps, and the decision, made under the id the form gives, at the instant the server's clock said.
+ * What a decision asks: the code of the proposal its address names, what the page listed, which the address keeps, and
+ * the decision, made under the id the form gives, at the instant the server's clock said.
  */
 export type Asked = {
-  readonly proposal: string | undefined;
+  readonly code: string;
   readonly filter: ReviewFilter | undefined;
   readonly id: string;
   readonly expectedVersion: number;
@@ -74,8 +75,8 @@ export type Asked = {
   readonly at: string;
 };
 
-/** A POST to a proposal's address, as the server read it: the id as the address writes it, the query and the body. */
-export type Posted = { readonly encoded: string; readonly query: string; readonly body: Uint8Array };
+/** A POST to a proposal's address, as the server read it: the code the address gives, the query and the body. */
+export type Posted = { readonly code: string; readonly query: string; readonly body: Uint8Array };
 
 /**
  * What the form of `posted` asks, each field by its first value; refused, before any field is used, when its `chave`
@@ -95,7 +96,7 @@ export function askedOf(posted: Posted, secret: string, at: string): Outcome<Ask
     return refused({ status: 400, type: plain, body: "Pedido malformado." });
   }
   return accepted({
-    proposal: decoded(posted.encoded),
+    code: posted.code,
     filter: reviewFilterOf(posted.query),
     id,
     expectedVersion: Number(version),
@@ -111,8 +112,8 @@ function sameSecret(given: string, secret: string): boolean {
 }
 
 /**
- * Why a decision was not taken, with the records as they are kept: no proposal has the id; the proposal is not one this
- * screen can decide; or the engine refused the decision, and why.
+ * Why a decision was not taken, with the records as they are kept: no proposal has the code; the proposal is not one
+ * this screen can decide; or the engine refused the decision, and why.
  */
 export type NotDecided = { readonly records: Records } & (
   | { readonly reason: "unknown" }
@@ -121,12 +122,12 @@ export type NotDecided = { readonly records: Records } & (
 );
 
 /**
- * The records after the decision `asked` on `records`, taken by the owner as `decide` takes it, an undo too; or,
- * changing nothing, why it was not taken. Only a proposal that this screen can decide, an item or who is who, is decided
- * or undone.
+ * The records after the decision `asked` on `records`, taken by the owner as `decide` takes it, an undo too, on the
+ * first proposal, in the order kept, whose code is the one asked, by its id; or, changing nothing, why it was not
+ * taken. Only a proposal that this screen can decide, an item or who is who, is decided or undone.
  */
 export function decided(records: Records, asked: Asked): Outcome<Records, NotDecided> {
-  const proposal = records.proposals.find(({ id }) => id === asked.proposal);
+  const proposal = proposalCoded(records.proposals, asked.code);
   if (proposal === undefined) {
     return refused({ records, reason: "unknown" });
   }
@@ -166,27 +167,29 @@ export function decisionAnswer(outcome: Outcome<Records, NotDecided>, asked: Ask
 /**
  * Where A conferir goes after an undo: to the proposal undone, which then waits, keeping the kind listed when it is the
  * proposal's, or every kind when it lists another kind or what was decided; the address names the proposal as done.
+ * Both name it by its code.
  */
 function undoneAddress(records: Records, asked: Asked): string {
-  const { proposal, filter } = asked;
-  const undone = records.proposals.find(({ id }) => id === proposal);
+  const { code, filter } = asked;
+  const undone = proposalCoded(records.proposals, code);
   const kept = undone !== undefined && waits(undone) && waitingKindOf(undone) === filter;
-  return reviewAddress(kept ? filter : undefined, proposal, proposal);
+  return reviewAddress(kept ? filter : undefined, code, code);
 }
 
 /**
  * Where A conferir goes after a decision: to the proposal that follows the decided one in the list of the kind asked
  * for as it was before deciding, the decided one being in it then; after the last, the first; with nothing else waiting
- * of that kind, the list itself. The address keeps the kind and names the decided proposal.
+ * of that kind, the list itself. The address keeps the kind and names the decided proposal, each proposal by its code.
  */
 function nextAddress(records: Records, asked: Asked): string {
-  const { proposal, filter } = asked;
+  const { code, filter } = asked;
+  const done = proposalCoded(records.proposals, code)?.id;
   const listed = records.proposals.filter(
-    (each) => (waits(each) || each.id === proposal) && (filter === undefined || waitingKindOf(each) === filter),
+    (each) => (waits(each) || each.id === done) && (filter === undefined || waitingKindOf(each) === filter),
   );
-  const index = listed.findIndex(({ id }) => id === proposal);
+  const index = listed.findIndex(({ id }) => id === done);
   const [next] = [...listed.slice(index + 1), ...listed.slice(0, index)];
-  return reviewAddress(filter, next?.id, proposal);
+  return reviewAddress(filter, next === undefined ? undefined : proposalCode(next), code);
 }
 
 /**

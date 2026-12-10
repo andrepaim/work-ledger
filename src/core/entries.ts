@@ -9,7 +9,7 @@ import { type Identifier, nameKey, sameIdentifier } from "./people.ts";
 import type { Waiting } from "./review.ts";
 import { identifierFields } from "./who-is-who.ts";
 
-// The entries of `everyone` as the list of people and one entry's page use them: the key that names each in an address,
+// The entries of `everyone` as the list of people and one entry's page use them: the key that is each one's identity,
 // what each holds, where it appears and how often, the order of the list and its filters, an entry's money at the bank,
 // its documents and the questions of who is who that touch it. Nothing here decides who is who.
 
@@ -35,9 +35,9 @@ export type EntryFilter = (typeof entryFilters)[number];
 export type DocumentRole = { readonly file: string; readonly asReceiver: boolean; readonly asPayer: boolean };
 
 /**
- * The key of an entry, which names it in an address: `p:` and the id of a person recorded; `n:` and the JSON of the
- * first identifier of an entry of nobody's; `a:` and the JSON of the identifier an ambiguous appearance is listed under;
- * each identifier's fields in the order kind, source, value. Among the entries `everyone` makes of the appearances
+ * The key of an entry, its identity among the entries, which holds names and identifiers: `p:` and the id of a person
+ * recorded; `n:` and the JSON of the first identifier of an entry of nobody's; `a:` and the JSON of the identifier an
+ * ambiguous appearance is listed under; each identifier's fields in the order kind, source, value. Among the entries `everyone` makes of the appearances
  * `appearancesOf` gives, no two have the same key: two people have two ids, two entries of nobody's share no
  * identifier, and an ambiguous appearance is always of the documents, each listed under an identifier of its own.
  */
@@ -50,11 +50,6 @@ export function keyOf(entry: Someone): string {
     case "ambiguous":
       return `a:${JSON.stringify(entry.appearance.identifiers[0], identifierFields)}`;
   }
-}
-
-/** The first of `entries` whose key is `key`, if any. */
-export function entryOf(entries: readonly Someone[], key: string): Someone | undefined {
-  return entries.find((entry) => keyOf(entry) === key);
 }
 
 /** The appearances of an entry: a person's, maybe none; an ambiguous one alone; or those joined as nobody's. */

@@ -7,7 +7,7 @@ import { stylesheet } from "../../src/web/stylesheet.ts";
 import { allocation, bought, owed, paid, reais } from "../core/support.ts";
 import { perTest } from "../per-test.ts";
 import { week } from "./money-support.ts";
-import { contents, friday, holding, itemProposal, keys, mainOf, png, proposedItem } from "./support.ts";
+import { codeOf, contents, friday, holding, itemProposal, keys, mainOf, png, proposedItem } from "./support.ts";
 
 // A conferir over the invented Friday: its files, what reading them gave, the bank's invented week, and proposals of
 // every kind and form made of invented names, numbers and changes.
@@ -127,8 +127,8 @@ const ask = (address: string, records: Records = queue(), method = "GET") => {
 const bodyAt = async (address: string, records?: Records) => String((await ask(address, records)).body);
 const mainAt = async (address: string, records?: Records) => mainOf(await bodyAt(address, records));
 
-/** The address of the proposal `id` in A conferir, with the query `query`. */
-const at = (id: string, query = "") => `/conferir/${encodeURIComponent(id)}${query}`;
+/** The address of the proposal `id` in A conferir, which holds the code of its id, with the query `query`. */
+const at = (id: string, query = "") => `/conferir/${codeOf(id)}${query}`;
 
 /** The detail of the page at `address`, without icons. */
 const detailAt = async (address: string, records?: Records) => {
@@ -705,7 +705,9 @@ describe("accept-no-raw-ids-on-screen: no page shows the id of a proposal, a per
     const records = nameless();
     const page = await mainAt(`/documentos/${contents.gravel}`, records);
 
-    expect(page).toContain('<strong><a class="sender" href="/pessoas/p%3Aperson%3Afulana">Fulana Exemplo</a></strong>');
+    expect(page).toContain(
+      `<strong><a class="sender" href="/pessoas/${codeOf("p:person:fulana")}">Fulana Exemplo</a></strong>`,
+    );
     expect(await mainAt("/pessoas", records)).toContain(">Remetente sem nome</a>");
   });
 });
@@ -775,21 +777,26 @@ describe("accept-review-decided-and-unknown: a decided proposal says how and whe
     );
   });
 
-  it("answers an id no proposal has, or one that cannot be decoded, with the page not found", async () => {
+  it("answers an address that is no proposal's code with the page not found, a proposal's id among them", async () => {
     for (const address of [
       "/conferir/nada",
       "/conferir/",
       "/conferir/%E0%A4%A",
-      "/conferir/mixed/",
-      "/conferir/MIXED",
+      "/conferir/mixed",
+      "/conferir/who-is-who:pair",
+      `/conferir/${encodeURIComponent("who-is-who:pair")}`,
+      at(codeOf("mixed")),
+      `${at("mixed")}/`,
+      `/conferir/${codeOf("mixed").toUpperCase()}`,
+      `/conferir/${codeOf("mixed").slice(0, 31)}`,
     ]) {
       const answer = await ask(address);
 
       expect(answer.status).toBe(404);
       expect(String(answer.body)).toContain("<title>Página não encontrada · Work Ledger</title>");
     }
-    expect((await ask("/conferir/mixed")).status).toBe(200);
-    expect((await ask("/conferir/who-is-who:pair")).status).toBe(200);
+    expect((await ask(at("mixed"))).status).toBe(200);
+    expect((await ask(at("who-is-who:pair"))).status).toBe(200);
   });
 });
 
@@ -965,7 +972,7 @@ describe("accept-decide-answers: the page after a decision says what was decided
 
   it("says the words of the button the last decision of the proposal named by feito records, then its question as a link, above the panes", async () => {
     const records = queue([decidedAs(item(), "confirmed", [pressed(item().id, "confirm")])]);
-    const main = await mainAt(`/conferir?tipo=itens&feito=${encodeURIComponent(item().id)}`, records);
+    const main = await mainAt(`/conferir?tipo=itens&feito=${codeOf(item().id)}`, records);
 
     expect(main).toContain(
       `</div>${doneLine("Decidido: Registrar.", at(item().id, "?tipo=itens"), itemQuestion)}<div class="queue">`,
@@ -976,7 +983,7 @@ describe("accept-decide-answers: the page after a decision says what was decided
   it("draws the check mark before the words", async () => {
     const records = queue([decidedAs(item(), "confirmed", [pressed(item().id, "confirm")])]);
 
-    expect(await bodyAt(`/conferir?feito=${encodeURIComponent(item().id)}`, records)).toContain(
+    expect(await bodyAt(`/conferir?feito=${codeOf(item().id)}`, records)).toContain(
       '<div class="done-line" role="status"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false">' +
         '<circle cx="12" cy="12" r="8.5"/><path d="m8.2 12.3 2.7 2.7 5-5.2"/></svg><span>Decidido',
     );
@@ -1030,7 +1037,7 @@ describe("accept-decide-answers: the page after a decision says what was decided
     for (const [proposal, said, question, undoable] of cases) {
       const records: Records = { ...queue([proposal]), people: [fulana, marina] };
 
-      expect(await mainAt(`/conferir?feito=${encodeURIComponent(proposal.id)}`, records)).toContain(
+      expect(await mainAt(`/conferir?feito=${codeOf(proposal.id)}`, records)).toContain(
         doneLine(said, at(proposal.id), question, undoable ? undoFormOf(proposal) : ""),
       );
     }
@@ -1039,7 +1046,7 @@ describe("accept-decide-answers: the page after a decision says what was decided
   it("works the words out from the records, whatever else the address says", async () => {
     const records = queue([decidedAs(item(), "rejected", [pressed(item().id, "reject")])]);
     const main = await mainAt(
-      `/conferir?feito=${encodeURIComponent(item().id)}&feito=nada&acao=confirmar&decidido=Registrar`,
+      `/conferir?feito=${codeOf(item().id)}&feito=nada&acao=confirmar&decidido=Registrar`,
       records,
     );
 
@@ -1066,13 +1073,13 @@ describe("accept-decide-answers: the page after a decision says what was decided
     for (const feito of [
       "?feito=",
       "?feito=nada",
-      `?feito=${encodeURIComponent(proposals.pair.id)}`,
-      `?feito=${encodeURIComponent(corrected.id)}`,
-      `?feito=${encodeURIComponent(byAnother.id)}`,
-      `?feito=${encodeURIComponent(rejectedThenCorrected.id)}`,
-      `?feito=${encodeURIComponent(decided.confirmed.id)}`,
-      `?feito=${encodeURIComponent(decided.rejected.id)}`,
-      `?feito=${encodeURIComponent(undecidable.id)}`,
+      `?feito=${codeOf(proposals.pair.id)}`,
+      `?feito=${codeOf(corrected.id)}`,
+      `?feito=${codeOf(byAnother.id)}`,
+      `?feito=${codeOf(rejectedThenCorrected.id)}`,
+      `?feito=${codeOf(decided.confirmed.id)}`,
+      `?feito=${codeOf(decided.rejected.id)}`,
+      `?feito=${codeOf(undecidable.id)}`,
     ]) {
       expect([feito, await bodyAt(`/conferir${feito}`, records)]).toEqual([feito, plain]);
     }
@@ -1085,7 +1092,7 @@ describe("accept-decide-answers: the page after a decision says what was decided
       proposals: [decidedAs(item(), "confirmed", [pressed(item().id, "confirm")])],
     };
 
-    expect(await mainAt(`/conferir?feito=${encodeURIComponent(item().id)}`, records)).toBe(
+    expect(await mainAt(`/conferir?feito=${codeOf(item().id)}`, records)).toBe(
       `<main id="conteudo"><h1 class="review-title">A conferir</h1>${decidedOnly(1)}` +
         `${doneLine("Decidido: Registrar.", at(item().id), itemQuestion)}` +
         '<div class="sheet panel"><div class="empty-state"><p class="title">Nada a conferir.</p></div></div></main>',
@@ -1136,7 +1143,7 @@ const restingOnGravel = (records: Records): Records => ({
 const gravelQuestion = `Registrar este recibo de R$${nbsp}480,00 em cozinha?`;
 
 /** The link from a confirmed item of the kitchen to the kitchen's page. */
-const seenInJob = '<a class="to-job" href="/obras/cozinha">Ver na obra</a>';
+const seenInJob = `<a class="to-job" href="/obras/${codeOf("cozinha")}">Ver na obra</a>`;
 
 describe("accept-undo-from-screen: the line of what was decided, and a decided proposal's page, offer Desfazer when the engine allows it", () => {
   it("ends the line of a confirmation, a rejection and a leaving for later with the form that undoes it, at the version now, keeping the filter", async () => {
@@ -1150,7 +1157,7 @@ describe("accept-undo-from-screen: the line of what was decided, and a decided p
       const done = keptOf(records, proposals.gravel.id);
       const toJob = action === "confirm" ? ` ${seenInJob}` : "";
 
-      expect(await mainAt(`/conferir?tipo=itens&feito=${encodeURIComponent(proposals.gravel.id)}`, records)).toContain(
+      expect(await mainAt(`/conferir?tipo=itens&feito=${codeOf(proposals.gravel.id)}`, records)).toContain(
         doneLine(said, href, gravelQuestion, `${toJob}${undoFormOf(done, href)}`),
       );
     }
@@ -1159,7 +1166,7 @@ describe("accept-undo-from-screen: the line of what was decided, and a decided p
   it("ends the line with no form when the engine refuses the undo, a record resting on what it recorded", async () => {
     const records = restingOnGravel(takenOn(queue(), proposals.gravel.id, "confirm"));
 
-    expect(await mainAt(`/conferir?feito=${encodeURIComponent(proposals.gravel.id)}`, records)).toContain(
+    expect(await mainAt(`/conferir?feito=${codeOf(proposals.gravel.id)}`, records)).toContain(
       doneLine("Decidido: Registrar.", at(proposals.gravel.id), gravelQuestion, ` ${seenInJob}`),
     );
   });
@@ -1218,7 +1225,7 @@ describe("accept-undo-from-screen: the line of what was decided, and a decided p
 
   it("says, once undone, that the question is back in the queue, from the records, and shows it waiting with its bar", async () => {
     const records = takenOn(takenOn(queue(), proposals.gravel.id, "confirm"), proposals.gravel.id, "undo");
-    const body = await bodyAt(`${at(proposals.gravel.id)}?feito=${encodeURIComponent(proposals.gravel.id)}`, records);
+    const body = await bodyAt(`${at(proposals.gravel.id)}?feito=${codeOf(proposals.gravel.id)}`, records);
     const main = mainOf(body);
 
     expect(main).toContain(
@@ -1240,9 +1247,7 @@ describe("accept-undo-from-screen: the line of what was decided, and a decided p
 
     const records = queue([confirmed]);
 
-    expect(await bodyAt(`/conferir?feito=${encodeURIComponent(confirmed.id)}`, records)).toBe(
-      await bodyAt("/conferir", records),
-    );
+    expect(await bodyAt(`/conferir?feito=${codeOf(confirmed.id)}`, records)).toBe(await bodyAt("/conferir", records));
   });
 
   it("says nothing of an undo by another, or of one this screen cannot decide", async () => {
@@ -1255,9 +1260,7 @@ describe("accept-undo-from-screen: the line of what was decided, and a decided p
       pressed(proposals.relink.id, "undo", "owner", "x"),
     ]);
     for (const proposal of [byAnother, undecidable]) {
-      expect(await mainAt(`/conferir?feito=${encodeURIComponent(proposal.id)}`, queue([proposal]))).not.toContain(
-        "done-line",
-      );
+      expect(await mainAt(`/conferir?feito=${codeOf(proposal.id)}`, queue([proposal]))).not.toContain("done-line");
     }
   });
 });
@@ -1308,7 +1311,7 @@ describe("accept-review-decided-list: Decididas lists what was decided, the most
     const undone = takenOn(takenOn(queue(), proposals.gravel.id, "confirm"), proposals.gravel.id, "undo");
     const waiting: Records = { ...queue(), proposals: Object.values(proposals) };
 
-    expect(await listAt(`/conferir${query}`, undone)).not.toContain(encodeURIComponent(proposals.gravel.id));
+    expect(await listAt(`/conferir${query}`, undone)).not.toContain(codeOf(proposals.gravel.id));
     expect(await mainAt("/conferir", waiting)).not.toContain("decididas");
   });
 });

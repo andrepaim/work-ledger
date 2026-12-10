@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { AttachmentRecord, Message, MessageObservation } from "../../src/core/conversation.ts";
 import type { ReadingRecord } from "../../src/core/kept-readings.ts";
 import type { Item } from "../../src/core/ledger.ts";
@@ -174,3 +175,11 @@ export function mainOf(page: string): string {
 
 /** What the forms of the pages carry in these tests: an invented secret of the run, and an invented id of the decision. */
 export const keys = { secret: "invented-secret-of-this-run", decisionId: "invented-decision-1" } as const;
+
+/**
+ * The code that stands for `text` in an address, worked out here as the application must work it out: the first 32
+ * hexadecimal characters of the SHA-256 of its UTF-8 bytes.
+ */
+export function codeOf(text: string): string {
+  return createHash("sha256").update(text, "utf8").digest("hex").slice(0, 32);
+}
