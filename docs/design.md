@@ -933,6 +933,20 @@ always come with the same name, and most movements name nobody: names alone cann
   owner knows them by comes first. Each appearance is in exactly one entry. Only appearances that are nobody's are
   joined, so a bank's name read beside a person's tax number stays nobody's until someone says it is theirs. It
   decides and stores nothing: an entry of nobody's is not a person.
+- *Proposing who is who* (`proposeWhoIsWho` in `src/core/who-is-who.ts`, pure, slice 14d) suggests that entries of
+  `everyone` are the same, by two rules in this order. *Shown together*: an identifier nobody holds that an appearance
+  of a person carries, a name beside their tax number or a tax number beside their name, is proposed for them. *One
+  name inside another*: a person and an entry of nobody's, or two entries of nobody's, never two people nor an
+  ambiguous appearance, when a name key of one, of two words or more, has every word of it in a key of the other, in
+  the same order (`deposito central` is inside `deposito central materiais sul`, `central deposito` is not): the person
+  is given the entry's identifiers, or one person is recorded with those of both. An entry whose name fits more than
+  one other has none of its matches proposed, and is counted apart. Each proposal is named after what was found, so a
+  rejected one does not come back; the report is in counts. On the owner's data, counted only, the 70 entries gave 4
+  suggestions by names, none naming an entry twice. Names are the only evidence yet: a payment's amount and day will
+  add theirs with the matching of payments. Two people are never proposed as one, since merging people is not built;
+  a name that a person's appearance carries and an entry of nobody's bears is proposed by both rules, and whichever is
+  confirmed second is refused; and a person is proposed under a name as the bank or the document wrote it, so one
+  longer than 200 characters is refused when confirmed.
 - *The store* keeps people in `people` and their identifiers in `person_identifiers`, whose kind and value are unique,
   which is the identifier whole while a chat sender's source can only be wacli, with a foreign key to the person; the
   rest of a person's rules that SQL can state are checks. A key that is not its own key is a rule SQL cannot state, so
@@ -940,10 +954,10 @@ always come with the same name, and most movements name nobody: names alone cann
   naming the person and the rule. The identifiers are the one table the store writes whole, removing its rows and adding
   them again in order, so that an identifier taken away is gone and one given again comes after the others; nothing
   else is ever removed. The ninth migration step adds both tables, and an earlier database has no people.
-- *Known limits.* Nothing proposes a person yet, and no screen shows them. Since slice 14c a proposal a person
-  confirms or corrects can record a person, give or take away an identifier and rename a person, kept with its
-  decision like any other ("Proposal and decision", section 4), but nothing makes one yet: slice 14d proposes who is
-  who from the entries of `everyone`, for a person to confirm. An identifier taken away leaves no trace in the people
+- *Known limits.* No screen shows the people. Since slice 14c a proposal a person confirms or corrects can record a
+  person, give or take away an identifier and rename a person, kept with its decision like any other ("Proposal and
+  decision", section 4), and since slice 14d the core proposes who is who, but nothing runs it on what is kept yet:
+  slice 14e runs it at the end of the imports. An identifier taken away leaves no trace in the people
   of having been given; the proposal that gave it keeps that. A person's phone, payment key and roles are not kept,
   and no payment, obligation or item names a person yet.
 
@@ -1086,6 +1100,7 @@ nothing reaches. Rules a database can state are constraints as well as code.
 | 14a. People, and the ways they appear (done) | The party as a person in the core and the store: an id, the name shown and the identifiers they appear under, a chat sender, the key of a name and a tax number, each held by one person at most, giving one held already refused by who holds it; recording a person, giving and taking away an identifier and renaming, each checked and refused by name. The key of a name sets aside case, accents, punctuation, spacing and the words that close a name to say what kind of company it is. Everyone who appears in the kept conversations, bank movements and readings is listed once per way of appearing, with how often and when, in a fixed order, and what has no identity is counted apart; an appearance belongs to the person who holds one of its identifiers, to nobody, or is ambiguous between people. A ninth migration step adds the two tables, the identifiers unique there too, and people are read back through the core's rules. Nothing guesses who is who, nothing proposes or records a person, and no screen shows them. | `accept-person-identifiers`, `accept-name-key`, `accept-appearances`, `accept-appearance-known-as`, `accept-people-kept`, and an example added to `accept-store-refuses-invalid-rows` |
 | 14b. Everyone the business deals with (done) | A pure derivation in the core of the list the people screen will show, each appearance in exactly one entry: every person recorded, in the order recorded, with the appearances that are theirs, also one who appears nowhere; then each appearance whose identifiers more than one person holds, alone with those people; then the appearances that are nobody's, joined when they share an identifier, directly or through others, each entry placed by its first appearance, with all its identifiers, each once, in the order first met, and shown by the first name the chat, then the bank, then the documents give. Nothing is joined to a person through an identifier the person does not hold. It decides and stores nothing: an entry of nobody's is not a person until someone says so, nothing proposes or records a person, and no screen shows the list. | `accept-everyone-once`, `accept-everyone-unknown-joined` |
 | 14c. Proposals that change the people (done) | A proposal can carry changes to the people besides those to the ledger: record a person, give a person an identifier, take one away and rename a person, each the function of the people with its arguments, and the books the proposals are decided over hold the people. Confirming applies a proposal's changes, and correcting a correction's own, in order to the ledger and the people together, each seeing what those before it did, or none: a change the ledger or the people refuse, such as an identifier someone else holds by then, refuses the decision, naming the change by its place and why, and leaves the ledger, the people and the proposal as they were. Rejecting and deferring change neither. The store keeps a proposal's changes and a correction's as JSON, as before, so the new kinds needed no migration step, and the people a decision makes are written to their tables in the same transaction. It proposes nothing and adds no screen: nothing yet suggests a change to the people. | `accept-proposal-changes-people`, `accept-proposal-people-whole-or-none`, `accept-proposal-people-kept` |
+| 14d. Proposing who is who (done) | A pure function of the core that proposes, for a person to confirm, that entries of everyone are the same, by two rules in this order: an identifier nobody holds that an appearance of a person carries, such as a name read beside their tax number, is proposed for that person, one proposal for each person and identifier; and a person and an entry of nobody's, or two entries of nobody's, are proposed as the same when a name key of one, of two words or more, has every word of it in a name key of the other, in the same order, as giving the person the entry's identifiers or recording one person with the identifiers of both, named and identified by the earlier. Never two people and never an ambiguous appearance; an entry whose name fits more than one other has none of its matches proposed and is counted apart; no fuzzy matching, initials or thresholds. Each proposal is named after what was found, so a finding is proposed once whatever the state of its proposal, and a rejected one does not come back; the report is in counts only. Nothing runs it on the kept database yet, nothing is recorded until a person confirms, and no screen shows the proposals. | `accept-who-shown-together`, `accept-who-name-inside`, `accept-who-proposed-once`, `accept-who-confirmed` |
 
 After the summary screen the order is coarse and is settled at each review. Rule 7 is now complete, conversations are
 read and kept, the attachments of a range are fetched and the state of each is kept, the model can be reached with a
@@ -1096,9 +1111,10 @@ conversation's period from wacli to those proposals on a database kept in the da
 bank's period too, a screen shows each document read beside its reading, and the
 people the business deals with are kept with the identifiers they appear
 under, beside everyone who appears in the chat, the bank and the documents, and everyone the business deals with is
-listed once, the appearances of nobody's that share an identifier as one entry, and a proposal can change the people,
-so that saying who is who is decided like everything else and leaves its history; what follows is proposing who is
-who from the entries of `everyone` for a person to confirm (14d); and then deciding proposals on the screen (13b),
+listed once, the appearances of nobody's that share an identifier as one entry, a proposal can change the people,
+so that saying who is who is decided like everything else and leaves its history, and the core proposes who is who
+from the entries of `everyone`, by what is shown together and by one name inside another; what follows is running
+that proposing at the end of the imports and telling its counts (14e); and then deciding proposals on the screen (13b),
 the application's first write over the web, which needs each request checked as coming from its own page, and where a
 document whose kind was not read gets its kind from a person; reading the messages of a conversation, which is where a
 reimbursement request and who paid up front come from; matching payments to the bank, among the parties; the rest of
