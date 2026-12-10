@@ -7,12 +7,14 @@ import { everyone } from "../core/everyone.ts";
 import type { FailedProblem, ReadingRecord, UnsupportedProblem } from "../core/kept-readings.ts";
 import type { Item } from "../core/ledger.ts";
 import { centavos, sum } from "../core/money.ts";
+import type { Candidate, NearMovements } from "../core/near-movements.ts";
 import type { Proposal, ProposalState } from "../core/proposals.ts";
 import { arithmeticOf, type DocumentKind, type Field, type Reading } from "../core/reading.ts";
 import type { Records } from "../store/rows.ts";
 import type { KeptDocument } from "./documents.ts";
 import { formatDay, formatInstant } from "./format.ts";
 import { amount, escapeHtml, icon, suggestedBadge } from "./markup.ts";
+import { moneyTable } from "./money-page.ts";
 import { entryPath } from "./people-query.ts";
 import type { Page } from "./shell.ts";
 
@@ -62,8 +64,17 @@ export function documentsPage(documents: readonly KeptDocument[], senders: Sende
   return { title: "Documentos", screen: "documents", content: `<h1>Documentos</h1>${listed}` };
 }
 
-/** The page of one document: its file beside what was read from it, the messages that brought it, and its proposal. */
-export function documentPage(document: KeptDocument, file: ShownFile, neighbours: Neighbours, senders: Senders): Page {
+/**
+ * The page of one document: its file beside what was read from it, the bank's movements near it when it has any by its
+ * nature, as `near` gives them, the messages that brought it, and its proposal.
+ */
+export function documentPage(
+  document: KeptDocument,
+  file: ShownFile,
+  neighbours: Neighbours,
+  senders: Senders,
+  near: NearMovements | undefined,
+): Page {
   const { record } = document;
   const label = labelOf(record);
   return {
@@ -74,9 +85,13 @@ export function documentPage(document: KeptDocument, file: ShownFile, neighbours
       `<div class="head"><h1>${label}</h1>${pager(neighbours)}</div>` +
       `<div class="beside"><section class="sheet file">${fileView(record.hash, file)}</section>` +
       `<div class="stack">${readingView(record)}</div></div>` +
-      `<div class="stack">${messagesView(document.messages, senders)}${proposalView(document.proposal)}</div>`,
+      `<div class="stack">${nearView(near)}${messagesView(document.messages, senders)}` +
+      `${proposalView(document.proposal)}</div>`,
   };
 }
+
+/** The place of a document's page where the bank's movements near it are: its section `No banco`. */
+export const nearPlace = "no-banco";
 
 /** The address of the page of the document whose content is `hash`, escaped for an attribute. */
 export function documentPath(hash: string): string {
@@ -345,6 +360,56 @@ function remarksView(remarks: readonly string[], heading: "h2" | "h4"): string {
       ? "<p>Nenhuma observação.</p>"
       : `<ul class="remarks">${remarks.map((remark) => `<li class="excerpt">${escapeHtml(remark)}</li>`).join("")}</ul>`;
   return `<section class="sheet"><${heading}>Observações</${heading}>${listed}</section>`;
+}
+
+/**
+ * The section of the bank's movements near the document, none when it has none by its nature: the movements of its
+ * total near its date in the money page's table, each with how far its day is from the document's and whether its name
+ * is the same, never called the payment; or that there is none; then, when the imports did not cover all the days, that
+ * part of them was not imported, up to which day when it is the last ones. When the imports covered none of the days and
+ * no movement is there, it says only that the bank was not imported, for the date when it was for other days.
+ */
+function nearView(near: NearMovements | undefined): string {
+  if (near === undefined) {
+    return "";
+  }
+  const { total, window, candidates, covered, importedTo } = near;
+  const between = `de ${amount(total)} entre ${formatDay(window.from)} e ${formatDay(window.to)}`;
+  const head = (kind: string) =>
+    `<section class="sheet${kind} near" id="${nearPlace}"><h2>Movimentos parecidos no banco</h2>`;
+  const part = covered === "all" ? "" : `<p class="note">${partWords(near)}</p>`;
+  if (candidates.length > 0) {
+    return (
+      `${head(" table")}<p class="note">Movimentos ${between}. Nenhum foi confirmado como o pagamento deste ` +
+      `documento.</p>${moneyTable(
+        candidates.map((candidate) => ({ row: candidate.row, aside: candidateLine(candidate) })),
+        undefined,
+      )}${part}</section>`
+    );
+  }
+  if (covered === "none") {
+    const words =
+      importedTo === undefined ? "O banco ainda não foi importado." : "O banco ainda não foi importado para esta data.";
+    return `${head("")}<p>${words}</p></section>`;
+  }
+  return `${head("")}<p>Nenhum movimento ${between} no banco.</p>${part}</section>`;
+}
+
+/**
+ * That part of the days near a document was not imported: up to which day the bank was, when the last days of the
+ * window are after it; else only that part was not.
+ */
+function partWords({ window, importedTo }: NearMovements): string {
+  return importedTo !== undefined && importedTo < window.to
+    ? `O banco foi importado até ${formatDay(importedTo)}: parte deste período ainda não foi importada.`
+    : "Parte deste período ainda não foi importada do banco.";
+}
+
+/** The line under a candidate's description: how far its day is from the document's, and whether the name is the same. */
+function candidateLine({ daysAfter, sameName }: Candidate): string {
+  const days = `${Math.abs(daysAfter)} ${Math.abs(daysAfter) === 1 ? "dia" : "dias"}`;
+  const far = daysAfter < 0 ? `${days} antes` : daysAfter > 0 ? `${days} depois` : "no mesmo dia";
+  return `<span class="near">${far}${sameName ? ' <span class="tag">mesmo nome</span>' : ""}</span>`;
 }
 
 /** Every message that brought the document: who sent it and when, its words or its caption, and whether it is gone. */

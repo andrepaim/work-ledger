@@ -212,7 +212,7 @@ Purpose: clear the queue fast and safely. This is the product.
        cards; an arrow; on the right what confirming records ("R$ 480,00 ligados a Brita, obra Reforma da cozinha" and "R$
        320,00 ligados a Areia"), with the arithmetic shown when amounts are combined ("R$ 480,00 + R$ 320,00 = R$ 800,00,
        fecha exatamente").
-    4. **As evidências**: the document mock beside *O que foi lido*, the message bubble, the bank line, as in the drawer but
+    4. **As evidências**: the document mock beside *O que foi lido*, the message bubble, the bank line (until a movement is linked: how many movements of the same amount are near the date, linking to them on the document's page), as in the drawer but
        inline.
     5. **Actions**, sticky at the bottom of the pane: the primary answer (worded for the question, e.g. "Sim, cobre os
        dois"), then secondary answers (e.g. "Dividir de outro jeito", "É de outra pessoa", "Não é do negócio"), and the

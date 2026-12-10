@@ -206,7 +206,7 @@ function matchedKeys(left: readonly string[], right: readonly string[]): readonl
  * order, not necessarily side by side. `deposito central` is inside `deposito central materiais sul`; `central deposito`
  * is not, and a key of one word is inside nothing.
  */
-function inside(inner: string, outer: string): boolean {
+export function inside(inner: string, outer: string): boolean {
   const words = inner.split(" ");
   let rest = outer.split(" ");
   return (

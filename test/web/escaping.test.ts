@@ -1,12 +1,13 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import type { Message } from "../../src/core/conversation.ts";
+import { centavos } from "../../src/core/money.ts";
 import { nameKey } from "../../src/core/people.ts";
 import type { Change, Proposal } from "../../src/core/proposals.ts";
 import type { Records } from "../../src/store/rows.ts";
 import { respond } from "../../src/web/respond.ts";
 import { fetchedFile } from "../core/conversation-support.ts";
-import { failedFile, readFile } from "../core/reading-support.ts";
+import { absent, failedFile, readFile } from "../core/reading-support.ts";
 import { ledgerOf } from "../core/support.ts";
 import { bankOf, invented, recordsWith } from "./money-support.ts";
 import {
@@ -534,6 +535,65 @@ describe("accept-pages-show-text-as-text: what a bank movement holds is shown on
           for (const text of Object.values(bankTexts)) {
             expect(page).toContain(`>${asText(text)}<`);
           }
+        }
+      }),
+    );
+  });
+});
+
+/**
+ * The page of the gravel's receipt, of R$ 480,00 on 14 January 2026 with no party named, beside one movement of its
+ * total three days before, whose texts are `texts`.
+ */
+async function nearPageOf(texts: BankTexts): Promise<string> {
+  const unnamed = { name: absent, taxNumber: absent };
+  const records = {
+    ...recordsOf({
+      observations: [kept(gravel)],
+      attachments: [fetchedFile(gravel, contents.gravel)],
+      readings: [readFile(contents.gravel, readingOf({ receiver: unnamed, payer: unnamed }))],
+    }),
+    bank: bankOf([
+      invented("t", { ...texts, amount: centavos(480_00), direction: "out", date: "2026-01-11T15:00:00.000Z" }),
+    ]),
+  };
+  const answer = await respond(
+    records,
+    { business: undefined, file: holding({ [contents.gravel]: png }), today: "2026-01-10", keys },
+    { method: "GET", path: `/documentos/${contents.gravel}`, query: "" },
+  );
+  return String(answer.body);
+}
+
+describe("accept-pages-show-text-as-text: what a bank movement holds is shown on a document's page as text, never as markup", () => {
+  it("shows markup in a counterparty and in the descriptions of a movement near the document as the text it is", async () => {
+    const page = await nearPageOf({
+      counterparty: hostile,
+      description: '"><iframe src="//elsewhere.example">',
+      bankDescription: "<img src=x onerror=alert(1)>",
+    });
+
+    expect(page).toContain(
+      `<td class="who" role="cell">${written}</td><td class="desc" role="cell">&quot;&gt;&lt;iframe ` +
+        "src=&quot;//elsewhere.example&quot;&gt;" +
+        '<span class="bank-text">&lt;img src=x onerror=alert(1)&gt;</span><span class="near">3 dias antes</span></td>',
+    );
+    expect(page).not.toMatch(/<script|<img src=x|<iframe src="\/\//);
+  });
+
+  it("shows any text of a movement near the document as itself, only in the content of an element, leaving the page's markup as it is", async () => {
+    const neutral = await nearPageOf({ counterparty: "x", description: "y", bankDescription: "z" });
+    const texts = fc
+      .record({ counterparty: someText(200), description: someText(200), bankDescription: someText(200) })
+      .filter(({ description, bankDescription }) => description !== bankDescription);
+
+    await fc.assert(
+      fc.asyncProperty(texts, async (bankTexts) => {
+        const page = await nearPageOf(bankTexts);
+
+        expect(tagsOf(page)).toEqual(tagsOf(neutral));
+        for (const text of Object.values(bankTexts)) {
+          expect(page).toContain(`>${asText(text)}<`);
         }
       }),
     );

@@ -1,11 +1,13 @@
 import type { Appearance } from "../core/appearances.ts";
+import type { Bank } from "../core/bank.ts";
 import { dayIn, jobTimeZone } from "../core/days.ts";
 import type { Item } from "../core/ledger.ts";
+import { nearMovements } from "../core/near-movements.ts";
 import type { Identifier } from "../core/people.ts";
 import type { Change } from "../core/proposals.ts";
 import type { Question } from "../core/review.ts";
 import type { WaitingKind } from "../core/waiting.ts";
-import { documentPath, labelOf, readView } from "./document-pages.ts";
+import { documentPath, labelOf, nearPlace, readView } from "./document-pages.ts";
 import type { KeptDocument } from "./documents.ts";
 import { formatDay, formatReais } from "./format.ts";
 import { amount, escapeHtml, type Icon, icon } from "./markup.ts";
@@ -126,16 +128,17 @@ export function mutedWords(question: Question): string {
 
 /**
  * The detail of a proposal that waits, under its question: why it is asked, what confirming would record and the
- * evidence, each a section headed by its label; `documents` are the documents kept, in which an item's file is found.
+ * evidence, each a section headed by its label; `documents` are the documents kept, in which an item's file is found,
+ * and `bank` the bank kept, whose movements near an item's document its evidence counts.
  */
-export function detailWords(question: Question, documents: readonly KeptDocument[]): string {
+export function detailWords(question: Question, documents: readonly KeptDocument[], bank: Bank): string {
   switch (question.as) {
     case "item": {
       const document = documents.find(({ record }) => record.hash === question.file);
       return (
         section("Por que estou perguntando", `<p>${why.item}</p>`) +
         section("A proposta", strip(documentCard(document), itemLine(question.item))) +
-        section("As evidências", readingOf(document))
+        section("As evidências", `${readingOf(document)}${nearLine(document, bank)}`)
       );
     }
     case "new-person":
@@ -268,6 +271,30 @@ function readingOf(document: KeptDocument | undefined): string {
   const { record } = document;
   const open = `<p class="open"><a href="${documentPath(record.hash)}">Abrir o documento</a></p>`;
   return `${record.state === "read" ? readView(record, "h4") : missing}${open}`;
+}
+
+/**
+ * What the bank has near an item's document, as one line of its evidence: how many movements of its total are near its
+ * date, linking to them on the document's page; that there is none, when the bank covers every day near it; or that
+ * the bank was not imported for its date. Nothing when the document is not kept or has no such movements by its nature.
+ */
+function nearLine(document: KeptDocument | undefined, bank: Bank): string {
+  if (document === undefined) {
+    return "";
+  }
+  const near = nearMovements(bank, document.record, jobTimeZone);
+  if (near === undefined) {
+    return "";
+  }
+  const { length } = near.candidates;
+  const said =
+    length > 0
+      ? `<a href="${documentPath(document.record.hash)}#${nearPlace}">${counted(length, "movimento", "movimentos")} ` +
+        "do mesmo valor perto da data.</a>"
+      : near.covered === "all"
+        ? "nenhum movimento do mesmo valor perto da data."
+        : "ainda não importado para esta data.";
+  return `<p class="near-line">No banco: ${said}</p>`;
 }
 
 /** An identifier as the question names someone by it: a name's key or a tax number as it is, a chat sender in words. */

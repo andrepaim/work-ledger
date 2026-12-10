@@ -1,11 +1,13 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
+import { centavos } from "../../src/core/money.ts";
 import type { Proposal } from "../../src/core/proposals.ts";
 import { friday as demoFriday } from "../../src/demo/friday.ts";
 import type { Records } from "../../src/store/rows.ts";
 import type { Fonts } from "../../src/web/fonts.ts";
 import { type Response, respond } from "../../src/web/respond.ts";
-import { week } from "./money-support.ts";
+import { weekMovements } from "../core/support.ts";
+import { bankOf, invented } from "./money-support.ts";
 import { codeOf, contents, friday, gif, holding, jpeg, keys, pdf, png, proposedItem } from "./support.ts";
 
 // The records, files and fonts here are invented: the demonstration's ledger with the invented Friday's documents and
@@ -54,12 +56,20 @@ const whoIsWho: Proposal = {
 /** An item of the kitchen read from the quote and the sand's receipt, for which the gravel's proposal waits. */
 const kitchenItem = () => proposedItem(contents.quote, { evidence: [contents.quote, contents.sand] });
 
+/** The gravel's R$ 480,00, gone out on the Sunday, three days before the receipt's date. */
+const nearGravel = () =>
+  invented("near-gravel", { amount: centavos(480_00), direction: "out", date: "2026-01-11T15:00:00.000Z" });
+
+/**
+ * The demonstration's ledger with the kitchen's item, the invented Friday's documents and proposals, who is who, and
+ * the invented week at the bank with a payment of the gravel's total near its date.
+ */
 const everything = (): Records => {
   const records = friday();
   return {
     ...records,
     ledger: { ...demoFriday.ledger, items: [...demoFriday.ledger.items, kitchenItem()] },
-    bank: week(),
+    bank: bankOf([...weekMovements(), nearGravel()]),
     proposals: [...records.proposals, whoIsWho],
   };
 };
@@ -68,12 +78,13 @@ const fridayFiles = () =>
   holding({ [contents.gravel]: png, [contents.quote]: pdf, [contents.proof]: gif, [contents.late]: jpeg });
 
 /**
- * The answer to a GET of `address`, a path and maybe a query, on the invented Saturday, the application given the
+ * The answer to a GET of `address`, a path and maybe a query and a place in the page, which a browser does not send,
+ * on the invented Saturday, the application given the
  * files and, unless `fonts` says otherwise, the fonts.
  */
 function get(address: string, ...fonts: [Fonts | undefined] | []): Promise<Response> {
   const given = fonts.length === 0 ? inventedFonts() : fonts[0];
-  const [path = "", query = ""] = address.split(/(?=\?)/);
+  const [path = "", query = ""] = String(address.split("#")[0]).split(/(?=\?)/);
   const view = { business: "Empreiteiro", file: fridayFiles(), fonts: given, today: "2026-01-10", keys };
   return respond(everything(), view, { method: "GET", path, query });
 }
@@ -121,6 +132,20 @@ const ownAddress = (address: string) => /^\/(?!\/)/.test(address) || /^#[a-z]+$/
 
 const fontPath = (name: string) => `/letras/${name}.woff2`;
 
+/**
+ * Checks that `address`, written in `page`, answers: a path with 200, and a place, in `page` or in the page of the path
+ * before it, with an element that has its id.
+ */
+async function expectAnswered(address: string, page: string): Promise<void> {
+  const [, place] = address.split("#");
+  const answer = address.startsWith("#") ? undefined : await get(address);
+  expect([address, answer?.status ?? 200]).toEqual([address, 200]);
+  if (place !== undefined) {
+    const target = answer === undefined ? page : String(answer.body);
+    expect([address, target.includes(` id="${place}"`)]).toEqual([address, true]);
+  }
+}
+
 describe("accept-nothing-from-outside: a page asks no other machine for anything, and the fonts are the application's own", () => {
   it("gives only the application's own addresses in every page, and each of them answers", async () => {
     const pages = await everyPage();
@@ -147,14 +172,11 @@ describe("accept-nothing-from-outside: a page asks no other machine for anything
       `<a href="/documentos/${contents.sand}">Ver documento 2</a>`,
     );
     expect(pages.get(`/obras/${codeOf("cozinha")}`)).toContain('<a href="/conferir?tipo=itens">Ver em A conferir</a>');
+    expect([...pages.keys()]).toContain(`/documentos/${contents.gravel}#no-banco`);
     for (const [path, page] of pages) {
       for (const address of addressesIn(page)) {
         expect([path, ownAddress(address)]).toEqual([path, true]);
-        if (address.startsWith("#")) {
-          expect(page).toContain(` id="${address.slice(1)}"`);
-        } else {
-          expect([address, (await get(address)).status]).toEqual([address, 200]);
-        }
+        await expectAnswered(address, page);
       }
     }
   });

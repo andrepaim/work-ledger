@@ -1,12 +1,13 @@
 import { readFileSync } from "node:fs";
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
+import { centavos } from "../../src/core/money.ts";
 import type { Proposal, ProposalState } from "../../src/core/proposals.ts";
 import { friday as demoFriday } from "../../src/demo/friday.ts";
 import { emptyRecords, type Records } from "../../src/store/rows.ts";
 import { respond, type View } from "../../src/web/respond.ts";
-import { ledgerOf, owed } from "../core/support.ts";
-import { week } from "./money-support.ts";
+import { ledgerOf, owed, weekMovements } from "../core/support.ts";
+import { bankOf, invented } from "./money-support.ts";
 import { codeOf, contents, friday, gif, holding, jpeg, keys, pdf, png, proposedItem } from "./support.ts";
 
 // The records here are invented: the demonstration's Friday, whose ledger has a job, with the invented Friday's
@@ -14,13 +15,18 @@ import { codeOf, contents, friday, gif, holding, jpeg, keys, pdf, png, proposedI
 
 /**
  * The demonstration's ledger, with an item of the kitchen read from the quote, for which the gravel's proposal waits,
- * the documents of the invented Friday and the invented week at the bank, together.
+ * the documents of the invented Friday and the invented week at the bank, together, with a payment of the gravel's
+ * total near its date at the bank.
  */
 const everything = (): Records => ({
   ...friday(),
   ledger: { ...demoFriday.ledger, items: [...demoFriday.ledger.items, proposedItem(contents.quote)] },
-  bank: week(),
+  bank: bankOf([...weekMovements(), nearGravel()]),
 });
+
+/** The gravel's R$ 480,00, gone out on the Sunday, three days before the receipt's date. */
+const nearGravel = () =>
+  invented("near-gravel", { amount: centavos(480_00), direction: "out", date: "2026-01-11T15:00:00.000Z" });
 
 const fridayFiles = () =>
   holding({ [contents.gravel]: png, [contents.quote]: pdf, [contents.proof]: gif, [contents.late]: jpeg });
@@ -30,7 +36,7 @@ const viewOf = (business: string | undefined): View => ({ business, file: friday
 
 /** The answer to a GET of `address`, a path and maybe a query, of `records`, in the view of `business` when one is named. */
 const get = (address: string, records: Records = everything(), ...business: [string | undefined] | []) => {
-  const [path = "", query = ""] = address.split(/(?=\?)/);
+  const [path = "", query = ""] = String(address.split("#")[0]).split(/(?=\?)/);
   return respond(records, viewOf(business.length === 0 ? "Empreiteiro" : business[0]), { method: "GET", path, query });
 };
 
@@ -197,6 +203,7 @@ describe("accept-shell-on-every-page: every page carries the navigation, marks i
         ...[contents.gravel, contents.sand, contents.quote, contents.proof, contents.late].map(
           (hash) => `/documentos/${hash}`,
         ),
+        `/documentos/${contents.gravel}#no-banco`,
         "/conferir",
         "/conferir?tipo=itens",
         `/conferir/${codeOf(`item-proposal:${contents.gravel}`)}`,

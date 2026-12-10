@@ -160,7 +160,8 @@ for you and of what kind, how far the bank, the conversations and the documents 
 latest movements that count. The page *A conferir*, at `/conferir`, lists every decision that waits for you as a
 question, filtered by kind with chips kept in its address, and shows one of them beside the list: why it is asked, what
 confirming would record and the evidence, what was read from a receipt or where the names and numbers of who is who
-appear, and under them the buttons that answer it: an item read from a receipt and who is who can be confirmed, refused
+appear, for an item how many movements of its amount the bank has near its document's date, linking to them, and under
+them the buttons that answer it: an item read from a receipt and who is who can be confirmed, refused
 or left for later there, and any other proposal says it cannot be decided there yet. Such a decision can be undone
 from the line that says what was just decided or from the proposal's page, found under the chip *Decididas*, which
 lists what was decided, the latest first: *Desfazer* takes back what the decision recorded and puts the question back
@@ -177,7 +178,10 @@ filters for each; the period and the filter are in its address, so a view can be
 goes past the last day imported it says so, with a link to everything imported. The page
 *Documentos* lists every document read or tried, in the order of the messages that brought them, and each opens
 beside what the model read from it, with the messages that brought it and the item proposed from it; who sent a message
-is named, never by their id, and links to their page under *Pessoas*. The page *Pessoas*, at `/pessoas`, lists, read
+is named, never by their id, and links to their page under *Pessoas*. A receipt or a proof of payment read with its
+total and its date shows, under *Movimentos parecidos no banco*, the bank's movements of exactly its total within three days of its date,
+those of the same name as its receiver or payer first, and whether the bank was imported for those days: candidates to
+look at, never called its payment. The page *Pessoas*, at `/pessoas`, lists, read
 only, everyone the business deals with as the engine finds them, the people recorded first, then those in the chat, in
 the documents and only at the bank, with chips for each kept in its address: where each appears, what came in from them
 and went out to them at the bank, the last day they were seen, and how many questions of who is who about them wait,

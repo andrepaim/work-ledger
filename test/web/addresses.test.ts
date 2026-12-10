@@ -4,6 +4,7 @@ import { appearancesOf } from "../../src/core/appearances.ts";
 import type { Message } from "../../src/core/conversation.ts";
 import { keyOf } from "../../src/core/entries.ts";
 import { everyone } from "../../src/core/everyone.ts";
+import { centavos } from "../../src/core/money.ts";
 import { type Identifier, nameKey } from "../../src/core/people.ts";
 import type { Change, Proposal } from "../../src/core/proposals.ts";
 import type { Records } from "../../src/store/rows.ts";
@@ -84,9 +85,10 @@ const proposalOf = (id: string, changes: readonly Change[], decision?: "confirm"
 /**
  * Records whose texts are `texts`: the gravel's receipt sent by a named sender, a person recorded with their id and a
  * tax number, read with that tax number and a party's name that another person holds, so that the party is of more than
- * one person; the sand's photo sent by a stranger with no name; a counterparty at the bank; an item recorded for a job
- * from a confirmed proposal and one recorded for another; and, waiting, an item for the job, a new person, an
- * identifier for the person and a proposal of no screen of its own, beside a rejected one.
+ * one person; the sand's photo sent by a stranger with no name; a counterparty at the bank, one of whose movements is
+ * of the gravel's total near its date; an item recorded for a job from a confirmed proposal and one recorded for
+ * another; and, waiting, an item for the job from the quote, a new person, an identifier for the person, a proposal of
+ * no screen of its own beside a rejected one, and an item for the job from the gravel's receipt.
  */
 function recordsHolding(texts: Texts): Records {
   const named: Message = { ...gravel, sender: texts.sender, senderName: texts.senderName };
@@ -122,10 +124,14 @@ function recordsHolding(texts: Texts): Records {
           "reject",
         ),
         proposalOf(texts.otherProposalId, [{ kind: "withdraw", allocation: "a" }]),
+        itemProposal(proposedItem(contents.gravel, { job: texts.job })),
       ],
     }),
     ledger: ledgerOf([], [], [], [recorded, confirmed]),
-    bank: bankOf([invented("t-1", { counterparty: texts.counterparty })]),
+    bank: bankOf([
+      invented("t-1", { counterparty: texts.counterparty }),
+      invented("t-2", { counterparty: texts.counterparty, amount: centavos(480_00), date: "2026-01-11T15:00:00.000Z" }),
+    ]),
     people: [
       { id: texts.personId, name: texts.personName, identifiers: [chat(texts.sender), tax(personTax)] },
       { id: texts.otherPersonId, name: texts.otherPersonName, identifiers: name(texts.partyName) },
@@ -141,9 +147,9 @@ const viewOf = (texts: Texts): View => ({
   keys,
 });
 
-/** The answer to a GET of `address`, a path and maybe a query, of `records`. */
+/** The answer to a GET of `address`, a path and maybe a query and a place in the page, which a browser does not send. */
 const get = (records: Records, view: View, address: string) => {
-  const [path = "", query = ""] = address.split(/(?=\?)/);
+  const [path = "", query = ""] = String(address.split("#")[0]).split(/(?=\?)/);
   return respond(records, view, { method: "GET", path, query });
 };
 
@@ -250,7 +256,7 @@ const paths = [
   `/conferir/${hex32}`,
   `/pessoas/${hex32}`,
   `/obras/${hex32}`,
-  "/documentos/[0-9a-f]{64}",
+  "/documentos/[0-9a-f]{64}(?:#no-banco)?",
   "/arquivos/[0-9a-f]{64}",
 ];
 
@@ -393,6 +399,7 @@ describe("accept-addresses-hold-no-names: every address the application writes i
         `/conferir/${codeOf("who-is-who:recusada")}?feito=${codeOf("who-is-who:recusada")}`,
         `/pessoas/${codeOf("p:person:marina")}`,
         `/pessoas/${codeOf('n:{"kind":"name","value":"cliente inventado"}')}?periodo=semana`,
+        `/documentos/${contents.gravel}#no-banco`,
       ]),
     );
     expect(addresses.filter((address) => address.includes("feito=")).length).toBeGreaterThan(5);

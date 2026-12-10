@@ -1,12 +1,14 @@
 import { describe, expect, it } from "vitest";
+import { emptyBank, type Movement } from "../../src/core/bank.ts";
+import { centavos } from "../../src/core/money.ts";
 import type { Identifier, Person } from "../../src/core/people.ts";
 import { type Change, type Command, decide, type Proposal, type ProposalState } from "../../src/core/proposals.ts";
 import type { Records } from "../../src/store/rows.ts";
 import { respond } from "../../src/web/respond.ts";
 import { stylesheet } from "../../src/web/stylesheet.ts";
-import { allocation, bought, owed, paid, reais } from "../core/support.ts";
+import { allocation, bought, owed, paid, reais, weekMovements } from "../core/support.ts";
 import { perTest } from "../per-test.ts";
-import { week } from "./money-support.ts";
+import { bankOf, invented, week } from "./money-support.ts";
 import { codeOf, contents, friday, holding, itemProposal, keys, mainOf, png, proposedItem } from "./support.ts";
 
 // A conferir over the invented Friday: its files, what reading them gave, the bank's invented week, and proposals of
@@ -384,7 +386,8 @@ describe("accept-review-item: an item read from a receipt asks to record it, wit
         'de <span class="amt"><span class="cur">R$ </span>480,00</span> em cozinha</span><span class="m">Brita 2 m³</span>' +
         '<span class="m">Depósito Exemplo Ltda · 14/01/2026</span></div></div></div></section><section class="q-section">' +
         `<h3 class="label">As evidências</h3>${await readingOnItsPage()}<p class="open"><a href="${page}">Abrir o ` +
-        `documento</a></p></section>${bar(proposals.gravel.id, "Registrar", "Não registrar")}</section>`,
+        'documento</a></p><p class="near-line">No banco: ainda não importado para esta data.</p></section>' +
+        `${bar(proposals.gravel.id, "Registrar", "Não registrar")}</section>`,
     );
   });
 
@@ -473,6 +476,108 @@ describe("accept-review-item: an item read from a receipt asks to record it, wit
     const detail = await detailAt(at(proposals.gravel.id), { ...records, readings });
 
     expect(detail).toContain('<span class="ev-text"><span class="t">Recibo</span></span></a>');
+  });
+});
+
+/** The gravel's R$ 480,00, gone out at noon in São Paulo of `day` of January 2026 to `counterparty`. */
+const gravelPaid = (transaction: string, day: number, counterparty?: string) =>
+  invented(transaction, {
+    date: `2026-01-${String(day).padStart(2, "0")}T15:00:00.000Z`,
+    amount: centavos(480_00),
+    direction: "out",
+    counterparty,
+  });
+
+/** The queue with a bank that kept `movements` over the days `from` to `to` of January 2026 instead of the week. */
+const queueBeside = (movements: readonly Movement[], from = "2026-01-01", to = "2026-01-31"): Records => ({
+  ...queue(),
+  bank: bankOf(movements, { from, to }),
+});
+
+/** The line of the bank in the evidence of the gravel's question, of `records`, or nothing when there is none. */
+const nearLineOf = async (records: Records) => {
+  const detail = await detailAt(at(proposals.gravel.id), records);
+  return /<p class="near-line">.*?<\/p>/.exec(detail)?.[0] ?? "";
+};
+
+describe("accept-question-near-bank: an item's question says, among its evidence, what the bank has near its document", () => {
+  it("counts the movements of the same amount near the document's date, linking to them on its page, after the document's evidence", async () => {
+    const page = `/documentos/${contents.gravel}`;
+    const one = queueBeside([gravelPaid("a", 14, "Depósito Exemplo")]);
+    const three = queueBeside([gravelPaid("a", 12), gravelPaid("b", 14), gravelPaid("c", 17)]);
+
+    expect(await detailAt(at(proposals.gravel.id), one)).toContain(
+      `<p class="open"><a href="${page}">Abrir o documento</a></p><p class="near-line">No banco: <a href="${page}` +
+        '#no-banco">1 movimento do mesmo valor perto da data.</a></p></section><form class="q-actions"',
+    );
+    expect(await nearLineOf(three)).toBe(
+      `<p class="near-line">No banco: <a href="${page}#no-banco">3 movimentos do mesmo valor perto da data.</a></p>`,
+    );
+    expect(await bodyAt(`${page}`, three)).toContain('<section class="sheet table near" id="no-banco">');
+  });
+
+  it("says there is none when the bank covers the days near the date", async () => {
+    expect(await nearLineOf(queueBeside([gravelPaid("far", 18), gravelPaid("before", 10)]))).toBe(
+      '<p class="near-line">No banco: nenhum movimento do mesmo valor perto da data.</p>',
+    );
+  });
+
+  it("says the bank was not imported for the date when it covers none of the days or only part of them, or was never imported", async () => {
+    const notYet = '<p class="near-line">No banco: ainda não importado para esta data.</p>';
+
+    expect(await nearLineOf(queueBeside([], "2026-01-01", "2026-01-15"))).toBe(notYet);
+    expect(await nearLineOf(queueBeside([], "2026-01-01", "2026-01-10"))).toBe(notYet);
+    expect(await nearLineOf({ ...queue(), bank: emptyBank })).toBe(notYet);
+  });
+
+  it("has no such line when the item's document has no total or no date read, was not read, or is not kept", async () => {
+    const records = queueBeside([gravelPaid("a", 14)]);
+    const unread = (field: "total" | "date") => ({
+      ...records,
+      readings: records.readings.map((record) =>
+        record.hash === contents.gravel && record.state === "read"
+          ? { ...record, reading: { ...record.reading, [field]: { state: "absent" as const } } }
+          : record,
+      ),
+    });
+    const sand = itemProposal(proposedItem(contents.sand));
+    const lost = itemProposal(proposedItem(contents.voice));
+
+    const ending = (hash: string) =>
+      `<p class="open"><a href="/documentos/${hash}">Abrir o documento</a></p></section><form class="q-actions"`;
+    expect(await nearLineOf(unread("total"))).toBe("");
+    expect(await detailAt(at(proposals.gravel.id), unread("total"))).toContain(ending(contents.gravel));
+    expect(await nearLineOf(unread("date"))).toBe("");
+    expect(await detailAt(at(proposals.gravel.id), unread("date"))).toContain(ending(contents.gravel));
+    expect(await detailAt(at(sand.id), { ...records, proposals: [sand] })).toContain(ending(contents.sand));
+    expect(await detailAt(at(lost.id), { ...records, proposals: [lost] })).not.toContain("near-line");
+  });
+
+  it("changes nothing else of the question: its words, its muted line, the rest of its detail and its buttons", async () => {
+    const movements = [gravelPaid("a", 14, "Depósito Exemplo"), gravelPaid("b", 15)];
+    const withSome = queueBeside(movements);
+    const without = queueBeside(movements.map((each) => ({ ...each, amount: centavos(481_00) })));
+    const rest = async (records: Records) =>
+      (await detailAt(at(proposals.gravel.id), records)).replace(/<p class="near-line">.*?<\/p>/, "");
+
+    expect(await nearLineOf(withSome)).toContain("2 movimentos");
+    expect(await rest(withSome)).toBe(await rest(without));
+    expect(await listAt(at(proposals.gravel.id), withSome)).toBe(await listAt(at(proposals.gravel.id), without));
+    expect(await detailAt(at(proposals.gravel.id), withSome)).toContain(
+      bar(proposals.gravel.id, "Registrar", "Não registrar"),
+    );
+  });
+
+  it("is decided as it would be without the bank: confirming records the same item, and nothing of the bank", async () => {
+    const without = queueBeside([]);
+    const withSome = queueBeside([gravelPaid("a", 14, "Depósito Exemplo")]);
+    const confirm = (records: Records) =>
+      decide(records, decision(proposals.gravel.id, "confirm", "2026-12-10T17:05:00.000Z"));
+    const [after, afterWith] = [confirm(without), confirm(withSome)];
+
+    expect(after.ok && afterWith.ok).toBe(true);
+    expect(afterWith.ok && afterWith.value.ledger).toEqual(after.ok && after.value.ledger);
+    expect(afterWith.ok && afterWith.value.proposals).toEqual(after.ok && after.value.proposals);
   });
 });
 
@@ -662,6 +767,7 @@ const nameless = (): Records => {
     ...records,
     conversations: { ...records.conversations, observations: [...unnamed, ...stranger] },
     people: [{ ...fulana, identifiers: [...fulana.identifiers, sender] }],
+    bank: bankOf([...weekMovements(), gravelPaid("near-gravel", 11)]),
   };
 };
 
@@ -671,7 +777,7 @@ async function everyPageOf(records: Records, starts: readonly string[]): Promise
   const waiting = ["/", ...starts];
   for (let address = waiting.shift(); address !== undefined; address = waiting.shift()) {
     if (!pages.has(address)) {
-      const body = await bodyAt(address, records);
+      const body = await bodyAt(String(address.split("#")[0]), records);
       pages.set(address, body);
       waiting.push(
         ...[...body.matchAll(/ href="(\/[^"]*)"/g)]
@@ -691,6 +797,7 @@ describe("accept-no-raw-ids-on-screen: no page shows the id of a proposal, a per
 
     expect([...pages.keys()].filter((address) => address.startsWith("/pessoas/")).length).toBeGreaterThan(4);
     expect([...pages.keys()].filter((address) => address.startsWith("/documentos/")).length).toBeGreaterThan(4);
+    expect([...pages.keys()]).toContain(`/documentos/${contents.gravel}#no-banco`);
     for (const [address, body] of pages) {
       const text = body.replace(/<[^>]*>/g, " ");
 

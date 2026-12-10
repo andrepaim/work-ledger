@@ -1,4 +1,6 @@
+import { jobTimeZone } from "../core/days.ts";
 import { type DocumentType, documentTypeOf } from "../core/document-type.ts";
+import { nearMovements } from "../core/near-movements.ts";
 import type { Outcome } from "../core/outcome.ts";
 import type { Proposal } from "../core/proposals.ts";
 import { jobItems, jobs, jobTotals } from "../core/totals.ts";
@@ -160,7 +162,8 @@ async function documentAnswer(records: Records, view: View, frame: Frame, hash: 
   }
   const neighbours = { previous: documents[index - 1]?.record.hash, next: documents[index + 1]?.record.hash };
   const file = await shownFile(view.file, document.record.hash);
-  return page(frame, documentPage(document, file, neighbours, sendersOf(records)));
+  const near = nearMovements(records.bank, document.record, jobTimeZone);
+  return page(frame, documentPage(document, file, neighbours, sendersOf(records), near));
 }
 
 /**

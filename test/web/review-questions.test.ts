@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Appearance } from "../../src/core/appearances.ts";
+import { emptyBank } from "../../src/core/bank.ts";
 import { centavos } from "../../src/core/money.ts";
 import type { Question } from "../../src/core/review.ts";
 import { detailWords, mutedWords, questionWords } from "../../src/web/review-questions.ts";
@@ -56,7 +57,7 @@ describe("accept-review-who-is-who: the words of who is who for every kind of ap
   });
 
   it("says a chat with no name has none, and counts one message and one movement in the singular", () => {
-    const detail = detailWords(question, []);
+    const detail = detailWords(question, [], emptyBank);
 
     expect(detail).toContain(
       '<span class="t">Na conversa</span><span class="m">Sem nome</span><span class="m">1 mensagem</span>',
@@ -68,7 +69,7 @@ describe("accept-review-who-is-who: the words of who is who for every kind of ap
   });
 
   it("gives the first and last days in São Paulo, every way the bank wrote the name, and documents no longer kept", () => {
-    expect(detailWords(question, [])).toContain(
+    expect(detailWords(question, [], emptyBank)).toContain(
       '<ul class="facts"><li><span class="where"><strong>Na conversa</strong></span><span>De 05/01/2026 a 09/01/2026' +
         '</span></li><li><span class="where"><strong>No banco</strong>, como MARINA SOUZA</span><span>Em 06/01/2026' +
         '</span><span>Escrito como «MARINA SOUZA», «Marina Souza»</span></li><li><span class="where"><strong>Nos ' +
@@ -80,7 +81,7 @@ describe("accept-review-who-is-who: the words of who is who for every kind of ap
 
   it("titles the evidence of an appearance by its place and its first name, escaped", () => {
     const named = { ...documents("Marina L", 0xb1), names: ["<b>Marina</b>", "Marina Souza"] };
-    const detail = detailWords({ ...question, appearances: [named] }, []);
+    const detail = detailWords({ ...question, appearances: [named] }, [], emptyBank);
 
     expect(detail).toContain(
       '<li><span class="where"><strong>Nos documentos</strong>, como &lt;b&gt;Marina&lt;/b&gt;</span>',
@@ -90,7 +91,7 @@ describe("accept-review-who-is-who: the words of who is who for every kind of ap
 
 /** The numbers the card of `appearance` gives, alone in a question. */
 function numbersOf(appearance: Appearance): string | undefined {
-  const detail = detailWords({ ...question, appearances: [appearance] }, []);
+  const detail = detailWords({ ...question, appearances: [appearance] }, [], emptyBank);
   return /<span class="ev-text"><span class="t">[^<]*<\/span><span class="m">[^<]*<\/span><span class="m">(.*?)<\/span><\/span><\/div>/.exec(
     detail,
   )?.[1];

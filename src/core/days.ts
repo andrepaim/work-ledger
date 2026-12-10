@@ -70,6 +70,17 @@ export function daysBetween(from: string, to: string): number {
   return dayNumber(to) - dayNumber(from);
 }
 
+/**
+ * The day `count` days after the real day `day`, before it when `count` is negative, as `YYYY-MM-DD`; held within
+ * 0000-01-01 and 9999-12-31, so that it is a real day too.
+ */
+export function dayAfter(day: string, count: number): string {
+  const number = daysBetween("1970-01-01", day) + count;
+  return dayAt(
+    Math.min(Math.max(number, daysBetween("1970-01-01", "0000-01-01")), daysBetween("1970-01-01", "9999-12-31")),
+  );
+}
+
 /** The periods the owner picks, each ending on the day the owner is in. */
 export type Preset = "day" | "week" | "fortnight" | "month";
 

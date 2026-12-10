@@ -2,6 +2,7 @@ import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import {
   compareTimes,
+  dayAfter,
   dayIn,
   dayOfWeek,
   daysBetween,
@@ -87,6 +88,35 @@ describe("counting the days between two days", () => {
     ["2026-01-09T17:40:01.051Z", "2026-01-09", 0],
   ])("counts an instant as its UTC day: from %s to %s is %i", (from, to, days) => {
     expect(daysBetween(from, to)).toBe(days);
+  });
+});
+
+describe("counting days from a day", () => {
+  it("agrees with Date on any day from year 0 to 9999 and any count that stays within them", () => {
+    fc.assert(
+      fc.property(somePair, ([from, to]) => {
+        expect(dayAfter(dayAt(from), to - from)).toBe(dayAt(to));
+      }),
+      { numRuns: 2000 },
+    );
+  });
+
+  it.each([
+    ["2026-01-21", -3, "2026-01-18"],
+    ["2026-01-21", 3, "2026-01-24"],
+    ["2026-01-21", 0, "2026-01-21"],
+    ["2026-02-27", 3, "2026-03-02"],
+    ["2024-02-27", 3, "2024-03-01"],
+    ["2026-01-02", -3, "2025-12-30"],
+  ])("from %s, %i days on is %s", (day, count, after) => {
+    expect(dayAfter(day, count)).toBe(after);
+  });
+
+  it("stops at the first and the last day of the calendar", () => {
+    expect(dayAfter("0000-01-02", -3)).toBe("0000-01-01");
+    expect(dayAfter("0000-01-04", -3)).toBe("0000-01-01");
+    expect(dayAfter("9999-12-30", 3)).toBe("9999-12-31");
+    expect(dayAfter("9999-12-28", 3)).toBe("9999-12-31");
   });
 });
 

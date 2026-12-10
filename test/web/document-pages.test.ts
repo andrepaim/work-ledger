@@ -1,12 +1,15 @@
 import { describe, expect, it } from "vitest";
+import type { ImportRequest, Movement } from "../../src/core/bank.ts";
 import type { Message } from "../../src/core/conversation.ts";
 import type { ReadingRecord } from "../../src/core/kept-readings.ts";
+import { centavos } from "../../src/core/money.ts";
 import type { ProposalState } from "../../src/core/proposals.ts";
 import type { Records } from "../../src/store/rows.ts";
 import { type FileReader, respond } from "../../src/web/respond.ts";
 import { fetchedFile, hashOf } from "../core/conversation-support.ts";
 import { absent, failedFile, readFile, unreadable, unsupportedFile } from "../core/reading-support.ts";
 import { owed } from "../core/support.ts";
+import { bankOf, invented } from "./money-support.ts";
 import {
   amountOf,
   at,
@@ -350,7 +353,8 @@ describe("accept-document-beside-reading: a document's page shows the document b
 
   it("shows every message that brought the document: when, from whom, and its words", async () => {
     expect(await documentOf(contents.gravel)).toContain(
-      '</div></div><div class="stack"><section class="sheet"><h2>As mensagens que o trouxeram</h2>' +
+      '</div></div><div class="stack"><section class="sheet near" id="no-banco"><h2>Movimentos parecidos no banco</h2><p>O banco ainda ' +
+        'não foi importado.</p></section><section class="sheet"><h2>As mensagens que o trouxeram</h2>' +
         `<ul class="messages"><li><p class="who"><strong>${contractorLink}</strong>, 09/01/2026 às 12:05</p>` +
         '<p class="words">Nota da brita: R$ 480,00</p></li>' +
         `<li><p class="who"><strong>${contractorLink}</strong>, 09/01/2026 às 18:10</p>` +
@@ -578,5 +582,169 @@ describe("accept-document-beside-reading: a document's page shows the document b
     expect(answer).toMatchObject({ status: 404, type: "text/html; charset=utf-8" });
     expect(answer.body).toContain("<h1>Página não encontrada</h1>");
     expect(file.asked).toEqual([]);
+  });
+});
+
+/** An invented movement of the gravel's R$ 480,00 at noon in São Paulo of `day` of January 2026, out, unless `fields` say. */
+const paid = (transaction: string, day: number, fields: Partial<Movement> = {}): Movement =>
+  invented(transaction, {
+    date: `2026-01-${String(day).padStart(2, "0")}T15:00:00.000Z`,
+    amount: centavos(480_00),
+    direction: "out",
+    description: `Pagamento ${transaction}`,
+    bankDescription: `Pagamento ${transaction}`,
+    classification: "expense",
+    ...fields,
+  });
+
+/** The gravel's receipt alone, of R$ 480,00 on 14 January 2026, read as `changes` say, beside a bank of `movements`. */
+const gravelBeside = (movements: readonly Movement[], days: Partial<ImportRequest> = {}, changes = {}) => ({
+  ...onlyGravel(readFile(contents.gravel, readingOf(changes))),
+  bank: bankOf(movements, { from: "2026-01-01", to: "2026-01-31", ...days }),
+});
+
+/** The section of the bank on the page of the gravel's receipt of `records`, or nothing when there is none. */
+async function nearSectionOf(records: Records): Promise<string> {
+  const page = await documentOf(contents.gravel, records);
+  const at = page.indexOf('id="no-banco"');
+  return at === -1
+    ? ""
+    : page.slice(page.lastIndexOf("<section", at), page.indexOf("</section>", at) + "</section>".length);
+}
+
+/** The bank's table of the candidates `rows`, each with the line under its description. */
+const candidatesTable = (rows: string) =>
+  '<table class="money" role="table"><thead role="rowgroup"><tr role="row"><th role="columnheader">Data</th>' +
+  '<th role="columnheader">Quem</th><th role="columnheader">Descrição</th><th class="num" role="columnheader">Entrou' +
+  '</th><th class="num" role="columnheader">Saiu</th><th role="columnheader">O que é</th><th role="columnheader">' +
+  `<span class="sr-only">Origem</span></th></tr></thead><tbody role="rowgroup">${rows}</tbody></table>`;
+
+const bankBadge =
+  '<span class="badge bank"><svg viewBox="0 0 12 12" aria-hidden="true" focusable="false"><circle cx="6" cy="6" ' +
+  'r="6"/><path d="M3.4 6.2 5.1 7.9 8.7 4.3"/></svg>No banco</span>';
+
+/** A row of the candidates' table of an amount of R$ 480,00 that went out, at noon of `day`, and its line. */
+const candidateRow = (day: string, who: string, description: string, line: string, what = "", own = false) =>
+  `<tr role="row"><td class="date" role="cell">${day} <span class="time">12:00</span></td><td class="who" ` +
+  `role="cell">${who}</td><td class="desc" role="cell">${description}${line}</td><td class="${own ? "num own" : "num"}" ` +
+  `role="cell"></td><td class="${own ? "num own" : "num"}" role="cell"><span class="amt">−<span class="cur">R$ </span>480,00</span></td>` +
+  `<td class="what" role="cell">${what}</td><td class="src" role="cell">${bankBadge}</td></tr>`;
+
+describe("accept-document-near-bank: a receipt's or a proof's page shows the bank's movements of its total near its date", () => {
+  it("shows, after the reading and before the messages, the movements of the same amount near the date, calling none the payment", async () => {
+    const records = gravelBeside([
+      paid("before", 12),
+      paid("named", 14, { counterparty: "DEPOSITO EXEMPLO" }),
+      paid("own", 15, { classification: "internal_transfer" }),
+      paid("other-amount", 14, { amount: centavos(481_00) }),
+    ]);
+    const page = await documentOf(contents.gravel, records);
+
+    expect(page).toContain(
+      '<section class="sheet"><h2>Observações</h2><p>Nenhuma observação.</p></section></div></div>' +
+        '<div class="stack"><section class="sheet table near" id="no-banco"><h2>Movimentos parecidos no banco</h2>' +
+        `<p class="note">Movimentos de ${reais("R$ 480,00")} entre 11/01/2026 e 17/01/2026. Nenhum foi confirmado ` +
+        "como o pagamento deste documento.</p>" +
+        candidatesTable(
+          candidateRow(
+            "14/01/2026",
+            "DEPOSITO EXEMPLO",
+            "Pagamento named",
+            '<span class="near">no mesmo dia <span class="tag">mesmo nome</span></span>',
+          ) +
+            candidateRow(
+              "15/01/2026",
+              '<span class="muted">—</span>',
+              "Pagamento own",
+              '<span class="near">1 dia depois</span>',
+              '<span class="tag">Entre suas contas</span> <span class="why">transferência, segundo o Saldo</span>',
+              true,
+            ) +
+            candidateRow(
+              "12/01/2026",
+              '<span class="muted">—</span>',
+              "Pagamento before",
+              '<span class="near">2 dias antes</span>',
+            ),
+        ) +
+        '</section><section class="sheet"><h2>A mensagem que o trouxe</h2>',
+    );
+    expect(page).not.toMatch(/foi o pagamento|é o pagamento|Pago por|Confirmado/);
+  });
+
+  it("says how many days before or after each one is, in the singular for one", async () => {
+    const records = gravelBeside([paid("a", 11), paid("b", 13), paid("c", 16), paid("d", 17)]);
+    const section = await nearSectionOf(records);
+
+    expect([...section.matchAll(/<span class="near">([^<]*)<\/span>/g)].map((match) => match[1])).toEqual([
+      "1 dia antes",
+      "2 dias depois",
+      "3 dias depois",
+      "3 dias antes",
+    ]);
+  });
+
+  it("says when no movement of the amount is near the date, the bank covering it", async () => {
+    expect(await nearSectionOf(gravelBeside([paid("far", 18), paid("other", 14, { amount: centavos(1_00) })]))).toBe(
+      '<section class="sheet near" id="no-banco"><h2>Movimentos parecidos no banco</h2>' +
+        `<p>Nenhum movimento de ${reais("R$ 480,00")} entre 11/01/2026 e 17/01/2026 no banco.</p></section>`,
+    );
+  });
+
+  it("says up to when the bank was imported when part of the days near the date was not, with or without movements", async () => {
+    const part =
+      '<p class="note">O banco foi importado até 15/01/2026: parte deste período ainda não foi importada.</p>';
+
+    expect(await nearSectionOf(gravelBeside([paid("a", 14)], { to: "2026-01-15" }))).toMatch(
+      new RegExp(`</table>${part}</section>$`),
+    );
+    expect(await nearSectionOf(gravelBeside([], { to: "2026-01-15" }))).toBe(
+      '<section class="sheet near" id="no-banco"><h2>Movimentos parecidos no banco</h2>' +
+        `<p>Nenhum movimento de ${reais("R$ 480,00")} entre 11/01/2026 e 17/01/2026 no banco.</p>${part}</section>`,
+    );
+  });
+
+  it("says part of the days was not imported, without a day, when what is missing is not at their end, the last one imported", async () => {
+    expect(await nearSectionOf(gravelBeside([], { from: "2026-01-13", to: "2026-01-17" }))).toBe(
+      '<section class="sheet near" id="no-banco"><h2>Movimentos parecidos no banco</h2>' +
+        `<p>Nenhum movimento de ${reais("R$ 480,00")} entre 11/01/2026 e 17/01/2026 no banco.</p>` +
+        '<p class="note">Parte deste período ainda não foi importada do banco.</p></section>',
+    );
+  });
+
+  it("says only that the bank was not imported for the date when none of the days was, or that it never was", async () => {
+    expect(await nearSectionOf(gravelBeside([], { to: "2026-01-10" }))).toBe(
+      '<section class="sheet near" id="no-banco"><h2>Movimentos parecidos no banco</h2><p>O banco ainda não foi importado para esta data.' +
+        "</p></section>",
+    );
+    expect(await nearSectionOf(onlyGravel(readFile(contents.gravel, readingOf())))).toBe(
+      '<section class="sheet near" id="no-banco"><h2>Movimentos parecidos no banco</h2><p>O banco ainda não foi importado.</p></section>',
+    );
+  });
+
+  it("shows the section on a proof of payment's page too", async () => {
+    const proof = gravelBeside([paid("a", 14)], {}, { kind: readKind("payment-proof") });
+
+    expect(await nearSectionOf(proof)).toContain('<span class="near">no mesmo dia</span>');
+  });
+
+  it("leaves the section out for a quote, a document of another kind, one with no total or no date, and a file not read", async () => {
+    const bank = [paid("a", 14)];
+    const without = [
+      gravelBeside(bank, {}, { kind: readKind("quote") }),
+      gravelBeside(bank, {}, { kind: readKind("other") }),
+      gravelBeside(bank, {}, { kind: absent }),
+      gravelBeside(bank, {}, { total: absent }),
+      gravelBeside(bank, {}, { date: unreadable }),
+      { ...onlyGravel(failedFile(contents.gravel)), bank: bankOf(bank, { from: "2026-01-01", to: "2026-01-31" }) },
+      { ...onlyGravel(unsupportedFile(contents.gravel)), bank: bankOf(bank, { from: "2026-01-01", to: "2026-01-31" }) },
+    ];
+
+    for (const records of without) {
+      const page = await documentOf(contents.gravel, records, holding({ [contents.gravel]: png }));
+      expect(page).not.toContain("no-banco");
+      expect(page).not.toContain("<h2>Movimentos parecidos no banco</h2>");
+      expect(page).toContain('</div></div><div class="stack"><section class="sheet"><h2>A mensagem que o trouxe</h2>');
+    }
   });
 });

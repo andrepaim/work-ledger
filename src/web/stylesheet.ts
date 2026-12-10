@@ -201,7 +201,10 @@ tr.link:focus-within td { background: var(--accent-soft); }
 `;
 }
 
-/** A document's page: the file beside its reading, the excerpts quoted, the messages and the proposal. */
+/**
+ * A document's page: the file beside its reading, the excerpts quoted, the bank's movements near it, each with a muted
+ * line of how far it is under its description, the messages and the proposal.
+ */
 function documents(): string {
   return `
 .pager { display: flex; gap: 8px; }
@@ -238,6 +241,13 @@ function documents(): string {
 .messages .note { margin-top: 4px; }
 .words { white-space: pre-wrap; overflow-wrap: anywhere; }
 .state { margin-bottom: 12px; }
+.sheet.table.near > .note { margin-top: 0; }
+.sheet.table.near > h2 + .note { padding-top: 0; }
+.sheet.table.near > table th { border-top: 1px solid var(--rule); }
+.sheet.table.near > table + .note { padding-top: 12px; border-top: 1px solid var(--rule); }
+.near .note { margin-top: 8px; }
+span.near { display: block; margin-top: 2px; font-size: 12px; color: var(--ink-2); }
+span.near .tag { height: 18px; margin-left: 4px; }
 .state ~ .fields { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px 24px; }
 .state ~ .fields + .fields { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--rule); }
 `;
@@ -537,6 +547,8 @@ a.ev-card:hover { border-color: var(--rule-strong); background: var(--sheet-2); 
 .facts strong { font-size: 12px; font-weight: 600; color: var(--ink-2); }
 .q-section .missing { color: var(--ink-2); }
 .open { font-size: 14px; font-weight: 500; }
+.near-line { font-size: 14px; color: var(--ink-2); }
+.near-line a { font-weight: 500; }
 @media (max-width: 1099px) {
   .queue { grid-template-columns: minmax(0, 1fr); }
   .q-detail { grid-column: 1; grid-row: 1; }

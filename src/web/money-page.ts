@@ -78,17 +78,43 @@ export const noMovement = '<p class="sheet empty">Nenhum movimento neste períod
  * the role of each of its parts, so that it is still read as a table on a phone, where its rows are drawn stacked.
  */
 export function movementsTable(listed: readonly MoneyRow[], filter: MoneyFilter): string {
+  return `<div class="sheet table">${moneyTable(
+    listed.map((row) => ({ row, aside: "" })),
+    filter,
+  )}</div>`;
+}
+
+/** A row of the table of movements, with the markup to write under its description. */
+export type TableRow = { readonly row: MoneyRow; readonly aside: string };
+
+/**
+ * The table of `movementsTable` alone, for a sheet of another page to hold, each row with its `aside` under its
+ * description: with the foot row of what `filter` adds up, or none when there is no filter, where what is listed is not
+ * money to add up.
+ */
+export function moneyTable(listed: readonly TableRow[], filter: MoneyFilter | undefined): string {
   return (
-    '<div class="sheet table"><table class="money" role="table"><thead role="rowgroup"><tr role="row">' +
+    '<table class="money" role="table"><thead role="rowgroup"><tr role="row">' +
     '<th role="columnheader">Data</th><th role="columnheader">Quem</th><th role="columnheader">Descrição</th>' +
     '<th class="num" role="columnheader">Entrou</th><th class="num" role="columnheader">Saiu</th>' +
     '<th role="columnheader">O que é</th><th role="columnheader"><span class="sr-only">Origem</span></th></tr></thead>' +
-    `<tbody role="rowgroup">${listed.map(row).join("")}</tbody>${foot(listed, filter)}</table></div>`
+    `<tbody role="rowgroup">${listed.map(({ row: each, aside }) => row(each, aside)).join("")}</tbody>` +
+    `${
+      filter === undefined
+        ? ""
+        : foot(
+            listed.map(({ row: each }) => each),
+            filter,
+          )
+    }</table>`
   );
 }
 
-/** A movement: when, who, what it says, its amount in its column with its sign, what it is, and the bank's badge. */
-function row(each: MoneyRow): string {
+/**
+ * A movement: when, who, what it says with `aside` under it, its amount in its column with its sign, what it is, and
+ * the bank's badge.
+ */
+function row(each: MoneyRow, aside: string): string {
   const { movement, day } = each;
   const { counterparty, description, bankDescription } = movement;
   const who = counterparty === undefined ? '<span class="muted">—</span>' : escapeHtml(counterparty);
@@ -97,7 +123,7 @@ function row(each: MoneyRow): string {
   return (
     `<tr role="row"><td class="date" role="cell">${formatDay(day)} <span class="time">${formatTime(movement.date)}` +
     `</span></td><td class="who" role="cell">${who}</td><td class="desc" role="cell">${escapeHtml(description)}` +
-    `${bankText}</td>` +
+    `${bankText}${aside}</td>` +
     sides(counts(each), (direction) => (movement.direction === direction ? movement.amount : centavos(0))) +
     `<td class="what" role="cell">${whatItIs(each)}</td><td class="src" role="cell">${bankBadge()}</td></tr>`
   );
