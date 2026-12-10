@@ -10,7 +10,7 @@ import {
   withdraw,
 } from "../../src/core/ledger.ts";
 import { centavos, sum } from "../../src/core/money.ts";
-import { type Flow, jobItems, jobs, jobTotals, recordedFor } from "../../src/core/totals.ts";
+import { type Flow, jobItems, jobs, jobTotals, paymentJob, recordedFor } from "../../src/core/totals.ts";
 import { perTest } from "../per-test.ts";
 import { hashOf } from "./conversation-support.ts";
 import { accepted, allocation, bought, gravelReceipt, ledgerOf, owed, paid, reais, sandReceipt } from "./support.ts";
@@ -414,6 +414,23 @@ describe("accept-item-proves-no-payment: a receipt recorded as an item is no pay
     expect(kitchen(friday()).advancesToRecover).toBe(0);
   });
 
+  it("changes a job's totals only by a payment confirmed to no job that names a document of its evidence, and no earlier item's", () => {
+    const [shownHash, earlierHash] = [hashOf(1), hashOf(2)];
+    const shown = paid("shown", 480, { job: undefined, documents: [shownHash] });
+    const earlier = paid("earlier", 90, { job: undefined, documents: [earlierHash] });
+    const ledger = ledgerOf(
+      [shown, earlier],
+      [],
+      [],
+      [bought("tiles", 90, { job: "bathroom", evidence: [earlierHash] })],
+    );
+    const recorded = accepted(recordItem(ledger, bought("gravel", 480, { evidence: [earlierHash, shownHash] })));
+
+    expect(kitchen(ledger)).toEqual({ received: nothing(), paid: nothing(), advancesToRecover: reais(0) });
+    expect(kitchen(recorded).received).toEqual({ ...nothing(), total: reais(480), toIdentify: reais(480) });
+    expect(jobTotals(recorded, "contractor", "bathroom")).toEqual(jobTotals(ledger, "contractor", "bathroom"));
+  });
+
   it("shows a receipt as an advance to recover only once a reimbursement for it is recorded", () => {
     const withReceipts = ledgerOf([], [stage()], [], receipts());
 
@@ -579,5 +596,137 @@ describe("accept-job-own-side: whether anything of a job is recorded for the sid
     expect(recordedFor(ledger, "contractor", "bathroom")).toBe(true);
     expect(recordedFor(ledger, "supplier", "kitchen")).toBe(true);
     expect(recordedFor(ledgerOf([], [], [], [bought("gravel", 480)]), "contractor", "kitchen")).toBe(false);
+  });
+});
+
+describe("accept-payment-job: the job a payment counts for", () => {
+  const [gravelHash, sandHash, quoteHash] = [hashOf(1), hashOf(2), hashOf(3)];
+  /** A payment from the contractor to the depot of R$ 480, confirmed to no job, showing `documents`, unless `fields` say. */
+  const unassigned = (id: string, documents: readonly string[], fields: Partial<Payment> = {}) =>
+    paid(id, 480, { payer: "contractor", receiver: "depot", job: undefined, documents, ...fields });
+  const gravelItem = (job: string, evidence = [gravelHash]) => bought(`gravel-${job}`, 480, { job, evidence });
+
+  it("is the job the payment was confirmed to belong to, whatever its documents' items say", () => {
+    const ledger = ledgerOf([], [], [], [gravelItem("bathroom")]);
+    const confirmed = unassigned("p", [gravelHash], { job: "kitchen" });
+
+    expect(paymentJob(ledger, confirmed)).toBe("kitchen");
+    expect(paymentJob(ledgerOf([], []), confirmed)).toBe("kitchen");
+  });
+
+  it("is otherwise the job of the first item, in the ledger's order, with one of its documents in its evidence", () => {
+    const items = [
+      bought("unrelated", 1, { job: "garden", evidence: [quoteHash] }),
+      gravelItem("bathroom", [sandHash, gravelHash]),
+      gravelItem("kitchen"),
+    ];
+    const ledger = ledgerOf([], [], [], items);
+
+    expect(paymentJob(ledger, unassigned("p", [gravelHash]))).toBe("bathroom");
+    expect(paymentJob(ledger, unassigned("p", [hashOf(9), gravelHash]))).toBe("bathroom");
+    expect(paymentJob(ledger, unassigned("p", [quoteHash, gravelHash]))).toBe("garden");
+  });
+
+  it("is none when no item has any of its documents in its evidence, or it has none", () => {
+    const ledger = ledgerOf([], [], [], [gravelItem("kitchen"), bought("nothing-read", 1)]);
+
+    expect(paymentJob(ledger, unassigned("p", [sandHash]))).toBeUndefined();
+    expect(paymentJob(ledger, unassigned("p", []))).toBeUndefined();
+  });
+
+  it("counts a payment confirmed to no job, in the totals and in what is recorded for a side, for the job of its document's item", () => {
+    const ledger = ledgerOf([unassigned("p", [gravelHash])], [], [], [gravelItem("kitchen")]);
+
+    expect(jobTotals(ledger, "contractor", "kitchen").paid).toEqual({
+      ...nothing(),
+      total: reais(480),
+      toIdentify: reais(480),
+    });
+    expect(recordedFor(ledger, "contractor", "kitchen")).toBe(true);
+    expect(recordedFor(ledger, "depot", "kitchen")).toBe(true);
+    expect(recordedFor(ledger, "contractor", "bathroom")).toBe(false);
+    expect(jobTotals(ledger, "contractor", "bathroom").paid).toEqual(nothing());
+  });
+
+  it("counts a payment whose documents are the evidence of items of two jobs for the first item's job only, once", () => {
+    const items = [gravelItem("bathroom", [sandHash]), gravelItem("kitchen")];
+    const ledger = ledgerOf([unassigned("p", [gravelHash, sandHash])], [], [], items);
+
+    expect(jobTotals(ledger, "contractor", "bathroom").paid.total).toBe(reais(480));
+    expect(jobTotals(ledger, "contractor", "kitchen").paid.total).toBe(0);
+    expect(recordedFor(ledger, "contractor", "kitchen")).toBe(false);
+  });
+
+  it("leaves a payment confirmed to a job in that job, though its document is the evidence of another job's item", () => {
+    const ledger = ledgerOf([unassigned("p", [gravelHash], { job: "bathroom" })], [], [], [gravelItem("kitchen")]);
+
+    expect(jobTotals(ledger, "contractor", "bathroom").paid.total).toBe(reais(480));
+    expect(jobTotals(ledger, "contractor", "kitchen").paid.total).toBe(0);
+    expect(recordedFor(ledger, "depot", "kitchen")).toBe(false);
+  });
+
+  it("lists the job of such a payment among the payments', before the obligations' and the items' jobs", () => {
+    const items = [bought("tiles", 60, { job: "bathroom" }), gravelItem("kitchen")];
+    const ledger = ledgerOf([unassigned("p", [gravelHash])], [owed("o", 1, { job: "garden" })], [], items);
+
+    expect(jobs(ledger)).toEqual(["kitchen", "garden", "bathroom"]);
+  });
+
+  const hashes = [gravelHash, sandHash, quoteHash] as const;
+  const someLedger = fc
+    .record({
+      payments: fc.array(
+        fc.record({
+          job: fc.option(fc.constantFrom("kitchen", "bathroom"), { nil: undefined }),
+          documents: fc.subarray([...hashes]),
+          toContractor: fc.boolean(),
+          amount: fc.integer({ min: 1, max: 500_00 }),
+        }),
+        { maxLength: 5 },
+      ),
+      items: fc.array(
+        fc.record({ job: fc.constantFrom("kitchen", "bathroom", "garden"), evidence: fc.subarray([...hashes]) }),
+        { maxLength: 4 },
+      ),
+    })
+    .map(({ payments, items }) =>
+      ledgerOf(
+        payments.map(({ job, documents, toContractor, amount }, index) =>
+          paid(`p${index}`, amount / 100, {
+            job,
+            documents,
+            ...(toContractor ? {} : { payer: "contractor", receiver: "depot" }),
+          }),
+        ),
+        [],
+        [],
+        items.map(({ job, evidence }, index) => bought(`i${index}`, 1, { job, evidence })),
+      ),
+    );
+
+  it("counts each payment for at most one job: the jobs' totals add up to the payments that count for a job", () => {
+    fc.assert(
+      fc.property(someLedger, (ledger) => {
+        const counted = ledger.payments.filter((each) => paymentJob(ledger, each) !== undefined);
+        const totals = jobs(ledger).map((job) => jobTotals(ledger, "contractor", job));
+        const of = (side: "payer" | "receiver") =>
+          sum(counted.filter((each) => each[side] === "contractor").map((each) => each.amount));
+
+        expect(sum(totals.map(({ received }) => received.total))).toBe(of("receiver"));
+        expect(sum(totals.map(({ paid: out }) => out.total))).toBe(of("payer"));
+      }),
+    );
+  });
+
+  it("gives a payment's explicit job when it has one, else that of the first item holding one of its documents", () => {
+    fc.assert(
+      fc.property(someLedger, (ledger) => {
+        for (const payment of ledger.payments) {
+          const holder = ledger.items.find((item) => item.evidence.some((hash) => payment.documents.includes(hash)));
+
+          expect(paymentJob(ledger, payment)).toBe(payment.job ?? holder?.job);
+        }
+      }),
+    );
   });
 });

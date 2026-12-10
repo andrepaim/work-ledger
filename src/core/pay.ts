@@ -140,12 +140,12 @@ function holderOf(entries: readonly Someone[], reading: Reading, movement: Movem
  * `appearancesOf` gives: it suggests a proposal under `paymentProposalId` of the request, with, in order, the change that
  * records the other side as a person, only when `payees` says to; the change that records the payment, under
  * `bankPaymentId` of the movement, from the business's own side to the other side when the movement went out and the
- * other way when it came in, of the movement's amount, for the job of the first item the ledger holds whose evidence
- * holds the document, or none, confirmed by the bank and shown by that one document; and the change that links the
- * movement as its bank evidence, under `bankEvidenceId` of the movement; then confirms it, against its first version,
- * under the request's id; all, or none. Refused, changing nothing, when the movement is not among the document's
- * candidates (`nearMovements`, in `paying.zone`); when a payment the ledger holds names the document already
- * (`documentPayment`); when `payees` refuses; and when `suggest` or `decide` refuses.
+ * other way when it came in, of the movement's amount, with no job, the job it counts for being told by the items as
+ * they are whenever it is asked (`paymentJob`), confirmed by the bank and shown by that one document; and the change
+ * that links the movement as its bank evidence, under `bankEvidenceId` of the movement; then confirms it, against its
+ * first version, under the request's id; all, or none. Refused, changing nothing, when the movement is not among the
+ * document's candidates (`nearMovements`, in `paying.zone`); when a payment the ledger holds names the document
+ * already (`documentPayment`); when `payees` refuses; and when `suggest` or `decide` refuses.
  */
 export function payDocument(
   books: Books,
@@ -169,21 +169,21 @@ export function payDocument(
     return side;
   }
   const id = paymentProposalId(request);
-  const suggested = suggest(books, { id, changes: changesOf(books, record.hash, movement, side.value) });
+  const suggested = suggest(books, { id, changes: changesOf(record.hash, movement, side.value) });
   return suggested.ok
     ? decide(suggested.value, { id: request, proposal: id, expectedVersion: 1, author, at, action: "confirm" })
     : suggested;
 }
 
 /** The changes of a payment of the document `hash` by `movement` to or from `side`, as `payDocument` makes them. */
-function changesOf(books: Books, hash: string, movement: Movement, side: OtherSide): readonly Change[] {
+function changesOf(hash: string, movement: Movement, side: OtherSide): readonly Change[] {
   const out = movement.direction === "out";
   const payment: Payment = {
     id: bankPaymentId(movement),
     payer: out ? ownSide : side.person.id,
     receiver: out ? side.person.id : ownSide,
     amount: movement.amount,
-    job: books.ledger.items.find(({ evidence }) => evidence.includes(hash))?.job,
+    job: undefined,
     origin: "bank",
     documents: [hash],
   };

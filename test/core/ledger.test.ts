@@ -20,6 +20,7 @@ import {
   withdraw,
 } from "../../src/core/ledger.ts";
 import { centavos } from "../../src/core/money.ts";
+import { paymentJob } from "../../src/core/totals.ts";
 import { perTest } from "../per-test.ts";
 import { hashOf } from "./conversation-support.ts";
 import { accepted, allocation, bought, gravelReceipt, ledgerOf, owed, paid, reais, sandReceipt } from "./support.ts";
@@ -397,6 +398,29 @@ describe("accept-uncertain-job-excluded: a payment goes only to obligations of t
     expect(allocate(ledgerOf([uncertain], [stage()]), allocation(uncertain, stage(), 100))).toEqual({
       ok: false,
       refusal: { reason: "other-job" },
+    });
+  });
+});
+
+describe("accept-payment-job: the ledger's own rules read only the job a payment was confirmed to", () => {
+  const receipt = perTest(() => bought("gravel", 100, { evidence: [hashOf(1)] }));
+  const shown = perTest(() => paid("shown", 100, { job: undefined, documents: [hashOf(1)] }));
+
+  it("refuses to allocate a payment confirmed to no job, though its document is the evidence of an item of the obligation's job", () => {
+    const stage = owed("stage", 5000);
+    const ledger = ledgerOf([shown()], [stage], [], [receipt()]);
+
+    expect(paymentJob(ledger, shown())).toBe("kitchen");
+    expect(allocate(ledger, allocation(shown(), stage, 100))).toEqual({ ok: false, refusal: { reason: "other-job" } });
+  });
+
+  it("confirms such a payment to a job once, which it then counts for, whatever its document's item says", () => {
+    const ledger = accepted(assignJob(ledgerOf([shown()], [], [], [receipt()]), "shown", "bathroom"));
+
+    expect(paymentJob(ledger, ledger.payments[0] as Payment)).toBe("bathroom");
+    expect(assignJob(ledger, "shown", "kitchen")).toEqual({
+      ok: false,
+      refusal: { reason: "job-already-confirmed", job: "bathroom" },
     });
   });
 });

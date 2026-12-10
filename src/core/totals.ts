@@ -33,9 +33,22 @@ export type JobTotals = {
   readonly advancesToRecover: Centavos;
 };
 
-/** The totals of the payments confirmed to the job. A payment whose job is not confirmed is in no job's totals. */
+/**
+ * The job `payment` counts for: the job it was confirmed to belong to, when it has one; otherwise the job of the first
+ * item of `ledger`, in the order kept, that has one of the payment's documents in its evidence; otherwise none. So a
+ * payment said from a document's page counts for the job of the document's item whether the item was confirmed before
+ * or after, and for none once that item is taken out. The ledger's own rules, `allocate` and `assignJob`, read only the
+ * job confirmed.
+ */
+export function paymentJob(ledger: Ledger, payment: Payment): string | undefined {
+  return (
+    payment.job ?? ledger.items.find(({ evidence }) => payment.documents.some((hash) => evidence.includes(hash)))?.job
+  );
+}
+
+/** The totals of the payments that count for the job (`paymentJob`). A payment that counts for none is in no totals. */
 export function jobTotals(ledger: Ledger, business: string, job: string): JobTotals {
-  const payments = ledger.payments.filter((payment) => payment.job === job);
+  const payments = ledger.payments.filter((payment) => paymentJob(ledger, payment) === job);
   const advances = ledger.obligations.filter(
     (obligation) =>
       obligation.job === job && obligation.creditor === business && obligation.purpose.kind === "reimbursement",
@@ -54,14 +67,15 @@ export function jobTotals(ledger: Ledger, business: string, job: string): JobTot
 }
 
 /**
- * Whether anything is recorded for `job` as `side` sees it: a payment of the job of which `side` is the payer or the
- * receiver, or an obligation of the job of which it is the debtor or the creditor. Until something is, the job's totals
- * as `side` sees them say nothing, and a page shows none of them rather than zeros.
+ * Whether anything is recorded for `job` as `side` sees it: a payment that counts for the job (`paymentJob`) of which
+ * `side` is the payer or the receiver, or an obligation of the job of which it is the debtor or the creditor. Until
+ * something is, the job's totals as `side` sees them say nothing, and a page shows none of them rather than zeros.
  */
 export function recordedFor(ledger: Ledger, side: string, job: string): boolean {
   return (
-    ledger.payments.some((each) => each.job === job && (each.payer === side || each.receiver === side)) ||
-    ledger.obligations.some((each) => each.job === job && (each.debtor === side || each.creditor === side))
+    ledger.payments.some(
+      (each) => paymentJob(ledger, each) === job && (each.payer === side || each.receiver === side),
+    ) || ledger.obligations.some((each) => each.job === job && (each.debtor === side || each.creditor === side))
   );
 }
 
@@ -87,12 +101,15 @@ function flow(ledger: Ledger, payments: readonly Payment[]): Flow {
 }
 
 /**
- * The jobs the ledger knows, each once, in the order it first appears among the payments, then the obligations, then
- * the items.
+ * The jobs the ledger knows, each once, in the order it first appears among the jobs the payments count for
+ * (`paymentJob`), then the obligations', then the items'.
  */
 export function jobs(ledger: Ledger): readonly string[] {
-  const named = [...ledger.payments, ...ledger.obligations, ...ledger.items].flatMap((entry) => entry.job ?? []);
-  return [...new Set(named)];
+  const named = [
+    ...ledger.payments.map((payment) => paymentJob(ledger, payment)),
+    ...[...ledger.obligations, ...ledger.items].map(({ job }) => job),
+  ];
+  return [...new Set(named.flatMap((job) => job ?? []))];
 }
 
 /** The items recorded for one job, as its page lists them, and what they add up to. */

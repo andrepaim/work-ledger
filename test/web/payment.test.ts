@@ -11,7 +11,20 @@ import { absent, readFile } from "../core/reading-support.ts";
 import { paid as payment } from "../core/support.ts";
 import { depotQuestion, movementOf, near, nearBank, payable, receiptAt } from "./payment-support.ts";
 import { depotTax, entryAt, fulana, keyOfNobody, personIdOf, streetKeys, twoDepots } from "./registration-support.ts";
-import { codeOf, contents, holding, kept, keys, mainOf, readingOf, sand, withoutIcons } from "./support.ts";
+import {
+  amountOf,
+  codeOf,
+  contents,
+  holding,
+  itemProposal,
+  kept,
+  keys,
+  mainOf,
+  proposedItem,
+  readingOf,
+  sand,
+  withoutIcons,
+} from "./support.ts";
 
 // Paying the invented depot's receipt from its page, worked out without a socket. Every name, number, id, amount and
 // request is invented.
@@ -558,5 +571,46 @@ describe("accept-pay-from-screen: in A conferir, a payment of a document is a de
       ok: false,
       refusal: { reason: "refused" },
     });
+  });
+});
+
+describe("accept-payment-job: a payment said from a receipt's page counts for the job of its item, whichever came first", () => {
+  /** The street, its bank near the receipt, and the gravel's item proposed for the kitchen, waiting. */
+  const proposed = (): Records => ({
+    ...payable(),
+    proposals: [...payable().proposals, itemProposal(proposedItem(contents.gravel))],
+  });
+  const itemId = itemProposal(proposedItem(contents.gravel)).id;
+  const kitchenAt = `/obras/${codeOf("cozinha")}`;
+
+  /** The proposed street after paying the receipt from its page and confirming its item in A conferir, in that order. */
+  const paidFirst = async () => decide((await pay("pix-depot", proposed())).after, itemId, 1, "confirmar");
+  /** The same, the item confirmed first. */
+  const confirmedFirst = async () => (await pay("pix-depot", decide(proposed(), itemId, 1, "confirmar"))).after;
+
+  it("shows the payment in Pago a fornecedores e equipe and under the receipt, the same page in either order", async () => {
+    const pages = [await mainAt(kitchenAt, await paidFirst()), await mainAt(kitchenAt, await confirmedFirst())];
+
+    for (const page of pages) {
+      expect(page).toContain(
+        `<h2>Pago a fornecedores e equipe</h2><p class="figure">${amountOf("R$ 480,00")}</p><dl class="parts">` +
+          `<div><dt>A identificar</dt><dd>${amountOf("R$ 480,00")}</dd></div></dl>`,
+      );
+      expect(page).toContain(
+        `Brita 2 m³<span class="paid"><a href="${receiptAt}#no-banco">Pago por você em 15/01/2026</a></span>`,
+      );
+    }
+    expect(pages[1]).toBe(pages[0]);
+  });
+
+  it("counts the payment for no job once the item's decision is undone, the payment and its receipt's page staying paid", async () => {
+    for (const records of [await paidFirst(), await confirmedFirst()]) {
+      const undone = decide(records, itemId, 2, "desfazer", "desfazer-item");
+
+      await mainAt(kitchenAt, undone, 404);
+      expect(await mainAt("/obras", undone)).toContain("Nenhuma obra ainda.");
+      expect(undone.ledger.payments).toHaveLength(1);
+      expect(await bankPartOf(undone)).toMatch(/^<section class="sheet table near" id="no-banco"><h2>Pagamento<\/h2>/);
+    }
   });
 });

@@ -15,6 +15,7 @@ import {
   paymentUnder,
 } from "../../src/core/document-payments.ts";
 import { bankConfirmation, bankEvidenceOf } from "../../src/core/evidence.ts";
+import { jobReceipts } from "../../src/core/job-receipts.ts";
 import type { ReadingRecord } from "../../src/core/kept-readings.ts";
 import { emptyLedger, type Ledger, ownSide, type Payment } from "../../src/core/ledger.ts";
 import { centavos } from "../../src/core/money.ts";
@@ -23,6 +24,7 @@ import type { Identifier, People, Person } from "../../src/core/people.ts";
 import { type Books, type Change, decide, type Proposal } from "../../src/core/proposals.ts";
 import { checkedReading, type Draft } from "../../src/core/reading.ts";
 import { questionOf } from "../../src/core/review.ts";
+import { jobs, jobTotals, paymentJob, recordedFor } from "../../src/core/totals.ts";
 import { proposedPersonId } from "../../src/core/who-is-who.ts";
 import { absent, receipt } from "./reading-support.ts";
 import { accepted, bought, paid, reading } from "./support.ts";
@@ -195,11 +197,14 @@ describe("accept-pay-document: the owner says which movement paid a document, a 
     expect(accepted(pay(kept, "pix")).ledger.payments).toEqual([paymentBy("pix", ownSide, "depot")]);
   });
 
-  it("gives the payment the job of the item whose evidence holds the document, or none", () => {
+  it("accept-payment-job: records the payment with no job, though an item has the document in its evidence, the payment counting for that item's job", () => {
     const item = bought("item", 2_020, { job: "cozinha", evidence: [otherHash, hash] });
     const ledger: Ledger = { ...emptyLedger, items: [bought("other", 1, { job: "banheiro" }), item] };
+    const after = accepted(pay(world([moved("pix", 22)], { ledger }), "pix")).ledger;
+    const payment = after.payments[0] as Payment;
 
-    expect(accepted(pay(world([moved("pix", 22)], { ledger }), "pix")).ledger.payments[0]?.job).toBe("cozinha");
+    expect(payment.job).toBeUndefined();
+    expect(paymentJob(after, payment)).toBe("cozinha");
     expect(accepted(pay(world([moved("pix", 22)]), "pix")).ledger.payments[0]?.job).toBeUndefined();
   });
 
@@ -608,6 +613,110 @@ describe("accept-pay-document: properties of paying a document", () => {
           expect(outcome.value.people).toEqual(
             side.value.registers ? [...kept.books.people, side.value.person] : kept.books.people,
           );
+        }
+      }),
+    );
+  });
+});
+
+describe("accept-payment-job: confirming an item and paying its document give the same jobs in either order", () => {
+  const thirdHash = "c".repeat(64);
+  const movements = [moved("pix", 22), moved("in", 20, { direction: "in", counterparty: "Cliente Inventado" })];
+  const parties = [ownSide, "client", "supplier"] as const;
+  const someJob = fc.constantFrom("cozinha", "banheiro");
+  /** A case: the payments and items before, the job of the receipt's item, and the movement that pays it. */
+  type Case = {
+    readonly payments: readonly {
+      readonly job: string | undefined;
+      readonly documents: readonly string[];
+      readonly parties: readonly [string, string];
+    }[];
+    readonly items: readonly { readonly job: string; readonly evidence: readonly string[] }[];
+    readonly job: string;
+    readonly alsoOther: boolean;
+    readonly transaction: string;
+  };
+  const someCase: fc.Arbitrary<Case> = fc.record({
+    payments: fc.array(
+      fc.record({
+        job: fc.option(someJob, { nil: undefined }),
+        documents: fc.subarray([otherHash, thirdHash]),
+        parties: fc.constantFrom(
+          ...parties.flatMap((payer) =>
+            parties.filter((other) => other !== payer).map((receiver) => [payer, receiver] as const),
+          ),
+        ),
+      }),
+      { maxLength: 3 },
+    ),
+    items: fc.array(fc.record({ job: someJob, evidence: fc.subarray([otherHash, thirdHash]) }), { maxLength: 3 }),
+    job: someJob,
+    alsoOther: fc.boolean(),
+    transaction: fc.constantFrom(...movements.map(({ transaction }) => transaction)),
+  });
+
+  /** The books of a case: its ledger before, and a proposal that waits to record the receipt's item for its job. */
+  const booksOf = ({ payments, items, job, alsoOther }: Case) => {
+    const ledger: Ledger = {
+      ...emptyLedger,
+      items: items.map((each, index) => bought(`before-${index}`, 1, each)),
+      payments: payments.map(({ job: confirmed, documents, parties: [payer, receiver] }, index) =>
+        paid(`before-${index}`, 1, { job: confirmed, documents, payer, receiver }),
+      ),
+    };
+    const item = bought("receipt", 2_020, { job, evidence: alsoOther ? [otherHash, hash] : [hash] });
+    const proposal: Proposal = {
+      id: "item-proposal",
+      state: "suggested",
+      version: 1,
+      changes: [{ kind: "record-item", item }],
+      decisions: [],
+    };
+    return world(movements, { ledger, proposals: [proposal] });
+  };
+
+  /** `books` after the owner's `action` on the item's proposal, against `version`. */
+  const onItem = (books: Books, action: "confirm" | "undo", version: number) =>
+    accepted(
+      decide(books, {
+        id: `${action}-item`,
+        proposal: "item-proposal",
+        expectedVersion: version,
+        author: "owner",
+        at,
+        action,
+      }),
+    );
+
+  /** What the jobs show of `books`: for each job, the totals and what is recorded for each side, and its receipts. */
+  const shown = (books: Books) =>
+    ["cozinha", "banheiro"].map((job) => ({
+      job,
+      totals: parties.map((side) => jobTotals(books.ledger, side, job)),
+      recorded: [...parties, ...books.people.map(({ id }) => id)].map((side) => recordedFor(books.ledger, side, job)),
+      receipts: jobReceipts(books.ledger, books.bank, job, jobTimeZone),
+    }));
+
+  it("gives the same totals, the same sides recorded and the same receipts, the payment counting for the item's job; the item's decision undone, it counts for none", () => {
+    fc.assert(
+      fc.property(someCase, (drawn) => {
+        const before = booksOf(drawn);
+        const paidFirst = onItem(accepted(pay(before, drawn.transaction)), "confirm", 1);
+        const confirmedFirst = accepted(
+          pay({ ...before, books: onItem(before.books, "confirm", 1) }, drawn.transaction),
+        );
+        const payment = paidFirst.ledger.payments.at(-1) as Payment;
+
+        expect(shown(confirmedFirst)).toEqual(shown(paidFirst));
+        expect(jobs(confirmedFirst.ledger)).toEqual(jobs(paidFirst.ledger));
+        expect(confirmedFirst.ledger).toEqual(paidFirst.ledger);
+        expect(paymentJob(paidFirst.ledger, payment)).toBe(drawn.job);
+
+        for (const after of [paidFirst, confirmedFirst]) {
+          const undone = onItem(after, "undo", 2);
+
+          expect(paymentJob(undone.ledger, payment)).toBeUndefined();
+          expect(shown({ ...undone, people: before.books.people })).toEqual(shown(before.books));
         }
       }),
     );

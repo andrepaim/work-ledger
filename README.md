@@ -203,13 +203,15 @@ touches it, has a form to register it as a person under the name typed in it, it
 recorded as a proposal confirmed by you, in one transaction, the same form sent twice counting once, and opens the
 person's page saying *Registrada.* with a link to that decision, where it can be undone: the question then waits in
 *A conferir*. The page
-*Obras*, at `/obras`, lists the jobs the payments, the obligations and the items recorded name, each with how many
+*Obras*, at `/obras`, lists the jobs the payments count for and the obligations and the items recorded name, each with how many
 receipts were recorded for it and their total, and opens the page of each: what the business received and paid for the
 job, as the business `--business` names sees it or, by default, as the business's own side, the side the payments said
 from a document's page name, once anything of the job is recorded for that side; then the receipts confirmed for it, the most recent first, with their total, what of them
 the business paid, who paid each when a payment names its document, and a link to each document; and how many items
 read for it still wait in *A conferir*. Confirming an item in *A conferir* puts it in its job, linked from there as *Ver na obra*, and undoing it takes it
-out. No address holds a name, a job's name, an identifier or an id, since addresses end up in the browser's history: a
+out. A payment said from a document's page counts for the job of the item that has the document in its evidence, whether
+the item was confirmed before or after it, and for none once that item is undone; a payment confirmed to a job counts
+for that job. No address holds a name, a job's name, an identifier or an id, since addresses end up in the browser's history: a
 proposal, an entry of *Pessoas* and a job are named in their address by a code, the first 32 hexadecimal characters of
 the SHA-256 of its id, its key or its name, worked out each time and kept nowhere; an address that held a name before
 is not found. The stylesheet and its fonts, IBM Plex Sans and IBM Plex

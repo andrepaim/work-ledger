@@ -44,12 +44,27 @@ function dataFolder(): string {
   return folder;
 }
 
-/** What the program printed, and how it ended once it did. */
-type Started = { readonly child: ChildProcess; readonly url: string | undefined; output: string; errors: string };
+/** The line the program prints last as it starts, after the address it serves. */
+const lastStartLine = "Press Ctrl+C to stop.";
+
+/** The words before the address the program serves, on the line that says it. */
+const servesAt = "work-ledger serves the kept database at ";
+
+/**
+ * The program, the address it serves when it says one, each whole line it printed, in order, and what it printed as
+ * errors, up to the moment it was waited for.
+ */
+type Started = {
+  readonly child: ChildProcess;
+  readonly url: string | undefined;
+  readonly lines: readonly string[];
+  readonly errors: string;
+};
 
 /**
  * Starts the program with `args` in an environment that holds only `environment` and the path, and waits until it
- * prints the address it serves or ends. It is interrupted when the test ends, if it is still running.
+ * prints the last line it prints as it starts (`lastStartLine`), or ends; whatever chunks its output comes in, it is
+ * read by whole lines. It is interrupted when the test ends, if it is still running.
  */
 function started(args: readonly string[], environment: Readonly<Record<string, string>>): Promise<Started> {
   const child = spawn(process.execPath, ["bin/serve.ts", ...args], {
@@ -63,19 +78,28 @@ function started(args: readonly string[], environment: Readonly<Record<string, s
       await ended;
     }
   });
-  const run: Started = { child, url: undefined, output: "", errors: "" };
+  const lines: string[] = [];
+  let partial = "";
+  let errors = "";
+  child.stdout.setEncoding("utf8");
+  child.stderr.setEncoding("utf8");
   return new Promise((resolve) => {
-    child.stdout.on("data", (part: Buffer) => {
-      run.output += part.toString("utf8");
-      const url = /http:\/\/127\.0\.0\.1:\d+\//.exec(run.output)?.[0];
-      if (url !== undefined) {
-        resolve({ ...run, url });
+    const now = (): Started => {
+      const url = lines.find((line) => line.startsWith(servesAt))?.slice(servesAt.length);
+      return { child, url, lines: [...lines], errors };
+    };
+    child.stdout.on("data", (part: string) => {
+      const pieces = `${partial}${part}`.split("\n");
+      partial = pieces.pop() ?? "";
+      lines.push(...pieces);
+      if (pieces.includes(lastStartLine)) {
+        resolve(now());
       }
     });
-    child.stderr.on("data", (part: Buffer) => {
-      run.errors += part.toString("utf8");
+    child.stderr.on("data", (part: string) => {
+      errors += part;
     });
-    void ended.then(() => resolve(run));
+    void ended.then(() => resolve(now()));
   });
 }
 
@@ -93,15 +117,17 @@ function get(url: string): Promise<{ readonly status: number; readonly body: Buf
 }
 
 describe("accept-job-own-side: npm run serve says nothing of --business, named or not", () => {
-  it("prints, with no business named, only where the database is, that it is a dry run, and where it serves", async () => {
+  it("prints, with no business named, only where the database is, that it is a dry run, where it serves and how to stop it", async () => {
     const folder = dataFolder();
     const run = await started(["--dry-run", "--port", "0"], { WORK_LEDGER_DATA: folder, HOME: root });
 
-    expect(run.output.trim().split("\n")).toEqual([
+    expect(run.url).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/$/);
+    expect(run.lines).toEqual([
       `Database: ${join(folder, "work-ledger.db")}`,
       `Attachments: ${join(folder, "attachments")}`,
       "Dry run: the database of the folder WORK_LEDGER_DATA names, never the real one.",
-      `work-ledger serves the kept database at ${run.url ?? ""}`,
+      `${servesAt}${run.url ?? ""}`,
+      lastStartLine,
     ]);
   });
 });
@@ -113,8 +139,8 @@ describe("accept-serve-kept-database: npm run serve serves the database kept in 
     const url = run.url ?? "";
 
     expect(url).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/$/);
-    expect(run.output).toContain(`Database: ${join(folder, "work-ledger.db")}`);
-    expect(run.output).not.toContain("--business");
+    expect(run.lines).toContain(`Database: ${join(folder, "work-ledger.db")}`);
+    expect(run.lines.join("\n")).not.toContain("--business");
     expect((await get(`${url}documentos`)).body.toString("utf8")).toContain(
       `<a href="/documentos/${photoHash()}">Recibo</a>`,
     );
@@ -132,7 +158,7 @@ describe("accept-serve-kept-database: npm run serve serves the database kept in 
     const folder = dataFolder();
     const run = await started(["--dry-run", "--port", "0"], { WORK_LEDGER_DATA: folder, HOME: root });
 
-    expect(run.output).toContain("Dry run: the database of the folder WORK_LEDGER_DATA names, never the real one.");
+    expect(run.lines).toContain("Dry run: the database of the folder WORK_LEDGER_DATA names, never the real one.");
     expect((await get(`${run.url ?? ""}documentos/${photoHash()}`)).body.toString("utf8")).toContain(
       `<img src="/arquivos/${photoHash()}" alt="O documento">`,
     );
