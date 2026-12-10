@@ -34,6 +34,7 @@ import {
   paid,
   reading,
   sandReceipt,
+  weekMovements,
 } from "../core/support.ts";
 import { perTest } from "../per-test.ts";
 import { temporaryFolder } from "../temp.ts";
@@ -84,7 +85,10 @@ const request = (id: string, fields: Partial<IntakeRequest> = {}): IntakeRequest
 const transfer = () => fridayMovements()[0];
 const [checking, savings] = ["00000000-0000-4000-8000-0000000000a1", "00000000-0000-4000-8000-0000000000a2"];
 
-/** What the Saturday import of the Friday's week records: three posted movements in BRL, two rows left out. */
+/**
+ * What the Saturday import of the Friday's week records: the Friday's three posted movements in BRL and the Saturday
+ * morning's four, and two rows left out.
+ */
 const saturday = {
   id: "saturday",
   source: "saldo",
@@ -93,9 +97,9 @@ const saturday = {
   accounts: [],
   at: "2026-01-10T12:00:00.000Z",
   availableUpTo: "2026-01-10T11:58:41.507112+00:00",
-  rows: 5,
+  rows: 9,
   leftOut: { forecast: 0, pending: 1, otherCurrency: 1 },
-  result: { added: 3, changed: 0, missing: 0, returned: 0 },
+  result: { added: 7, changed: 0, missing: 0, returned: 0 },
 };
 
 const nothingDone = { added: 0, changed: 0, missing: 0, returned: 0 };
@@ -128,21 +132,28 @@ describe("accept-bank-intake-whole: an import reads the range and records it who
     const reopened = openStore(file);
     expect(reopened.read().bank).toEqual({
       imports: [saturday],
-      observations: fridayMovements().map((each) => kept(each)),
+      observations: weekMovements().map((each) => kept(each)),
     });
     reopened.close();
   });
 
   it("asks Saldo only for the accounts requested, and records them as asked", async () => {
     const store = openStore(":memory:");
-    const saldo = scripted(fridaySaldo);
+    const saldo = scripted(holdingRows(fridayRows.filter((row) => row["accountId"] === checking)));
+    const onChecking = {
+      ...saturday,
+      accounts: [checking],
+      rows: 6,
+      leftOut: { forecast: 0, pending: 0, otherCurrency: 0 },
+      result: { ...nothingDone, added: 6 },
+    };
 
     expect(await bankImporter(store, saldo.run)(request("saturday", { accounts: [checking] }))).toEqual({
       ok: true,
-      value: { ...saturday, accounts: [checking] },
+      value: onChecking,
     });
     expect(saldo.calls).toEqual([asksStatus, listing(0, [checking]), asksStatus]);
-    expect(store.read().bank.imports).toEqual([{ ...saturday, accounts: [checking] }]);
+    expect(store.read().bank.imports).toEqual([onChecking]);
   });
 
   it.each([
@@ -268,9 +279,9 @@ describe("accept-bank-intake-repeatable: an import is made once, and the same re
 
     expect(await bankImporter(store, scripted(withoutTransfer).run)(request("monday"))).toMatchObject({
       ok: true,
-      value: { id: "monday", rows: 4, result: { ...nothingDone, missing: 1 } },
+      value: { id: "monday", rows: 8, result: { ...nothingDone, missing: 1 } },
     });
-    const [first, ...others] = fridayMovements();
+    const [first, ...others] = weekMovements();
     expect(store.read().bank.observations).toEqual([
       kept(first as Movement, { missingSince: "monday" }),
       ...others.map((each) => kept(each)),

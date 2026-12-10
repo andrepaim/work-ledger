@@ -143,6 +143,9 @@ type BankObservationRow = {
   readonly description: string;
   readonly bank_description: string;
   readonly counterparty: string | null;
+  readonly account_kind: NonNullable<Movement["accountKind"]> | null;
+  readonly rail: string | null;
+  readonly classification: string | null;
   readonly first_import: string;
   readonly missing_since: string | null;
   readonly previous: string;
@@ -334,7 +337,8 @@ export function toRows({ ledger, proposals, settlements, bank, conversations, re
  * written from, except a reading, which is evidence kept whole: it is read back only when the core takes it for a
  * reading, and a row whose reading is not one fails the whole read. The people are read back only as the core records
  * them, each with their identifiers in order, so rows that break a rule of a person fail the whole read too. A field
- * that was `undefined` when written comes back absent.
+ * that was `undefined` when written in JSON comes back absent, except in the earlier contents of a bank observation,
+ * which come back with every field of a movement present.
  */
 export function fromRows(rows: Rows): Records {
   return {
@@ -492,12 +496,15 @@ function bankImport(row: BankImportRow): BankImport {
 }
 
 function observationRow({ movement, firstImport, missingSince, previous }: Observation): BankObservationRow {
-  const { transaction, bankDescription, counterparty, ...rest } = movement;
+  const { transaction, bankDescription, counterparty, accountKind, rail, classification, ...rest } = movement;
   return {
     ...rest,
     transaction_id: transaction,
     bank_description: bankDescription,
     counterparty: counterparty ?? null,
+    account_kind: accountKind ?? null,
+    rail: rail ?? null,
+    classification: classification ?? null,
     first_import: firstImport,
     missing_since: missingSince ?? null,
     previous: JSON.stringify(previous),
@@ -517,11 +524,25 @@ function observation(row: BankObservationRow): Observation {
       description,
       bankDescription: row.bank_description,
       counterparty: row.counterparty ?? undefined,
+      accountKind: row.account_kind ?? undefined,
+      rail: row.rail ?? undefined,
+      classification: row.classification ?? undefined,
     },
     firstImport: row.first_import,
     missingSince: row.missing_since ?? undefined,
-    previous: JSON.parse(row.previous) as readonly Movement[],
+    previous: (JSON.parse(row.previous) as readonly Movement[]).map(earlierContent),
   };
+}
+
+/**
+ * An earlier content of an observation as `toRows` wrote it, in JSON, which leaves out a field that was `undefined`.
+ * One written before the kind of account, the rail and the classification were read has none of the three. Every field
+ * that may be `undefined` is read back present, as `undefined` when it is not there, as the movement it was written
+ * from held it.
+ */
+function earlierContent(written: Movement): Movement {
+  const { counterparty, accountKind, rail, classification } = written;
+  return { ...written, counterparty, accountKind, rail, classification };
 }
 
 function conversationImportRow(made: ConversationImport): ConversationImportRow {

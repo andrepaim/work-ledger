@@ -108,8 +108,10 @@ function downloaded(args: readonly string[]): Reply {
 /**
  * A Saldo in its read-only mode, whose latest synchronisation completed on the Saturday after the invented Friday, and
  * which holds the rows of the Friday's week, 5 to 11 January 2026: two received by transfer and a bill paid, posted in
- * reais, and a pending card purchase and one in dollars. It answers `transaction list` as Saldo does, with the rows of
- * the days and accounts asked for, by the UTC day of each, from the offset asked.
+ * reais, and a pending card purchase and one in dollars; and on the Saturday morning, posted in reais, an investment
+ * redeemed, the card's bill paid, a transfer to the owner's savings and a purchase on the card. It answers
+ * `transaction list` as Saldo does, with the rows of the days and accounts asked for, by the UTC day of each, from the
+ * offset asked.
  */
 export function dryRunSaldo(): Run {
   return async (args) => {

@@ -1,7 +1,7 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { preflight, readPeriod, readSettled } from "../../src/connectors/saldo.ts";
-import { fridayMovements } from "../core/support.ts";
+import { fridayMovements, weekMovements } from "../core/support.ts";
 import {
   failed,
   friday,
@@ -201,15 +201,52 @@ describe("accept-bank-preflight: the preflight says when Saldo last synchronised
   });
 });
 
-describe("accept-bank-read-posted-brl: only posted movements in reais are kept, in centavos, with their direction", () => {
-  it("keeps the Friday's two transfers received and the bill paid, and counts the rest as left out", async () => {
+describe("accept-bank-read-posted-brl: only posted movements in reais are kept, in centavos, with their direction and what the bank says of them", () => {
+  it("keeps the Friday's two transfers received and the bill paid, and the Saturday's four movements, and counts the rest as left out", async () => {
     expect(await readPeriod(scripted(fridayOnly).run, fridayWeek)).toEqual({
       ok: true,
       value: {
-        movements: fridayMovements(),
+        movements: weekMovements(),
         leftOut: { pending: 1, otherCurrency: 1, forecast: 0 },
         pages: 1,
-        rows: 5,
+        rows: 9,
+      },
+    });
+  });
+
+  it("keeps a bank account's movement and a card's, each with its rail and classification as Saldo gives them", async () => {
+    const outcome = await readPeriod(scripted(fridayOnly).run, fridayWeek);
+    const facts = (outcome.ok ? outcome.value.movements : []).map(({ accountKind, rail, classification }) => [
+      accountKind,
+      rail,
+      classification,
+    ]);
+
+    expect(facts).toEqual([
+      ["bank", "PIX", "income"],
+      ["bank", "PIX", "income"],
+      ["bank", "BOLETO", "expense"],
+      ["bank", "RESGATE_APLIC_FINANCEIRA", undefined],
+      ["bank", "PAGAMENTO_FATURA", "debt_payment"],
+      ["bank", "TRANSFERENCIA_MESMA_INSTITUICAO", "internal_transfer"],
+      ["card", undefined, "expense"],
+    ]);
+  });
+
+  it("keeps a rail and a classification that are empty text as Saldo wrote them, and any word of their vocabularies", async () => {
+    const rows = [
+      fridayRow(2, { rail: "", classification: "" }),
+      fridayRow(3, { rail: "UM_TRILHO_NOVO", classification: "uma_classe_nova" }),
+    ];
+    const outcome = await read(rows);
+
+    expect(outcome).toMatchObject({
+      ok: true,
+      value: {
+        movements: [
+          { ...fridayMovements()[0], rail: "", classification: "" },
+          { ...fridayMovements()[1], rail: "UM_TRILHO_NOVO", classification: "uma_classe_nova" },
+        ],
       },
     });
   });
@@ -284,6 +321,9 @@ describe("accept-bank-read-posted-brl: only posted movements in reais are kept, 
       isForecast: fc.constantFrom(0, 0, 0, 1),
       transactionType: fc.constantFrom("CREDIT", "DEBIT"),
       counterparty: fc.option(fc.string(), { nil: null }),
+      accountType: fc.constantFrom("BANK", "CREDIT"),
+      rail: fc.option(fc.string(), { nil: null }),
+      classification: fc.option(fc.string(), { nil: null }),
       cents: fc.integer({ min: 1, max: 100_000_000_00 }),
     });
     const count = fc.oneof(fc.integer({ min: 0, max: 1600 }), fc.constantFrom(499, 500, 501, 1000, 1001));
@@ -318,6 +358,9 @@ describe("accept-bank-read-posted-brl: only posted movements in reais are kept, 
               description: row["description"],
               bankDescription: row["importedDescription"],
               counterparty: row["counterparty"] ?? undefined,
+              accountKind: row["accountType"] === "BANK" ? "bank" : "card",
+              rail: row["rail"] ?? undefined,
+              classification: row["classification"] ?? undefined,
             })),
           );
           expect(leftOut.pending + leftOut.otherCurrency + leftOut.forecast).toBe(size - kept.length);
@@ -450,10 +493,10 @@ describe("accept-bank-read-complete: a read is kept only if Saldo stood still wh
     expect(await readSettled(run, fridayWeek)).toEqual({
       ok: true,
       value: {
-        movements: fridayMovements(),
+        movements: weekMovements(),
         leftOut: { forecast: 0, pending: 1, otherCurrency: 1 },
         pages: 1,
-        rows: 5,
+        rows: 9,
         latestSync: { status: "completed", completedAt: "2026-01-10T11:58:41.507112+00:00" },
       },
     });
@@ -479,7 +522,7 @@ describe("accept-bank-read-complete: a read is kept only if Saldo stood still wh
 
     expect(await readSettled(run, fridayWeek)).toMatchObject({
       ok: true,
-      value: { rows: 5, latestSync: { status: "running" } },
+      value: { rows: 9, latestSync: { status: "running" } },
     });
   });
 
@@ -525,6 +568,9 @@ describe("accept-bank-contract-pinned: a change in a field the connector reads i
     "description",
     "importedDescription",
     "counterparty",
+    "accountType",
+    "rail",
+    "classification",
   ];
 
   it.each(rowFields)("names %s when a row lacks it", async (field) => {
@@ -545,6 +591,9 @@ describe("accept-bank-contract-pinned: a change in a field the connector reads i
     ["description", null],
     ["importedDescription", 7],
     ["counterparty", { name: "Cliente" }],
+    ["accountType", null],
+    ["rail", 7],
+    ["classification", false],
   ])("names %s when it has the wrong type", async (field, value) => {
     expect(await read([fridayRow(2, { [field]: value })])).toEqual(unexpected(`rows[0].${field}`));
   });
@@ -560,6 +609,9 @@ describe("accept-bank-contract-pinned: a change in a field the connector reads i
     ["date", "2026-01-09T17:40:01Z"],
     ["date", "2026-01-09T14:40:01.051-03:00"],
     ["date", "not a date"],
+    ["accountType", "SAVINGS"],
+    ["accountType", "credit"],
+    ["accountType", ""],
   ])("names %s when it holds %j", async (field, value) => {
     expect(await read([fridayRow(2, { [field]: value })])).toEqual(unexpected(`rows[0].${field}`));
   });
@@ -597,7 +649,7 @@ describe("accept-bank-contract-pinned: a change in a field the connector reads i
         ),
       );
     const answer = (value: unknown) => ({
-      total: 5,
+      total: fridayRows.length,
       limit: 500,
       offset: 0,
       rows: fridayRows.map((row) => garble(row, value)),
@@ -606,7 +658,7 @@ describe("accept-bank-contract-pinned: a change in a field the connector reads i
     for (const value of ["drop", null, -1, "anything", { nested: [1] }]) {
       expect(await readPeriod(scripted(() => printed(answer(value))).run, fridayWeek)).toMatchObject({
         ok: true,
-        value: { movements: fridayMovements() },
+        value: { movements: weekMovements() },
       });
     }
   });

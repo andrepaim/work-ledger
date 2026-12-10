@@ -135,10 +135,12 @@ each movement. `--account`, given once for each account as Saldo names it, reads
 read. It checks Saldo first, and stops, saying what to do, when Saldo is not installed, has no read-only mode, needs its
 database migrated or answers in a way it does not know. It prints, in counts and dates only, the rows read, how many of
 the movements are new, kept already, changed or back again, how many kept before are missing since this read, the rows
-left out by why, up to when the bank's data is available or that Saldo's latest synchronisation did not complete, what
-proposing who is who from everything kept, which follows an import made or found recorded, came to, in the words of
-`npm run import`, and how many proposals to re-link a payment wait for a decision: never a description, counterparty,
-name, amount, account or transaction, only the path of the database. Each run is an import of its own and reads its
+left out by why, up to when the bank's data is available or that Saldo's latest synchronisation did not complete, of
+the movements now kept in the period how many are on bank accounts and how many on cards, and how many Saldo takes for
+something other than income or expense, what proposing who is who from everything kept, which follows an import made
+or found recorded, came to, in the words of `npm run import`, and how many proposals to re-link a payment wait for a
+decision: never a description, counterparty, name, amount, account, transaction, rail or classification, only the path
+of the database. Each run is an import of its own and reads its
 period again: a movement already kept is kept once, and one the bank no longer brings is marked missing, never removed.
 It never writes to Saldo and never asks it to synchronise, and exits non-zero when the period is not two real days in
 order, the data folder cannot be used, Saldo is not ready or the import was not made. `--dry-run` imports the invented

@@ -134,6 +134,9 @@ export const fridayMovements = perTest((): readonly [Movement, Movement, Movemen
     description: "Pix recebido de Cliente Inventado",
     bankDescription: "PIX RECEBIDO CLIENTE INVENTADO",
     counterparty: "Cliente Inventado",
+    accountKind: "bank",
+    rail: "PIX",
+    classification: "income",
   },
   {
     source: "saldo",
@@ -145,6 +148,9 @@ export const fridayMovements = perTest((): readonly [Movement, Movement, Movemen
     description: "Etapa 1 da cozinha",
     bankDescription: "PIX RECEBIDO CLIENTE INVENTADO",
     counterparty: "Cliente Inventado",
+    accountKind: "bank",
+    rail: "PIX",
+    classification: "income",
   },
   {
     source: "saldo",
@@ -156,8 +162,93 @@ export const fridayMovements = perTest((): readonly [Movement, Movement, Movemen
     description: "Pagamento de boleto inventado",
     bankDescription: "PAGAMENTO DE BOLETO INVENTADO",
     counterparty: undefined,
+    accountKind: "bank",
+    rail: "BOLETO",
+    classification: "expense",
   },
 ]);
+
+/**
+ * The identifiers Saldo gives the invented Saturday morning's transactions, after the Friday: an investment redeemed,
+ * the card's bill paid, a transfer to the owner's savings and a purchase on the card.
+ */
+export const saturdayTransactions = {
+  redemption: "00000000-0000-4000-8000-000000000110",
+  cardBill: "00000000-0000-4000-8000-000000000111",
+  toSavings: "00000000-0000-4000-8000-000000000112",
+  fuel: "00000000-0000-4000-8000-000000000113",
+} as const;
+
+/**
+ * The movements the bank connector makes of the rows of the invented Saturday morning in the same recorded answer:
+ * R$ 1.000,00 of an investment redeemed, which Saldo does not classify; R$ 300,00 paid of the card's bill; R$ 500,00
+ * moved to the owner's savings in the same bank; and R$ 45,00 of fuel bought on the card, whose rail the bank does not
+ * name. None has a counterparty.
+ */
+export const saturdayMovements = perTest((): readonly [Movement, Movement, Movement, Movement] => [
+  {
+    source: "saldo",
+    transaction: saturdayTransactions.redemption,
+    account: "00000000-0000-4000-8000-0000000000a1",
+    date: "2026-01-10T08:30:00.000Z",
+    amount: centavos(1_000_00),
+    direction: "in",
+    description: "Resgate de aplicação inventada",
+    bankDescription: "RESGATE APLICACAO INVENTADA",
+    counterparty: undefined,
+    accountKind: "bank",
+    rail: "RESGATE_APLIC_FINANCEIRA",
+    classification: undefined,
+  },
+  {
+    source: "saldo",
+    transaction: saturdayTransactions.cardBill,
+    account: "00000000-0000-4000-8000-0000000000a1",
+    date: "2026-01-10T08:45:00.000Z",
+    amount: centavos(300_00),
+    direction: "out",
+    description: "Pagamento da fatura do cartão inventado",
+    bankDescription: "PAGAMENTO FATURA CARTAO INVENTADO",
+    counterparty: undefined,
+    accountKind: "bank",
+    rail: "PAGAMENTO_FATURA",
+    classification: "debt_payment",
+  },
+  {
+    source: "saldo",
+    transaction: saturdayTransactions.toSavings,
+    account: "00000000-0000-4000-8000-0000000000a1",
+    date: "2026-01-10T09:00:00.000Z",
+    amount: centavos(500_00),
+    direction: "out",
+    description: "Transferência para a poupança inventada",
+    bankDescription: "TRANSF MESMA TITULARIDADE INVENTADA",
+    counterparty: undefined,
+    accountKind: "bank",
+    rail: "TRANSFERENCIA_MESMA_INSTITUICAO",
+    classification: "internal_transfer",
+  },
+  {
+    source: "saldo",
+    transaction: saturdayTransactions.fuel,
+    account: "00000000-0000-4000-8000-0000000000a2",
+    date: "2026-01-10T10:20:00.000Z",
+    amount: centavos(45_00),
+    direction: "out",
+    description: "Posto Inventado",
+    bankDescription: "POSTO INVENTADO",
+    counterparty: undefined,
+    accountKind: "card",
+    rail: undefined,
+    classification: "expense",
+  },
+]);
+
+/**
+ * Every movement the bank connector makes of the recorded answer of the invented Friday's week, in its order: the
+ * Friday's, then the Saturday morning's.
+ */
+export const weekMovements = perTest((): readonly Movement[] => [...fridayMovements(), ...saturdayMovements()]);
 
 /**
  * A request to import `movements` as read from Saldo for the Friday's week, 5 to 11 January 2026, on every account,
@@ -183,6 +274,11 @@ export function reading(
   };
 }
 
+/** `movement` as it was kept before the kind of its account, its rail and its classification were read: with none. */
+export function beforeFacts(movement: Movement): Movement {
+  return { ...movement, accountKind: undefined, rail: undefined, classification: undefined };
+}
+
 /** The day `index` days after Monday 5 January 2026, for the first ten days. */
 const dayOf = (index: number) => `2026-01-${String(5 + index).padStart(2, "0")}`;
 
@@ -204,6 +300,9 @@ const someMovement: fc.Arbitrary<Movement> = fc
     description: fc.constantFrom("Pix recebido", "Etapa 1"),
     bankDescription: fc.constantFrom("PIX RECEBIDO", "PIX"),
     counterparty: fc.option(fc.constant("Cliente Inventado"), { nil: undefined }),
+    accountKind: fc.constantFrom("bank" as const, "card" as const, undefined),
+    rail: fc.constantFrom("PIX", "", undefined),
+    classification: fc.constantFrom("income", "internal_transfer", undefined),
   })
   .map(({ day, ...fields }) => ({ source: "saldo" as const, date: `${day}T12:00:00.000Z`, ...fields }));
 

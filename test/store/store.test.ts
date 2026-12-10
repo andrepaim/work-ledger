@@ -53,6 +53,7 @@ import {
 import { failedFile, printed, readAt, readFile, receipt, someDraft, unsupportedFile } from "../core/reading-support.ts";
 import {
   allocation,
+  beforeFacts,
   bought,
   fridayMovements,
   fridayTransactions,
@@ -63,6 +64,7 @@ import {
   reading,
   reais,
   sandReceipt,
+  saturdayMovements,
   someReading,
 } from "../core/support.ts";
 import { perTest } from "../per-test.ts";
@@ -472,6 +474,36 @@ describe("accept-store-round-trip: what is written to the database is read back 
       undefined,
     ]);
     store.close();
+  });
+
+  it("accept-bank-facts-kept: reads back each movement's kind of account, rail and classification as written, present when absent, after a reopening", () => {
+    const fuel = saturdayMovements()[3];
+    const blank = { ...bill(), rail: "", classification: "" };
+    const steps = [
+      onBank((bank) => recordImport(bank, reading("saturday", [beforeFacts(transfer()), fuel, blank]))),
+      onBank((bank) =>
+        recordImport(
+          bank,
+          reading("sunday", [transfer(), { ...fuel, rail: "OUTROS", classification: undefined }, blank]),
+        ),
+      ),
+    ];
+    const file = newFile();
+    const store = openStore(file);
+    for (const step of steps) {
+      expect(store.change(step).ok).toBe(true);
+    }
+    store.close();
+    const reopened = openStore(file);
+    const { observations } = reopened.read().bank;
+
+    expect(observations).toStrictEqual(run(steps).bank.observations);
+    expect(observations.map(({ movement, previous }) => [movement, previous])).toStrictEqual([
+      [transfer(), [beforeFacts(transfer())]],
+      [{ ...fuel, rail: "OUTROS", classification: undefined }, [fuel]],
+      [blank, []],
+    ]);
+    reopened.close();
   });
 
   it("reads back an observation missing since an import, as it was marked", () => {
@@ -1460,6 +1492,9 @@ describe("accept-store-refuses-invalid-rows: the database refuses rows that brea
       description: "Tarifa inventada",
       bank_description: "TARIFA INVENTADA",
       counterparty: null,
+      account_kind: "bank",
+      rail: "OUTROS",
+      classification: "expense",
       first_import: "saturday",
       missing_since: "monday",
       previous: "[]",
@@ -1574,6 +1609,19 @@ describe("accept-store-refuses-invalid-rows: the database refuses rows that brea
     const database = direct();
 
     expect(() => insert(database, table)).not.toThrow();
+    database.close();
+  });
+
+  it.each<[string, Row]>([
+    ["kept before what the bank says of it was read", { account_kind: null, rail: null, classification: null }],
+    [
+      "on a card, with a rail and a classification of empty text",
+      { account_kind: "card", rail: "", classification: "" },
+    ],
+  ])("admits an observation %s", (_what, changed) => {
+    const database = direct();
+
+    expect(() => insert(database, "bank_observations", changed)).not.toThrow();
     database.close();
   });
 
@@ -1783,6 +1831,8 @@ describe("accept-store-refuses-invalid-rows: the database refuses rows that brea
     ["an observation first brought by an import that does not exist", "bank_observations", { first_import: "missing" }],
     ["an observation missing since an import that does not exist", "bank_observations", { missing_since: "missing" }],
     ["an observation whose earlier contents are not valid JSON", "bank_observations", { previous: "[" }],
+    ["an observation on an account of an unknown kind", "bank_observations", { account_kind: "savings" }],
+    ["an observation on an account of a kind written otherwise", "bank_observations", { account_kind: "CREDIT" }],
     ["a second link under the same identifier", "bank_evidence", { id: "reimbursed-evidence" }],
     ["a link of a payment that does not exist", "bank_evidence", { payment: "missing" }],
     ["a link to a transaction that is not kept", "bank_evidence", { transaction_id: "missing" }],
@@ -2379,6 +2429,57 @@ describe("accept-store-migrates: a database made by an earlier version opens int
     return file;
   }
 
+  /**
+   * A database as the ninth version of the schema made it, holding Saturday's read of the transfer and, as its earlier
+   * content, the transfer under another description, both written before the bank's facts were read.
+   */
+  function versionNine(): string {
+    const { accountKind: _, rail: _rail, classification: _classification, ...written } = transfer();
+    const earlier = { ...written, description: "Pix recebido" };
+    const rows: Inserts = [
+      [
+        `bank_imports (id, source, from_day, to_day, accounts, at, available_up_to, rows_read, left_out_forecast,
+          left_out_pending, left_out_other_currency, added, changed, missing, returned)`,
+        [
+          "saturday",
+          "saldo",
+          "2026-01-05",
+          "2026-01-11",
+          "[]",
+          "2026-01-10T12:00:00.000Z",
+          null,
+          1,
+          0,
+          0,
+          0,
+          1,
+          0,
+          0,
+          0,
+        ],
+      ],
+      [
+        `bank_observations (source, transaction_id, account, date, amount, direction, description, bank_description,
+          counterparty, first_import, missing_since, previous)`,
+        [
+          "saldo",
+          transfer().transaction,
+          transfer().account,
+          transfer().date,
+          transfer().amount,
+          transfer().direction,
+          transfer().description,
+          transfer().bankDescription,
+          transfer().counterparty ?? null,
+          "saturday",
+          null,
+          JSON.stringify([earlier]),
+        ],
+      ],
+    ];
+    return made(9, rows);
+  }
+
   /** The row of a reading of the content `hash`, kept as `reading` written as JSON. */
   const keptReading = (hash: string, reading: unknown): Inserts[number] => [
     "readings (hash, state, reading, model, problem, field, at)",
@@ -2421,7 +2522,7 @@ describe("accept-store-migrates: a database made by an earlier version opens int
     reopened.close();
     const database = new Database(file);
 
-    expect(database.pragma("user_version", { simple: true })).toBe(9);
+    expect(database.pragma("user_version", { simple: true })).toBe(10);
     database.close();
   });
 
@@ -2448,7 +2549,7 @@ describe("accept-store-migrates: a database made by an earlier version opens int
         ],
         observations: [
           {
-            movement: { ...transfer(), counterparty: undefined },
+            movement: { ...beforeFacts(transfer()), counterparty: undefined },
             firstImport: "saturday",
             missingSince: undefined,
             previous: [],
@@ -2474,7 +2575,7 @@ describe("accept-store-migrates: a database made by an earlier version opens int
     reopened.close();
     const database = new Database(file);
 
-    expect(database.pragma("user_version", { simple: true })).toBe(9);
+    expect(database.pragma("user_version", { simple: true })).toBe(10);
     database.close();
   });
 
@@ -2499,7 +2600,9 @@ describe("accept-store-migrates: a database made by an earlier version opens int
             result: { added: 1, changed: 0, missing: 0, returned: 0 },
           },
         ],
-        observations: [{ movement: transfer(), firstImport: "saturday", missingSince: undefined, previous: [] }],
+        observations: [
+          { movement: beforeFacts(transfer()), firstImport: "saturday", missingSince: undefined, previous: [] },
+        ],
       },
       conversations: { imports: [], observations: [], attachments: [] },
     });
@@ -2521,7 +2624,7 @@ describe("accept-store-migrates: a database made by an earlier version opens int
     reopened.close();
     const database = new Database(file);
 
-    expect(database.pragma("user_version", { simple: true })).toBe(9);
+    expect(database.pragma("user_version", { simple: true })).toBe(10);
     database.close();
   });
 
@@ -2571,7 +2674,7 @@ describe("accept-store-migrates: a database made by an earlier version opens int
     reopened.close();
     const database = new Database(file);
 
-    expect(database.pragma("user_version", { simple: true })).toBe(9);
+    expect(database.pragma("user_version", { simple: true })).toBe(10);
     database.close();
   });
 
@@ -2604,7 +2707,7 @@ describe("accept-store-migrates: a database made by an earlier version opens int
     reopened.close();
     const database = new Database(file);
 
-    expect(database.pragma("user_version", { simple: true })).toBe(9);
+    expect(database.pragma("user_version", { simple: true })).toBe(10);
     database.close();
   });
 
@@ -2651,7 +2754,7 @@ describe("accept-store-migrates: a database made by an earlier version opens int
     reopened.close();
     const database = new Database(file);
 
-    expect(database.pragma("user_version", { simple: true })).toBe(9);
+    expect(database.pragma("user_version", { simple: true })).toBe(10);
     database.close();
   });
 
@@ -2743,7 +2846,48 @@ describe("accept-store-migrates: a database made by an earlier version opens int
     reopened.close();
     const database = new Database(file);
 
-    expect(database.pragma("user_version", { simple: true })).toBe(9);
+    expect(database.pragma("user_version", { simple: true })).toBe(10);
+    database.close();
+  });
+
+  it("accept-bank-facts-kept: opens a database of the ninth version with each movement kept, and none of the bank's facts in it or in its earlier contents", () => {
+    const store = openStore(versionNine());
+    const [observation] = store.read().bank.observations;
+    const none = { accountKind: undefined, rail: undefined, classification: undefined };
+
+    expect(observation).toStrictEqual({
+      movement: beforeFacts(transfer()),
+      firstImport: "saturday",
+      missingSince: undefined,
+      previous: [{ ...beforeFacts(transfer()), description: "Pix recebido" }],
+    });
+    expect(observation?.movement).toMatchObject(none);
+    expect(Object.keys(observation?.previous[0] ?? {})).toEqual(expect.arrayContaining(Object.keys(none)));
+    store.close();
+  });
+
+  it("accept-bank-facts-kept: brings it to the latest version, where the next import gives each movement the bank's facts as a change, across a reopening", () => {
+    const file = versionNine();
+    const readSunday = onBank((bank) => recordImport(bank, reading("sunday", [transfer()])));
+    const store = openStore(file);
+    const before = store.read();
+
+    expect(store.change(readSunday).ok).toBe(true);
+    store.close();
+    const reopened = openStore(file);
+    const records = reopened.read();
+
+    expect(records).toStrictEqual(run([readSunday], before));
+    expect(records.bank.observations[0]?.movement).toStrictEqual(transfer());
+    expect(records.bank.observations[0]?.previous).toStrictEqual([
+      { ...beforeFacts(transfer()), description: "Pix recebido" },
+      beforeFacts(transfer()),
+    ]);
+    expect(records.bank.imports.at(-1)?.result).toEqual({ added: 0, changed: 1, missing: 0, returned: 0 });
+    reopened.close();
+    const database = new Database(file);
+
+    expect(database.pragma("user_version", { simple: true })).toBe(10);
     database.close();
   });
 
@@ -2826,6 +2970,7 @@ describe("accept-store-migrates: a database made by an earlier version opens int
       versionSix(),
       versionSeven(),
       versionEight(),
+      versionNine(),
     ];
     for (const file of migrated) {
       openStore(file).close();
@@ -2862,7 +3007,7 @@ describe("opening a database", () => {
     database.pragma("user_version = 99");
     database.close();
 
-    expect(() => openStore(file)).toThrow("the database is at schema version 99; this program knows up to version 9");
+    expect(() => openStore(file)).toThrow("the database is at schema version 99; this program knows up to version 10");
   });
 
   it("cannot be used once it is closed", () => {

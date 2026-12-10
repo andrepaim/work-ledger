@@ -203,6 +203,10 @@ describe("accept-relink-candidates: a replacement is suggested only for a transa
     ["five days later, to the last millisecond of the day", fiveLater],
     ["five days earlier, from the first millisecond of the day", fiveEarlier],
     ["whose description its owner renamed, while the bank's own text is the same", renamed],
+    ["on another rail", () => like(205, { rail: "TED" })],
+    ["with no rail given", () => like(206, { rail: undefined })],
+    ["that the source takes for something else", () => like(207, { classification: "internal_transfer" })],
+    ["that the source does not classify", () => like(208, { classification: undefined })],
   ])("finds a transaction %s", (_what, candidate) => {
     const movement = candidate();
 
@@ -305,6 +309,8 @@ const someOthers = (): fc.Arbitrary<readonly Other[]> =>
         direction: fc.constantFrom("in" as const, "out" as const),
         bankDescription: fc.constantFrom(transfer().bankDescription, "PIX RECEBIDO OUTRO CLIENTE INVENTADO"),
         description: fc.constantFrom(transfer().description, "Reembolso de areia e brita"),
+        rail: fc.constantFrom(transfer().rail, "TED", undefined),
+        classification: fc.constantFrom(transfer().classification, "internal_transfer", undefined),
         apart: fc.integer({ min: -7, max: 7 }),
         time: fc.constantFrom("00:00:00.000", "17:40:01.051", "23:59:59.999"),
         missing: fc.boolean(),
@@ -373,6 +379,14 @@ describe("accept-relink-candidates: the candidates are exactly the transactions 
 describe("accept-relink-proposed-not-applied: each candidate becomes one proposal, and nothing is re-linked until confirmed", () => {
   const bank = perTest(() => monday(sameDay()));
   const proposed = perTest(() => proposeRelinks(books(linked(), bank())));
+
+  it("proposes a candidate that differs from the missing transaction only in its rail or in what the source takes it for", () => {
+    const otherRail = like(209, { rail: "TED" });
+    const otherClass = like(210, { classification: "internal_transfer", rail: undefined });
+    const proposals = proposeRelinks(books(linked(), monday(otherRail, otherClass))).proposals;
+
+    expect(proposals).toEqual([relinking("first", otherRail), relinking("first", otherClass)]);
+  });
 
   it("proposes replacing the missing evidence with the candidate, as a suggestion holding that single change", () => {
     expect(proposed().proposals).toEqual([relinking("first", sameDay())]);

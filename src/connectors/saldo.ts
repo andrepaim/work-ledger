@@ -65,6 +65,9 @@ type Row = {
   readonly description: string;
   readonly importedDescription: string;
   readonly counterparty: string | null;
+  readonly accountType: "BANK" | "CREDIT";
+  readonly rail: string | null;
+  readonly classification: string | null;
 };
 
 type Page = { readonly total: number; readonly rows: readonly Row[] };
@@ -87,7 +90,10 @@ const rowChecks: readonly Check[] = [
   ["accountId", isText],
   ["description", isText],
   ["importedDescription", isText],
-  ["counterparty", (value) => value === null || isText(value)],
+  ["counterparty", isTextOrNull],
+  ["accountType", oneOf("BANK", "CREDIT")],
+  ["rail", isTextOrNull],
+  ["classification", isTextOrNull],
 ];
 
 const errorChecks: readonly Check[] = [
@@ -287,7 +293,15 @@ function movementOf(row: Row): Movement {
     description: row.description,
     bankDescription: row.importedDescription,
     counterparty: row.counterparty ?? undefined,
+    accountKind: row.accountType === "BANK" ? "bank" : "card",
+    rail: row.rail ?? undefined,
+    classification: row.classification ?? undefined,
   };
+}
+
+/** Text, empty or not, as Saldo wrote it, or `null` where it gives none. */
+function isTextOrNull(value: unknown): boolean {
+  return value === null || isText(value);
 }
 
 /** An instant as Saldo writes it for a transaction: `2026-01-09T17:40:01.051Z`. */

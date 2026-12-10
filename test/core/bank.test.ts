@@ -4,13 +4,23 @@ import {
   type Bank,
   emptyBank,
   type ImportRequest,
+  keptIn,
+  kindsOf,
   type Movement,
   type Observation,
   recordImport,
 } from "../../src/core/bank.ts";
 import { centavos } from "../../src/core/money.ts";
 import { perTest } from "../per-test.ts";
-import { accepted, asksFor, fridayMovements, fridayTransactions, reading, someReading } from "./support.ts";
+import {
+  accepted,
+  asksFor,
+  beforeFacts,
+  fridayMovements,
+  fridayTransactions,
+  reading,
+  someReading,
+} from "./support.ts";
 
 // The invented Friday's week as the bank brings it: read on Saturday, re-read on Monday without the R$ 800,00
 // transfer, and re-read on Tuesday with it again. Every identifier, account, text and amount is invented.
@@ -303,6 +313,11 @@ describe("accept-bank-change-keeps-history: a transaction that comes again with 
     ["description", () => ({ description: "Reembolso de brita e areia" })],
     ["bank description", () => ({ bankDescription: "PIX RECEBIDO" })],
     ["counterparty", () => ({ counterparty: undefined })],
+    ["kind of account", () => ({ accountKind: "card" })],
+    ["rail", () => ({ rail: "TED" })],
+    ["rail, now not given", () => ({ rail: undefined })],
+    ["classification", () => ({ classification: "internal_transfer" })],
+    ["classification, now not given", () => ({ classification: undefined })],
   ])("takes the new content when the %s differs, and keeps the earlier one", (_field, change) => {
     const changed = { ...transfer(), ...change() };
     const bank = imported(saturday(), reading("sunday", [changed, stage(), bill()]));
@@ -332,6 +347,117 @@ describe("accept-bank-change-keeps-history: a transaction that comes again with 
 
     expect(bank.observations[0]).toEqual(kept(moved, { previous: [transfer()] }));
     expect(resultOf(bank)).toEqual(counts({ changed: 1, returned: 1, missing: 2 }));
+  });
+});
+
+describe("accept-bank-facts-kept: a movement keeps its kind of account, rail and classification, and one kept before them takes them as a change", () => {
+  it("keeps each movement with the kind of its account, its rail and its classification as read", () => {
+    expect(
+      saturday().observations.map(({ movement }) => [movement.accountKind, movement.rail, movement.classification]),
+    ).toEqual([
+      ["bank", "PIX", "income"],
+      ["bank", "PIX", "income"],
+      ["bank", "BOLETO", "expense"],
+    ]);
+  });
+
+  it("takes them from the next import that brings one kept before them, keeping the earlier content without them", () => {
+    const before = run([reading("saturday", fridayMovements().map(beforeFacts), { rows: 5 })]);
+    const bank = imported(before, reading("sunday", fridayMovements()));
+
+    expect(bank.observations).toEqual([
+      kept(transfer(), { previous: [beforeFacts(transfer())] }),
+      kept(stage(), { previous: [beforeFacts(stage())] }),
+      kept(bill(), { previous: [beforeFacts(bill())] }),
+    ]);
+    expect(resultOf(bank)).toEqual(counts({ changed: 3 }));
+  });
+
+  it("changes nothing when one kept without them comes again without them", () => {
+    const before = run([reading("saturday", [beforeFacts(transfer())])]);
+    const bank = imported(before, reading("sunday", [beforeFacts(transfer())]));
+
+    expect(bank.observations).toEqual(before.observations);
+    expect(resultOf(bank)).toEqual(counts({}));
+  });
+});
+
+describe("accept-bank-facts-told: the movements kept of a range, counted by kind of account and by classification", () => {
+  const facts = (accountKind: Movement["accountKind"], classification: string | undefined, transaction: string) => ({
+    ...transfer(),
+    transaction,
+    accountKind,
+    classification,
+  });
+
+  it("counts the movements on bank accounts, on cards and of a kind not known yet", () => {
+    const movements = [
+      facts("bank", "income", "a"),
+      facts("card", "expense", "b"),
+      facts("bank", "expense", "c"),
+      facts(undefined, undefined, "d"),
+      facts("card", "expense", "e"),
+      facts("card", "expense", "f"),
+    ];
+
+    expect(kindsOf(movements)).toEqual({ bank: 2, card: 3, kindNotKnown: 1, notIncomeOrExpense: 0 });
+  });
+
+  it("counts those the source takes for something other than income or expense, and not those it does not classify", () => {
+    const movements = [
+      facts("bank", "income", "a"),
+      facts("bank", "expense", "b"),
+      facts("bank", "internal_transfer", "c"),
+      facts("card", "debt_payment", "d"),
+      facts("bank", undefined, "e"),
+      facts("bank", "", "f"),
+      facts("bank", "Income", "g"),
+    ];
+
+    expect(kindsOf(movements).notIncomeOrExpense).toBe(4);
+  });
+
+  it("counts nothing of no movement", () => {
+    expect(kindsOf([])).toEqual({ bank: 0, card: 0, kindNotKnown: 0, notIncomeOrExpense: 0 });
+  });
+
+  it("counts every movement once by the kind of its account, and the rest by a plain filter", () => {
+    fc.assert(
+      fc.property(someReading, ({ movements }) => {
+        const counted = kindsOf(movements);
+        const unclassified = new Set([undefined, "income", "expense"]);
+
+        expect(counted.bank + counted.card + counted.kindNotKnown).toBe(movements.length);
+        expect(counted.notIncomeOrExpense).toBe(
+          movements.filter((each) => !unclassified.has(each.classification)).length,
+        );
+      }),
+    );
+  });
+
+  it("takes the movements kept of a range: from its source, on its days and accounts, that the bank still brings", () => {
+    const fromElsewhere = { ...transfer(), source: elsewhere, transaction: "elsewhere" };
+    const bank = run([reading("other", [fromElsewhere], { source: elsewhere }), mondayRead()], saturday());
+
+    expect(keptIn(bank, mondayRead())).toEqual([stage(), bill()]);
+    expect(keptIn(bank, { ...mondayRead(), from: "2026-01-10" })).toEqual([]);
+    expect(keptIn(bank, { ...mondayRead(), accounts: ["00000000-0000-4000-8000-0000000000a2"] })).toEqual([]);
+    expect(keptIn(bank, { ...mondayRead(), source: elsewhere })).toEqual([fromElsewhere]);
+    expect(keptIn(tuesday(), tuesdayRead())).toEqual(fridayMovements());
+  });
+
+  it("takes exactly the movements the latest import of a range brought, in the order kept", () => {
+    fc.assert(
+      fc.property(fc.array(someReading, { maxLength: 6 }), someReading, (earlier, request) => {
+        const before = run(earlier.map((each, index) => ({ ...each, id: `i${index}` })));
+        const after = imported(before, { ...request, id: "last" });
+        const brought = new Set(request.movements.map((movement) => movement.transaction));
+
+        expect(keptIn(after, request).map((movement) => movement.transaction)).toEqual(
+          after.observations.map((each) => each.movement.transaction).filter((each) => brought.has(each)),
+        );
+      }),
+    );
   });
 });
 

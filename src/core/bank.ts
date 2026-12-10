@@ -17,6 +17,30 @@ export type Movement = {
   /** The bank's own text for the transaction, which nobody renames. */
   readonly bankDescription: string;
   readonly counterparty: string | undefined;
+  /** Whether the account is a bank account or a credit card. */
+  readonly accountKind: "bank" | "card" | undefined;
+  /**
+   * The payment rail as the bank names it, such as `PIX` or `PAGAMENTO_FATURA`: the bank's own vocabulary, kept as
+   * written.
+   */
+  readonly rail: string | undefined;
+  /**
+   * What the source takes the movement for, such as `internal_transfer`: its own vocabulary, which its owner may have
+   * corrected there.
+   */
+  readonly classification: string | undefined;
+};
+
+/**
+ * Of some movements, how many are on bank accounts, how many on cards and how many on accounts of a kind not known yet,
+ * and how many the source takes for something other than income or expense. One the source does not classify is not
+ * counted in the last.
+ */
+export type MovementKinds = {
+  readonly bank: number;
+  readonly card: number;
+  readonly kindNotKnown: number;
+  readonly notIncomeOrExpense: number;
 };
 
 /** How many rows of a read were not made movements, by reason. A row is counted under the first that applies. */
@@ -89,7 +113,8 @@ export type ImportRefusal =
 
 export const emptyBank: Bank = { imports: [], observations: [] };
 
-type Scope = Pick<BankImport, "source" | "from" | "to" | "accounts">;
+/** What a read of the bank covers: a source, a range of days and some accounts, all when none. An import is one. */
+export type Scope = Pick<BankImport, "source" | "from" | "to" | "accounts">;
 
 const day = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -139,6 +164,30 @@ export function recordImport(bank: Bank, request: ImportRequest): Outcome<Bank, 
     imports: [...bank.imports, { ...made, result }],
     observations: [...pairs.map(({ now }) => now), ...added],
   });
+}
+
+/**
+ * The movements kept of a range: those from its source, on its days and accounts, that the bank still brings, in the
+ * order they are kept.
+ */
+export function keptIn(bank: Bank, scope: Scope): readonly Movement[] {
+  return bank.observations
+    .filter((each) => each.missingSince === undefined && inScope(scope, each.movement))
+    .map((each) => each.movement);
+}
+
+/** Counts `movements` by the kind of their account, and those the source takes for neither income nor expense. */
+export function kindsOf(movements: readonly Movement[]): MovementKinds {
+  const on = (kind: Movement["accountKind"]) => movements.filter((each) => each.accountKind === kind).length;
+  return {
+    bank: on("bank"),
+    card: on("card"),
+    kindNotKnown: on(undefined),
+    notIncomeOrExpense: movements.filter(
+      ({ classification }) =>
+        classification !== undefined && classification !== "income" && classification !== "expense",
+    ).length,
+  };
 }
 
 function refusalOf(request: ImportRequest): ImportRefusal | undefined {

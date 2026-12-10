@@ -2,6 +2,7 @@ import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import type { Run } from "../../src/connectors/run.ts";
+import { recordImport } from "../../src/core/bank.ts";
 import type { PeriodRefusal } from "../../src/core/days.ts";
 import { bankImporter, type IntakeRequest } from "../../src/intake/bank.ts";
 import { bankPeriodRefusal, bankRun } from "../../src/intake/bank-run.ts";
@@ -21,7 +22,7 @@ import {
   status,
   unanswered,
 } from "../connectors/support.ts";
-import { fridayTransactions } from "../core/support.ts";
+import { beforeFacts, fridayMovements, fridayTransactions, reading, saturdayTransactions } from "../core/support.ts";
 import { temporaryFolder } from "../temp.ts";
 import { dryRunSaldo } from "./dry-run.ts";
 import { type Answering, keepSupplierReceipt, refusingRows, supplierProposal, whoIsWhoReport } from "./support.ts";
@@ -57,17 +58,27 @@ const request = (id: string, fields: Partial<IntakeRequest> = {}): IntakeRequest
 /** What proposing who is who reports after the Friday's week alone: one entry, the client, and nothing to propose. */
 const clientAlone = whoIsWhoReport({ entries: 1 });
 
-/** What the Saturday import of the Friday's week records: three posted movements in BRL, two rows left out. */
+/**
+ * What the Saturday import of the Friday's week records: the Friday's three posted movements in BRL and the Saturday
+ * morning's four, and two rows left out.
+ */
 const saturday = {
   id: "saturday",
   source: "saldo",
   ...fridayWeek,
   at: "2026-01-10T12:00:00.000Z",
   availableUpTo: "2026-01-10T11:58:41.507112+00:00",
-  rows: 5,
+  rows: 9,
   leftOut: { forecast: 0, pending: 1, otherCurrency: 1 },
-  result: { added: 3, changed: 0, missing: 0, returned: 0 },
+  result: { added: 7, changed: 0, missing: 0, returned: 0 },
 };
+
+/**
+ * The movements kept of the Friday's week, by kind: six on the checking account and the fuel on the card; the card's
+ * bill paid and the transfer to the savings are not income or expense for Saldo, and the redemption it does not
+ * classify.
+ */
+const weekKept = { bank: 6, card: 1, kindNotKnown: 0, notIncomeOrExpense: 2 };
 
 describe("accept-bank-import-refusals: a period that is not two real days in order, Saldo not ready and an import not made are refused", () => {
   it.each<[string, { readonly from: string; readonly to: string }, PeriodRefusal]>([
@@ -167,7 +178,7 @@ describe("accept-bank-import-command: the bank's period is imported after Saldo 
 
     expect(await runOn(store, saldo.run)(request("saturday"))).toEqual({
       ok: true,
-      value: { imported: saturday, recordedBefore: false, whoIsWho: clientAlone },
+      value: { imported: saturday, recordedBefore: false, kept: weekKept, whoIsWho: clientAlone },
     });
     expect(saldo.calls).toEqual([asksStatus, asksStatus, listing(0), asksStatus]);
     expect(store.read().bank.imports).toEqual([saturday]);
@@ -192,7 +203,7 @@ describe("accept-bank-import-command: the bank's period is imported after Saldo 
 
     expect(await runOn(store, saldo.run)(request("saturday", { at: "2026-01-11T12:00:00.000Z" }))).toEqual({
       ok: true,
-      value: { imported: saturday, recordedBefore: true, whoIsWho: clientAlone },
+      value: { imported: saturday, recordedBefore: true, kept: weekKept, whoIsWho: clientAlone },
     });
     expect(saldo.calls).toEqual([]);
     expect(store.read()).toEqual(before);
@@ -219,18 +230,19 @@ describe("accept-bank-import-dry-run: the scripted Saldo of a dry run answers wi
 
     expect(await runOn(store, dryRunSaldo())(request("saturday"))).toEqual({
       ok: true,
-      value: { imported: saturday, recordedBefore: false, whoIsWho: clientAlone },
+      value: { imported: saturday, recordedBefore: false, kept: weekKept, whoIsWho: clientAlone },
     });
-    expect(store.read().bank.observations.map((each) => each.movement.transaction)).toEqual(
-      Object.values(fridayTransactions),
-    );
+    expect(store.read().bank.observations.map((each) => each.movement.transaction)).toEqual([
+      ...Object.values(fridayTransactions),
+      ...Object.values(saturdayTransactions),
+    ]);
   });
 
   it.each<[string, Partial<IntakeRequest>, Json]>([
     ["the days asked for", { from: "2026-01-07", to: "2026-01-09" }, { rows: 4, result: { added: 3 } }],
     ["a day with no movement", { from: "2026-01-08", to: "2026-01-08" }, { rows: 0, result: { added: 0 } }],
-    ["the accounts asked for", { accounts: [card] }, { rows: 2, result: { added: 0 } }],
-    ["every account asked for", { accounts: [card, checking] }, { rows: 5, result: { added: 3 } }],
+    ["the accounts asked for", { accounts: [card] }, { rows: 3, result: { added: 1 } }],
+    ["every account asked for", { accounts: [card, checking] }, { rows: 9, result: { added: 7 } }],
   ])("answers with the rows of %s only", async (_what, fields, made) => {
     const store = openStore(":memory:");
 
@@ -241,8 +253,49 @@ describe("accept-bank-import-dry-run: the scripted Saldo of a dry run answers wi
   });
 });
 
+describe("accept-bank-facts-told: a bank run counts the movements now kept in its period, by kind of account and by classification", () => {
+  it("counts only the movements of its days and accounts that the bank still brings", async () => {
+    const store = openStore(":memory:");
+    const run = runOn(store, dryRunSaldo());
+    await run(request("saturday"));
+
+    expect(await run(request("friday", { from: "2026-01-09", to: "2026-01-09" }))).toMatchObject({
+      ok: true,
+      value: { kept: { bank: 3, card: 0, kindNotKnown: 0, notIncomeOrExpense: 0 } },
+    });
+    expect(await run(request("card", { accounts: [card] }))).toMatchObject({
+      ok: true,
+      value: { kept: { bank: 0, card: 1, kindNotKnown: 0, notIncomeOrExpense: 0 } },
+    });
+    const withoutCardBill = (args: readonly string[]) =>
+      args[2] === "status"
+        ? printed(status)
+        : holding(fridayRows.filter((row) => row["id"] !== saturdayTransactions.cardBill))(args);
+
+    expect(await runOn(store, scripted(withoutCardBill).run)(request("monday"))).toMatchObject({
+      ok: true,
+      value: { kept: { bank: 5, card: 1, kindNotKnown: 0, notIncomeOrExpense: 1 } },
+    });
+  });
+
+  it("counts apart the movements kept before the kind of their account was read, for an import recorded then", async () => {
+    const store = openStore(":memory:");
+    const earlier = reading("saturday", fridayMovements().map(beforeFacts), { rows: 3 });
+    store.change((records) => {
+      const bank = recordImport(records.bank, earlier);
+      return bank.ok ? { ok: true, value: { ...records, bank: bank.value } } : bank;
+    });
+
+    expect(await runOn(store, scripted(() => unanswered("not-installed")).run)(request("saturday"))).toMatchObject({
+      ok: true,
+      value: { recordedBefore: true, kept: { bank: 0, card: 0, kindNotKnown: 3, notIncomeOrExpense: 0 } },
+    });
+  });
+});
+
 /** The Friday's week, its bill paid to the invented supplier under its short name. */
-const supplierPaidRows = () => [...fridayRows.slice(0, 4), fridayRow(4, { counterparty: "DEPOSITO CENTRAL" })];
+const supplierPaidRows = () =>
+  fridayRows.map((row, index) => (index === 4 ? fridayRow(4, { counterparty: "DEPOSITO CENTRAL" }) : row));
 
 /** What proposing who is who reports once the supplier is both paid and read: the person proposed. */
 const supplierFound = whoIsWhoReport({ entries: 4, proposed: { "name-inside": 1 } });
@@ -254,7 +307,7 @@ describe("accept-who-after-imports: a bank run that made or found its import pro
 
     expect(await runOn(store, scripted(holdingRows(supplierPaidRows())).run)(request("saturday"))).toEqual({
       ok: true,
-      value: { imported: saturday, recordedBefore: false, whoIsWho: supplierFound },
+      value: { imported: saturday, recordedBefore: false, kept: weekKept, whoIsWho: supplierFound },
     });
     expect(store.read().proposals).toEqual([supplierProposal]);
   });
@@ -267,7 +320,7 @@ describe("accept-who-after-imports: a bank run that made or found its import pro
 
     expect(await runOn(store, saldo.run)(request("saturday"))).toEqual({
       ok: true,
-      value: { imported: saturday, recordedBefore: true, whoIsWho: supplierFound },
+      value: { imported: saturday, recordedBefore: true, kept: weekKept, whoIsWho: supplierFound },
     });
     expect(saldo.calls).toEqual([]);
     expect(store.read().proposals).toEqual([supplierProposal]);

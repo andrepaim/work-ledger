@@ -59,10 +59,11 @@ const run = (fields: { readonly first: string; readonly kept: string; readonly w
   return [
     "Dry run: a scripted Saldo answers with invented movements. The real one is not asked.",
     "Importing the bank's movements from 2026-01-05 to 2026-01-11, on every account, from Saldo...",
-    "Imported 5 rows of the period from Saldo, whose bank data is available up to 2026-01-10T11:58:41.507112+00:00.",
-    `  Movements: 3 read: ${fields.first}.`,
+    "Imported 9 rows of the period from Saldo, whose bank data is available up to 2026-01-10T11:58:41.507112+00:00.",
+    `  Movements: 7 read: ${fields.first}.`,
     `  Kept before and missing since this read: ${fields.kept}.`,
     "  Left out, not being posted movements in reais: pending 1, in another currency 1, forecasts 0.",
+    "  Of the 7 movements now kept in the period, 6 are on bank accounts and 1 on cards; 2 are not income or expense for the source.",
     `Looked for who is who among the ${entries} entries of everyone the business deals with: ${made} suggestions made now (shown-together 0, name-inside ${made}), and ${before} were proposed already.`,
     "  Left out, their name fitting more than one entry: 0.",
     `  ${waiting} proposals of who is who wait for a decision in the database.`,
@@ -100,7 +101,7 @@ describe("accept-bank-import-command: npm run import:bank imports the bank's per
       status: 0,
       lines: [
         `Database: ${join(folder, "work-ledger.db")}`,
-        ...run({ first: "3 new, 0 kept already (0 changed, 0 back again)", kept: "0" }),
+        ...run({ first: "7 new, 0 kept already (0 changed, 0 back again)", kept: "0" }),
       ],
       errors: [],
     });
@@ -108,7 +109,7 @@ describe("accept-bank-import-command: npm run import:bank imports the bank's per
       status: 0,
       lines: [
         `Database: ${join(folder, "work-ledger.db")}`,
-        ...run({ first: "0 new, 3 kept already (0 changed, 0 back again)", kept: "0" }),
+        ...run({ first: "0 new, 7 kept already (0 changed, 0 back again)", kept: "0" }),
       ],
       errors: [],
     });
@@ -124,19 +125,34 @@ describe("accept-bank-import-command: npm run import:bank imports the bank's per
 
     expect(first.lines.slice(1)).toEqual(
       run({
-        first: "3 new, 0 kept already (0 changed, 0 back again)",
+        first: "7 new, 0 kept already (0 changed, 0 back again)",
         kept: "0",
         who: { entries: 4, made: 1, before: 0, waiting: 1 },
       }),
     );
     expect(second.lines.slice(1)).toEqual(
       run({
-        first: "0 new, 3 kept already (0 changed, 0 back again)",
+        first: "0 new, 7 kept already (0 changed, 0 back again)",
         kept: "0",
         who: { entries: 4, made: 0, before: 1, waiting: 1 },
       }),
     );
     expect(first.lines.join("\n")).not.toMatch(/cliente|silva|00000000191/i);
+  });
+
+  it("accept-bank-facts-told: tells the kinds of the movements kept in counts only, never a rail, a classification, a name or an amount", async () => {
+    const folder = newFolder();
+
+    const ended = await ran([...friday, "--dry-run"], { WORK_LEDGER_DATA: folder, HOME: root });
+    const printed = ended.lines.slice(2).join("\n");
+
+    expect(ended.lines).toContain(
+      "  Of the 7 movements now kept in the period, 6 are on bank accounts and 1 on cards; 2 are not income or expense for the source.",
+    );
+    expect(printed).not.toMatch(
+      /PIX|BOLETO|FATURA|RESGATE|TRANSF|internal_transfer|debt_payment|posto|cliente|invent/i,
+    );
+    expect(printed).not.toMatch(/800|5000|89[.,]9|1000|1\.000|300|45[.,]0/);
   });
 
   it("asks only for the accounts given, saying how many", async () => {
@@ -151,9 +167,12 @@ describe("accept-bank-import-command: npm run import:bank imports the bank's per
     expect(ended.status).toBe(0);
     expect(ended.lines.slice(2, 5)).toEqual([
       "Importing the bank's movements from 2026-01-05 to 2026-01-11, on the 2 accounts asked for, from Saldo...",
-      "Imported 2 rows of the period from Saldo, whose bank data is available up to 2026-01-10T11:58:41.507112+00:00.",
-      "  Movements: 0 read: 0 new, 0 kept already (0 changed, 0 back again).",
+      "Imported 3 rows of the period from Saldo, whose bank data is available up to 2026-01-10T11:58:41.507112+00:00.",
+      "  Movements: 1 read: 1 new, 0 kept already (0 changed, 0 back again).",
     ]);
+    expect(ended.lines[7]).toBe(
+      "  Of the 1 movements now kept in the period, 0 are on bank accounts and 1 on cards; 0 are not income or expense for the source.",
+    );
     expect(ended.lines.join("\n")).not.toContain(card);
   });
 });

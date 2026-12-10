@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Problem } from "../../src/connectors/saldo.ts";
-import type { BankImport } from "../../src/core/bank.ts";
+import type { BankImport, MovementKinds } from "../../src/core/bank.ts";
 import { accepted, refused } from "../../src/core/outcome.ts";
 import type { Change, Proposal } from "../../src/core/proposals.ts";
 import type { IntakeRefusal } from "../../src/intake/bank.ts";
@@ -24,6 +24,9 @@ const imported: BankImport = {
   leftOut: { forecast: 1, pending: 3, otherCurrency: 2 },
   result: { added: 4, changed: 2, missing: 5, returned: 1 },
 };
+
+/** The movements now kept in the import's period: on bank accounts, on cards, and neither income nor expense. */
+const kept: MovementKinds = { bank: 9, card: 2, kindNotKnown: 0, notIncomeOrExpense: 3 };
 
 const relink: Change = {
   kind: "relink-bank-evidence",
@@ -71,6 +74,7 @@ const madeLines = [
   "  Movements: 11 read: 4 new, 7 kept already (2 changed, 1 back again).",
   "  Kept before and missing since this read: 5.",
   "  Left out, not being posted movements in reais: pending 3, in another currency 2, forecasts 1.",
+  "  Of the 11 movements now kept in the period, 9 are on bank accounts and 2 on cards; 3 are not income or expense for the source.",
 ];
 
 describe("accept-bank-import-command: what the import of the bank's period came to, in counts and dates only", () => {
@@ -87,7 +91,7 @@ describe("accept-bank-import-command: what the import of the bank's period came 
   });
 
   it("says the rows read, the movements new, kept already and missing since, the rows left out, the bank's date and the proposals to re-link waiting", () => {
-    expect(bankRunLines(accepted({ imported, recordedBefore: false, whoIsWho }), proposals)).toEqual([
+    expect(bankRunLines(accepted({ imported, recordedBefore: false, kept, whoIsWho }), proposals)).toEqual([
       ...madeLines,
       ...whoLines,
       "3 proposals to re-link a payment wait for a decision in the database.",
@@ -97,7 +101,7 @@ describe("accept-bank-import-command: what the import of the bank's period came 
   it("says when Saldo's latest synchronisation did not complete, and when no proposal waits", () => {
     const unsynchronised = { ...imported, availableUpTo: undefined };
 
-    expect(bankRunLines(accepted({ imported: unsynchronised, recordedBefore: false, whoIsWho }), [])).toEqual([
+    expect(bankRunLines(accepted({ imported: unsynchronised, recordedBefore: false, kept, whoIsWho }), [])).toEqual([
       "Imported 17 rows of the period from Saldo, whose latest synchronisation with the bank did not complete: up to when the bank's data is available is not known.",
       ...madeLines.slice(1),
       ...whoLines.slice(0, 2),
@@ -114,6 +118,7 @@ describe("accept-bank-import-command: what the import of the bank's period came 
         accepted({
           imported: { ...first, result: { added: 3, changed: 0, missing: 0, returned: 0 } },
           recordedBefore: false,
+          kept,
           whoIsWho,
         }),
         [],
@@ -122,7 +127,7 @@ describe("accept-bank-import-command: what the import of the bank's period came 
   });
 
   it("tells an import already recorded as such, with when it was made and what it found then", () => {
-    expect(bankRunLines(accepted({ imported, recordedBefore: true, whoIsWho }), proposals)).toEqual([
+    expect(bankRunLines(accepted({ imported, recordedBefore: true, kept, whoIsWho }), proposals)).toEqual([
       "This import was recorded already, at 2026-01-10T12:00:00.000Z: Saldo was asked nothing again, and what follows is what it found then.",
       ...madeLines,
       ...whoLines,
@@ -131,9 +136,38 @@ describe("accept-bank-import-command: what the import of the bank's period came 
   });
 });
 
+describe("accept-bank-facts-told: the bank's import says, in counts only, the kinds of account of the movements kept in the period and how many are not income or expense", () => {
+  const keptLine = (counts: MovementKinds) =>
+    bankRunLines(accepted({ imported, recordedBefore: false, kept: counts, whoIsWho }), [])[madeLines.length - 1];
+
+  it("says how many of the movements kept are on bank accounts and on cards, and how many are not income or expense, after what the import read", () => {
+    expect(
+      bankRunLines(accepted({ imported, recordedBefore: false, kept, whoIsWho }), proposals).slice(0, madeLines.length),
+    ).toEqual(madeLines);
+    expect(keptLine({ bank: 200, card: 39, kindNotKnown: 0, notIncomeOrExpense: 26 })).toBe(
+      "  Of the 239 movements now kept in the period, 200 are on bank accounts and 39 on cards; 26 are not income or expense for the source.",
+    );
+  });
+
+  it("counts apart, in the same line, the movements whose kind of account is not known yet, only when there are some", () => {
+    expect(keptLine({ bank: 4, card: 1, kindNotKnown: 3, notIncomeOrExpense: 2 })).toBe(
+      "  Of the 8 movements now kept in the period, 4 are on bank accounts, 1 on cards and 3 on accounts of a kind not known yet; 2 are not income or expense for the source.",
+    );
+    expect(keptLine({ bank: 0, card: 0, kindNotKnown: 3, notIncomeOrExpense: 0 })).toBe(
+      "  Of the 3 movements now kept in the period, 0 are on bank accounts, 0 on cards and 3 on accounts of a kind not known yet; 0 are not income or expense for the source.",
+    );
+  });
+
+  it("says it of no movement too", () => {
+    expect(keptLine({ bank: 0, card: 0, kindNotKnown: 0, notIncomeOrExpense: 0 })).toBe(
+      "  Of the 0 movements now kept in the period, 0 are on bank accounts and 0 on cards; 0 are not income or expense for the source.",
+    );
+  });
+});
+
 describe("accept-who-after-imports-told: the bank's import says what proposing who is who came to, as a conversation's run does", () => {
   it("tells it after what the import came to, in the words of a conversation's run, before the proposals to re-link waiting", () => {
-    const lines = bankRunLines(accepted({ imported, recordedBefore: false, whoIsWho }), proposals);
+    const lines = bankRunLines(accepted({ imported, recordedBefore: false, kept, whoIsWho }), proposals);
 
     expect(lines.slice(madeLines.length, -1)).toEqual(whoIsWhoLines(whoIsWho, proposals));
   });

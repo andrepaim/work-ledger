@@ -1,4 +1,5 @@
 import type { Period, Problem } from "../connectors/saldo.ts";
+import type { MovementKinds } from "../core/bank.ts";
 import type { Outcome } from "../core/outcome.ts";
 import type { Proposal } from "../core/proposals.ts";
 import type { IntakeRefusal } from "./bank.ts";
@@ -7,8 +8,8 @@ import { whoIsWhoLines } from "./run-report.ts";
 
 // What `npm run import:bank` and `npm run check:saldo` print about Saldo and the bank's import, in words a person can
 // read. An import is told in counts and dates only: what it records, and never a description, counterparty, amount,
-// account or transaction, which it does not hold either. Saldo's own message is left out of a problem: it can name a
-// path, a day or an account.
+// account or transaction, which it does not hold either, nor the rail or the classification of a movement kept. Saldo's
+// own message is left out of a problem: it can name a path, a day or an account.
 
 /** The line said before the import of `period`: its days, and how many accounts are asked for, never which. */
 export function bankStartLine({ from, to, accounts }: Period): string {
@@ -42,9 +43,10 @@ export function bankRunLines(
  * What an import recorded: the rows read and the movements among them, which of those the database did not keep before
  * and which it did, those kept before that this read no longer brought, the rows left out by why, and up to when the
  * bank's data is available. Each row read is a movement or left out for one reason, so the movements read are the rows
- * less those left out, and those kept already are the movements read less the new.
+ * less those left out, and those kept already are the movements read less the new. Then what the movements now kept in
+ * the period are, in counts.
  */
-function reportLines({ imported, recordedBefore }: BankRunReport): readonly string[] {
+function reportLines({ imported, recordedBefore, kept }: BankRunReport): readonly string[] {
   const { rows, leftOut, result, availableUpTo, at } = imported;
   const read = rows - leftOut.pending - leftOut.otherCurrency - leftOut.forecast;
   return [
@@ -57,7 +59,21 @@ function reportLines({ imported, recordedBefore }: BankRunReport): readonly stri
     `  Movements: ${read} read: ${result.added} new, ${read - result.added} kept already (${result.changed} changed, ${result.returned} back again).`,
     `  Kept before and missing since this read: ${result.missing}.`,
     `  Left out, not being posted movements in reais: pending ${leftOut.pending}, in another currency ${leftOut.otherCurrency}, forecasts ${leftOut.forecast}.`,
+    keptLine(kept),
   ];
+}
+
+/**
+ * The movements now kept in the period: how many are on bank accounts and how many on cards, and, only when there are
+ * any, how many on accounts of a kind not known yet, kept before the kind was read; then how many the source takes for
+ * something other than income or expense. Never a rail, a classification, a name or an amount.
+ */
+function keptLine({ bank, card, kindNotKnown, notIncomeOrExpense }: MovementKinds): string {
+  const kinds =
+    kindNotKnown === 0
+      ? `${bank} are on bank accounts and ${card} on cards`
+      : `${bank} are on bank accounts, ${card} on cards and ${kindNotKnown} on accounts of a kind not known yet`;
+  return `  Of the ${bank + card + kindNotKnown} movements now kept in the period, ${kinds}; ${notIncomeOrExpense} are not income or expense for the source.`;
 }
 
 function refusalLine(refusal: BankRunRefusal): string {

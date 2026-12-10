@@ -11,8 +11,8 @@ import { folderOrExit, print } from "./model-access.ts";
 // Saldo first, then reads the period's movements and keeps them beside the conversations, and then proposes who is who
 // from everything kept. It prints what the import and the proposing came to in counts and dates only, and how many
 // proposals of who is who and to re-link a payment wait for a decision: never a description, counterparty, name,
-// amount, account or transaction, only the path of the database. It never writes to Saldo and never asks it to
-// synchronise. Not part of the checks: it needs the owner's Saldo.
+// amount, account, transaction, rail or classification, only the path of the database. It never writes to Saldo and
+// never asks it to synchronise. Not part of the checks: it needs the owner's Saldo.
 // Usage: node bin/import-bank.ts --from <day> --to <day> [--account <id>]... [--dry-run]
 //   --from, --to   the first and the last day of the period, both included, as YYYY-MM-DD, as Saldo counts days: by
 //                  the UTC day of each movement

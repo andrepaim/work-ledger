@@ -321,4 +321,14 @@ export const migrations: readonly string[] = [
     CHECK (kind <> 'tax-number' OR (length(value) IN (11, 14) AND value NOT GLOB '*[^0-9]*'))
   ) STRICT;
   `,
+  // What the bank says of each movement: the kind of its account, its rail and what the source takes it for. The rail
+  // and the classification are the source's own open vocabularies, kept as written, an empty text too, as the
+  // counterparty is; each is null when the source gives none. No earlier version read any of the three, so a
+  // transaction kept before has none, until an import brings it again. The earlier contents an observation keeps in
+  // `previous` are left as they were written, without them.
+  `
+  ALTER TABLE bank_observations ADD COLUMN account_kind TEXT CHECK (account_kind IN ('bank', 'card'));
+  ALTER TABLE bank_observations ADD COLUMN rail TEXT;
+  ALTER TABLE bank_observations ADD COLUMN classification TEXT;
+  `,
 ];
