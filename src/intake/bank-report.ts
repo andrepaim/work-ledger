@@ -3,6 +3,7 @@ import type { Outcome } from "../core/outcome.ts";
 import type { Proposal } from "../core/proposals.ts";
 import type { IntakeRefusal } from "./bank.ts";
 import type { BankRunRefusal, BankRunReport } from "./bank-run.ts";
+import { whoIsWhoLines } from "./run-report.ts";
 
 // What `npm run import:bank` and `npm run check:saldo` print about Saldo and the bank's import, in words a person can
 // read. An import is told in counts and dates only: what it records, and never a description, counterparty, amount,
@@ -16,8 +17,9 @@ export function bankStartLine({ from, to, accounts }: Period): string {
 }
 
 /**
- * What the end of a run of the bank's import says: what the import came to, or why none was made, then how many
- * proposals to re-link a payment wait for a decision in the database, suggested or left pending.
+ * What the end of a run of the bank's import says: what the import came to and what proposing who is who after it came
+ * to, in the words of a conversation's run, or why no import was made, then how many proposals to re-link a payment
+ * wait for a decision in the database, suggested or left pending.
  */
 export function bankRunLines(
   answer: Outcome<BankRunReport, BankRunRefusal>,
@@ -29,7 +31,9 @@ export function bankRunLines(
       each.changes.some((change) => change.kind === "relink-bank-evidence"),
   ).length;
   return [
-    ...(answer.ok ? reportLines(answer.value) : [`${refusalLine(answer.refusal)} Nothing was imported.`]),
+    ...(answer.ok
+      ? [...reportLines(answer.value), ...whoIsWhoLines(answer.value.whoIsWho, proposals)]
+      : [`${refusalLine(answer.refusal)} Nothing was imported.`]),
     `${waiting} proposals to re-link a payment wait for a decision in the database.`,
   ];
 }

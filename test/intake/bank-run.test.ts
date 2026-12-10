@@ -1,8 +1,12 @@
-import { describe, expect, it } from "vitest";
+import { rmSync } from "node:fs";
+import { join } from "node:path";
+import { afterAll, describe, expect, it } from "vitest";
+import type { Run } from "../../src/connectors/run.ts";
 import type { PeriodRefusal } from "../../src/core/days.ts";
 import { bankImporter, type IntakeRequest } from "../../src/intake/bank.ts";
 import { bankPeriodRefusal, bankRun } from "../../src/intake/bank-run.ts";
-import { openStore } from "../../src/store/store.ts";
+import { whoIsWhoProposer } from "../../src/intake/who-is-who.ts";
+import { openStore, type Store } from "../../src/store/store.ts";
 import {
   failed,
   fridayRow,
@@ -18,11 +22,20 @@ import {
   unanswered,
 } from "../connectors/support.ts";
 import { fridayTransactions } from "../core/support.ts";
+import { temporaryFolder } from "../temp.ts";
 import { dryRunSaldo } from "./dry-run.ts";
-import type { Answering } from "./support.ts";
+import { type Answering, keepSupplierReceipt, refusingRows, supplierProposal, whoIsWhoReport } from "./support.ts";
 
-// Every database here is in memory and holds invented data only. Every answer of Saldo is a recorded answer with
-// invented content, or built from one; nothing here reaches Saldo.
+// Every database here is in memory, or in a temporary folder, and holds invented data only. Every answer of Saldo is a
+// recorded answer with invented content, or built from one; nothing here reaches Saldo.
+
+const folder = temporaryFolder("bank-run");
+afterAll(() => rmSync(folder, { recursive: true, force: true }));
+let files = 0;
+const newFile = () => join(folder, `bank-${files++}.sqlite`);
+
+/** The run of the bank's import on `store`, asking Saldo through `run`, then proposing who is who in `store`. */
+const runOn = (store: Store, run: Run) => bankRun(store, run, whoIsWhoProposer(store));
 
 const asksStatus = ["--json", "--read-only", "status"];
 const [checking, card] = ["00000000-0000-4000-8000-0000000000a1", "00000000-0000-4000-8000-0000000000a2"];
@@ -40,6 +53,9 @@ const request = (id: string, fields: Partial<IntakeRequest> = {}): IntakeRequest
   at: "2026-01-10T12:00:00.000Z",
   ...fields,
 });
+
+/** What proposing who is who reports after the Friday's week alone: one entry, the client, and nothing to propose. */
+const clientAlone = whoIsWhoReport({ entries: 1 });
 
 /** What the Saturday import of the Friday's week records: three posted movements in BRL, two rows left out. */
 const saturday = {
@@ -98,7 +114,7 @@ describe("accept-bank-import-refusals: a period that is not two real days in ord
     const store = openStore(":memory:");
     const saldo = scripted(answering);
 
-    expect(await bankRun(store, saldo.run)(request("saturday"))).toEqual({
+    expect(await runOn(store, saldo.run)(request("saturday"))).toEqual({
       ok: false,
       refusal: { step: "preflight", problem },
     });
@@ -123,7 +139,7 @@ describe("accept-bank-import-refusals: a period that is not two real days in ord
   ])("passes on, as the import's, the refusal of an import when %s", async (_what, answering, refusal) => {
     const store = openStore(":memory:");
 
-    expect(await bankRun(store, scripted(answering).run)(request("saturday"))).toEqual({
+    expect(await runOn(store, scripted(answering).run)(request("saturday"))).toEqual({
       ok: false,
       refusal: { step: "import", refusal },
     });
@@ -133,7 +149,7 @@ describe("accept-bank-import-refusals: a period that is not two real days in ord
   it("passes on, as the import's, the refusal of an import while another is running", async () => {
     const store = openStore(":memory:");
     const saldo = scripted(holdingRows(fridayRows));
-    const run = bankRun(store, saldo.run);
+    const run = runOn(store, saldo.run);
 
     const first = run(request("saturday"));
     expect(await run(request("sunday"))).toEqual({
@@ -149,9 +165,9 @@ describe("accept-bank-import-command: the bank's period is imported after Saldo 
     const store = openStore(":memory:");
     const saldo = scripted(holdingRows(fridayRows));
 
-    expect(await bankRun(store, saldo.run)(request("saturday"))).toEqual({
+    expect(await runOn(store, saldo.run)(request("saturday"))).toEqual({
       ok: true,
-      value: { imported: saturday, recordedBefore: false },
+      value: { imported: saturday, recordedBefore: false, whoIsWho: clientAlone },
     });
     expect(saldo.calls).toEqual([asksStatus, asksStatus, listing(0), asksStatus]);
     expect(store.read().bank.imports).toEqual([saturday]);
@@ -161,7 +177,7 @@ describe("accept-bank-import-command: the bank's period is imported after Saldo 
     const store = openStore(":memory:");
     const saldo = scripted(holdingRows(fridayRows.filter((row) => row["accountId"] === checking)));
 
-    expect(await bankRun(store, saldo.run)(request("saturday", { accounts: [checking, card] }))).toMatchObject({
+    expect(await runOn(store, saldo.run)(request("saturday", { accounts: [checking, card] }))).toMatchObject({
       ok: true,
       value: { imported: { accounts: [checking, card] } },
     });
@@ -174,9 +190,9 @@ describe("accept-bank-import-command: the bank's period is imported after Saldo 
     const before = store.read();
     const saldo = scripted(() => unanswered("not-installed"));
 
-    expect(await bankRun(store, saldo.run)(request("saturday", { at: "2026-01-11T12:00:00.000Z" }))).toEqual({
+    expect(await runOn(store, saldo.run)(request("saturday", { at: "2026-01-11T12:00:00.000Z" }))).toEqual({
       ok: true,
-      value: { imported: saturday, recordedBefore: true },
+      value: { imported: saturday, recordedBefore: true, whoIsWho: clientAlone },
     });
     expect(saldo.calls).toEqual([]);
     expect(store.read()).toEqual(before);
@@ -184,7 +200,7 @@ describe("accept-bank-import-command: the bank's period is imported after Saldo 
 
   it("imports again under a new id, keeping nothing new from the same reading", async () => {
     const store = openStore(":memory:");
-    const run = bankRun(store, scripted(holdingRows(fridayRows)).run);
+    const run = runOn(store, scripted(holdingRows(fridayRows)).run);
     await run(request("saturday"));
 
     expect(await run(request("sunday"))).toMatchObject({
@@ -201,9 +217,9 @@ describe("accept-bank-import-dry-run: the scripted Saldo of a dry run answers wi
   it("holds the invented Friday's week, which the bank's import keeps whole", async () => {
     const store = openStore(":memory:");
 
-    expect(await bankRun(store, dryRunSaldo())(request("saturday"))).toEqual({
+    expect(await runOn(store, dryRunSaldo())(request("saturday"))).toEqual({
       ok: true,
-      value: { imported: saturday, recordedBefore: false },
+      value: { imported: saturday, recordedBefore: false, whoIsWho: clientAlone },
     });
     expect(store.read().bank.observations.map((each) => each.movement.transaction)).toEqual(
       Object.values(fridayTransactions),
@@ -218,9 +234,91 @@ describe("accept-bank-import-dry-run: the scripted Saldo of a dry run answers wi
   ])("answers with the rows of %s only", async (_what, fields, made) => {
     const store = openStore(":memory:");
 
-    expect(await bankRun(store, dryRunSaldo())(request("saturday", fields))).toMatchObject({
+    expect(await runOn(store, dryRunSaldo())(request("saturday", fields))).toMatchObject({
       ok: true,
       value: { imported: made },
     });
+  });
+});
+
+/** The Friday's week, its bill paid to the invented supplier under its short name. */
+const supplierPaidRows = () => [...fridayRows.slice(0, 4), fridayRow(4, { counterparty: "DEPOSITO CENTRAL" })];
+
+/** What proposing who is who reports once the supplier is both paid and read: the person proposed. */
+const supplierFound = whoIsWhoReport({ entries: 4, proposed: { "name-inside": 1 } });
+
+describe("accept-who-after-imports: a bank run that made or found its import proposes who is who from everything kept", () => {
+  it("proposes who is who after the import, from the receipt read before and the short name paid now", async () => {
+    const store = openStore(":memory:");
+    keepSupplierReceipt(store);
+
+    expect(await runOn(store, scripted(holdingRows(supplierPaidRows())).run)(request("saturday"))).toEqual({
+      ok: true,
+      value: { imported: saturday, recordedBefore: false, whoIsWho: supplierFound },
+    });
+    expect(store.read().proposals).toEqual([supplierProposal]);
+  });
+
+  it("proposes who is who after an import recorded already too, asking Saldo nothing", async () => {
+    const store = openStore(":memory:");
+    await bankImporter(store, scripted(holdingRows(supplierPaidRows())).run)(request("saturday"));
+    keepSupplierReceipt(store);
+    const saldo = scripted(() => unanswered("not-installed"));
+
+    expect(await runOn(store, saldo.run)(request("saturday"))).toEqual({
+      ok: true,
+      value: { imported: saturday, recordedBefore: true, whoIsWho: supplierFound },
+    });
+    expect(saldo.calls).toEqual([]);
+    expect(store.read().proposals).toEqual([supplierProposal]);
+  });
+
+  it("proposes nothing more when run again, and says what was proposed already", async () => {
+    const store = openStore(":memory:");
+    keepSupplierReceipt(store);
+    const run = runOn(store, scripted(holdingRows(supplierPaidRows())).run);
+    await run(request("saturday"));
+
+    expect(await run(request("sunday"))).toMatchObject({
+      ok: true,
+      value: { whoIsWho: whoIsWhoReport({ entries: 4, alreadyProposed: { "name-inside": 1 } }) },
+    });
+    expect(store.read().proposals).toEqual([supplierProposal]);
+  });
+
+  it.each([
+    ["Saldo is not ready", () => unanswered("not-installed"), "preflight"],
+    [
+      "the import was not made",
+      (args: readonly string[]) => (args[2] === "status" ? printed(status) : unanswered("no-answer")),
+      "import",
+    ],
+  ])("proposes nothing when %s", async (_what, answering, step) => {
+    const store = openStore(":memory:");
+    keepSupplierReceipt(store);
+    const asked: string[] = [];
+    const run = bankRun(store, scripted(answering).run, () => {
+      asked.push("who is who");
+      return whoIsWhoReport();
+    });
+
+    expect(await run(request("saturday"))).toMatchObject({ ok: false, refusal: { step } });
+    expect(asked).toEqual([]);
+    expect(store.read().proposals).toEqual([]);
+  });
+
+  it("keeps the import when the proposing fails, in a transaction of its own, and passes the error on", async () => {
+    const file = newFile();
+    const store = openStore(file);
+    keepSupplierReceipt(store);
+    const allow = refusingRows(file, "proposals", "NEW.id LIKE 'who-is-who:%'");
+
+    await expect(runOn(store, scripted(holdingRows(supplierPaidRows())).run)(request("saturday"))).rejects.toThrow(
+      "the disk is full",
+    );
+    expect(store.read().bank.imports).toEqual([saturday]);
+    expect(store.read().proposals).toEqual([]);
+    allow();
+    store.close();
   });
 });

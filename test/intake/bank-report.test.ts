@@ -6,6 +6,8 @@ import type { Change, Proposal } from "../../src/core/proposals.ts";
 import type { IntakeRefusal } from "../../src/intake/bank.ts";
 import { bankRefusalWords, bankRunLines, bankStartLine, saldoProblemWords } from "../../src/intake/bank-report.ts";
 import type { BankRunRefusal } from "../../src/intake/bank-run.ts";
+import { whoIsWhoLines } from "../../src/intake/run-report.ts";
+import { supplierProposal, whoIsWhoReport } from "./support.ts";
 
 // Every import here is made up for the test, with invented counts and dates; no description, amount, account or
 // transaction of a movement is in one, since an import holds none.
@@ -38,7 +40,10 @@ const proposal = (id: string, state: Proposal["state"], changes: readonly Change
   decisions: [],
 });
 
-/** Proposals in every state, three of them to re-link a payment, two of which wait: one suggested, one left pending. */
+/**
+ * Proposals in every state: three of those to re-link a payment wait, one suggested and two left pending; and of the
+ * proposals of who is who, two wait: the invented supplier's, suggested, and one left pending.
+ */
 const proposals = [
   proposal("a", "suggested", [relink]),
   proposal("b", "pending", [relink]),
@@ -47,6 +52,18 @@ const proposals = [
   proposal("e", "pending", [withdraw, relink]),
   proposal("f", "rejected", [relink]),
   proposal("g", "corrected", [relink]),
+  supplierProposal,
+  proposal("who-is-who:pending", "pending", supplierProposal.changes),
+  proposal("who-is-who:rejected", "rejected", supplierProposal.changes),
+];
+
+/** What proposing who is who came to after the import: the invented supplier found by one name inside another. */
+const whoIsWho = whoIsWhoReport({ entries: 4, proposed: { "name-inside": 1 } });
+
+const whoLines = [
+  "Looked for who is who among the 4 entries of everyone the business deals with: 1 suggestions made now (shown-together 0, name-inside 1), and 0 were proposed already.",
+  "  Left out, their name fitting more than one entry: 0.",
+  "  2 proposals of who is who wait for a decision in the database.",
 ];
 
 const madeLines = [
@@ -70,8 +87,9 @@ describe("accept-bank-import-command: what the import of the bank's period came 
   });
 
   it("says the rows read, the movements new, kept already and missing since, the rows left out, the bank's date and the proposals to re-link waiting", () => {
-    expect(bankRunLines(accepted({ imported, recordedBefore: false }), proposals)).toEqual([
+    expect(bankRunLines(accepted({ imported, recordedBefore: false, whoIsWho }), proposals)).toEqual([
       ...madeLines,
+      ...whoLines,
       "3 proposals to re-link a payment wait for a decision in the database.",
     ]);
   });
@@ -79,9 +97,11 @@ describe("accept-bank-import-command: what the import of the bank's period came 
   it("says when Saldo's latest synchronisation did not complete, and when no proposal waits", () => {
     const unsynchronised = { ...imported, availableUpTo: undefined };
 
-    expect(bankRunLines(accepted({ imported: unsynchronised, recordedBefore: false }), [])).toEqual([
+    expect(bankRunLines(accepted({ imported: unsynchronised, recordedBefore: false, whoIsWho }), [])).toEqual([
       "Imported 17 rows of the period from Saldo, whose latest synchronisation with the bank did not complete: up to when the bank's data is available is not known.",
       ...madeLines.slice(1),
+      ...whoLines.slice(0, 2),
+      "  0 proposals of who is who wait for a decision in the database.",
       "0 proposals to re-link a payment wait for a decision in the database.",
     ]);
   });
@@ -94,6 +114,7 @@ describe("accept-bank-import-command: what the import of the bank's period came 
         accepted({
           imported: { ...first, result: { added: 3, changed: 0, missing: 0, returned: 0 } },
           recordedBefore: false,
+          whoIsWho,
         }),
         [],
       )[1],
@@ -101,11 +122,20 @@ describe("accept-bank-import-command: what the import of the bank's period came 
   });
 
   it("tells an import already recorded as such, with when it was made and what it found then", () => {
-    expect(bankRunLines(accepted({ imported, recordedBefore: true }), proposals)).toEqual([
+    expect(bankRunLines(accepted({ imported, recordedBefore: true, whoIsWho }), proposals)).toEqual([
       "This import was recorded already, at 2026-01-10T12:00:00.000Z: Saldo was asked nothing again, and what follows is what it found then.",
       ...madeLines,
+      ...whoLines,
       "3 proposals to re-link a payment wait for a decision in the database.",
     ]);
+  });
+});
+
+describe("accept-who-after-imports-told: the bank's import says what proposing who is who came to, as a conversation's run does", () => {
+  it("tells it after what the import came to, in the words of a conversation's run, before the proposals to re-link waiting", () => {
+    const lines = bankRunLines(accepted({ imported, recordedBefore: false, whoIsWho }), proposals);
+
+    expect(lines.slice(madeLines.length, -1)).toEqual(whoIsWhoLines(whoIsWho, proposals));
   });
 });
 

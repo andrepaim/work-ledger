@@ -13,17 +13,18 @@ import { conversationImporter } from "../src/intake/conversations.ts";
 import { itemProposer } from "../src/intake/item-proposals.ts";
 import { attachmentReader } from "../src/intake/readings.ts";
 import { endLines, keptStoreWords, periodWords, reportingSteps, runEndedWell } from "../src/intake/run-report.ts";
+import { whoIsWhoProposer } from "../src/intake/who-is-who.ts";
 import { openKeptStore } from "../src/store/kept-store.ts";
 import { readingRoutes } from "../test/extraction/reading-stand-in.ts";
 import { folderOrExit, print, reach, sessionOn } from "./model-access.ts";
 
 // Runs one conversation's period from wacli to its proposals, on the database kept in the data folder: it imports the
 // conversation's messages of the period, fetches their attachments into the data folder, reads the fetched files with
-// the model on the operator's own ChatGPT plan, on the sign-in `npm run sign-in` kept, and proposes an item of the job
-// from each receipt read. Run again, it picks up where the last run left off. It prints counts only, step by step, and
-// how many proposals wait for a decision: never a name, amount, text, id, hash or path of anything it imported or
-// read, only the paths of the database and of the folder it keeps the files in. It opens no browser and does not sign
-// out. Not part of the checks: it needs wacli and the owner's sign-in.
+// the model on the operator's own ChatGPT plan, on the sign-in `npm run sign-in` kept, proposes an item of the job
+// from each receipt read, and proposes who is who from everything kept. Run again, it picks up where the last run left
+// off. It prints counts only, step by step, and how many proposals wait for a decision: never a name, amount, text, id,
+// hash or path of anything it imported or read, only the paths of the database and of the folder it keeps the files
+// in. It opens no browser and does not sign out. Not part of the checks: it needs wacli and the owner's sign-in.
 // Usage: node bin/import.ts --conversation <id> --from <day> --to <day> --job <name> [--model <slug>] [--dry-run]
 //   --conversation   the id that `npm run conversations` gives at the end of a conversation's line
 //   --from, --to     the first and the last day of the period, both included, as YYYY-MM-DD, in São Paulo
@@ -115,8 +116,10 @@ const run = conversationRun(
         model,
       ),
       proposeItems: itemProposer(store),
+      proposeWhoIsWho: whoIsWhoProposer(store),
     },
     print,
+    () => store.read().proposals,
   ),
 );
 const at = new Date().toISOString();

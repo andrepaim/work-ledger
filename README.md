@@ -106,22 +106,25 @@ conversations to your own terminal and nowhere else, and keeps nothing. `--dry-r
 
 `npm run import -- --conversation <id> --from <day> --to <day> --job <name> [--model <slug>] [--dry-run]` runs one
 conversation's period from wacli to its proposals: it imports the messages of the period, fetches their attachments,
-reads the fetched files with the model on your own ChatGPT plan, and proposes an item of the job from each receipt
-read, which waits for a person to confirm it. The period is two days as `YYYY-MM-DD`, both included, in São Paulo's time;
-the id is the one `npm run conversations` gives. It uses the sign-in that `npm run sign-in` kept, opens no browser and
-does not sign out, and when no sign-in is kept it says to run `npm run sign-in` and fails; the model is the first one
-your account lists, or the one named. Everything is kept in the data folder (below): the database `work-ledger.db`, with
-mode 600, and the files fetched, each under the SHA-256 of its content, in its folder `attachments`, with mode 700; it
-refuses a data folder, an attachments folder or a database that anyone else may use. Run again on the same period, it
-picks up where the last run left off: it fetches and reads nothing already done and proposes nothing twice. It prints,
-as each step ends, what the step did in counts, then how many proposals wait for a decision: never a name, amount,
-text, id, hash or path of anything it imported or read, only the paths of the database and of the attachments folder.
-It exits non-zero when a step refused and stopped the run, or when the fetch or the reading stopped because wacli or
-the model access cannot be used; Ctrl-C stops it before the next file it would read, and what was read is proposed.
-`--dry-run` imports an invented conversation from a scripted wacli, whose attachments are the
+reads the fetched files with the model on your own ChatGPT plan, proposes an item of the job from each receipt read,
+which waits for a person to confirm it, and last proposes who is who from everything kept, the conversations, the bank
+and the documents read, which waits for a person too. The period is two days as `YYYY-MM-DD`, both included, in São
+Paulo's time; the id is the one `npm run conversations` gives. It uses the sign-in that `npm run sign-in` kept, opens no
+browser and does not sign out, and when no sign-in is kept it says to run `npm run sign-in` and fails; the model is the
+first one your account lists, or the one named. Everything is kept in the data folder (below): the database
+`work-ledger.db`, with mode 600, and the files fetched, each under the SHA-256 of its content, in its folder
+`attachments`, with mode 700; it refuses a data folder, an attachments folder or a database that anyone else may use.
+Run again on the same period, it picks up where the last run left off: it fetches and reads nothing already done and
+proposes nothing twice. It prints, as each step ends, what the step did in counts, for who is who the entries looked at,
+the suggestions made now by rule, those proposed already, the entries left out because their name fits more than one,
+and how many proposals of who is who wait, then how many proposals wait for a decision: never a name, amount, text, id,
+hash or path of anything it imported or read, only the paths of the database and of the attachments folder. It exits
+non-zero when a step refused and stopped the run, or when the fetch or the reading stopped because wacli or the model
+access cannot be used; Ctrl-C stops it before the next file it would read, and what was read is proposed. `--dry-run`
+imports an invented conversation from a scripted wacli, whose attachments are the
 [invented documents](test/extraction/fixtures/README.md), and reads them with the scripted stand-in for OpenAI, on the
-invented sign-in and into the database of the folder `WORK_LEDGER_DATA` names. Only the owner can run it for real: it is
-not one of the checks.
+invented sign-in and into the database of the folder `WORK_LEDGER_DATA` names. Only the owner can run it for real: it
+is not one of the checks.
 
 `npm run import:bank -- --from <day> --to <day> [--account <id>]... [--dry-run]` imports the bank's movements of a
 period from the [Saldo](docs/design.md#contracts-with-the-sources) installed on this machine, in its read-only mode,
@@ -131,14 +134,15 @@ each movement. `--account`, given once for each account as Saldo names it, reads
 read. It checks Saldo first, and stops, saying what to do, when Saldo is not installed, has no read-only mode, needs its
 database migrated or answers in a way it does not know. It prints, in counts and dates only, the rows read, how many of
 the movements are new, kept already, changed or back again, how many kept before are missing since this read, the rows
-left out by why, up to when the bank's data is available or that Saldo's latest synchronisation did not complete, and
-how many proposals to re-link a payment wait for a decision: never a description, counterparty, amount, account or
-transaction, only the path of the database. Each run is an import of its own and reads its period again: a movement
-already kept is kept once, and one the bank no longer brings is marked missing, never removed. It never writes to Saldo
-and never asks it to synchronise, and exits non-zero when the period is not two real days in order, the data folder
-cannot be used, Saldo is not ready or the import was not made. `--dry-run` imports the invented week of the
-[recorded answers](test/connectors/fixtures/saldo/README.md) from a scripted Saldo into the database of the folder
-`WORK_LEDGER_DATA` names. Only the owner can run it for real: it is not one of the checks.
+left out by why, up to when the bank's data is available or that Saldo's latest synchronisation did not complete, what
+proposing who is who from everything kept, which follows an import made or found recorded, came to, in the words of
+`npm run import`, and how many proposals to re-link a payment wait for a decision: never a description, counterparty,
+name, amount, account or transaction, only the path of the database. Each run is an import of its own and reads its
+period again: a movement already kept is kept once, and one the bank no longer brings is marked missing, never removed.
+It never writes to Saldo and never asks it to synchronise, and exits non-zero when the period is not two real days in
+order, the data folder cannot be used, Saldo is not ready or the import was not made. `--dry-run` imports the invented
+week of the [recorded answers](test/connectors/fixtures/saldo/README.md) from a scripted Saldo into the database of the
+folder `WORK_LEDGER_DATA` names. Only the owner can run it for real: it is not one of the checks.
 
 `npm run serve [-- [--business <name>] [--port <n>] [--dry-run]]` shows what the runs kept, read-only, in your browser:
 it opens the database of the data folder, refusing it as `npm run import` does, and serves it at

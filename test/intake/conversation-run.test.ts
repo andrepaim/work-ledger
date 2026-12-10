@@ -18,6 +18,7 @@ import {
 import { conversationImporter } from "../../src/intake/conversations.ts";
 import { itemProposer } from "../../src/intake/item-proposals.ts";
 import { attachmentReader } from "../../src/intake/readings.ts";
+import { whoIsWhoProposer } from "../../src/intake/who-is-who.ts";
 import { openKeptStore } from "../../src/store/kept-store.ts";
 import { emptyRecords, openStore, type Store } from "../../src/store/store.ts";
 import { type Reply, scripted, unanswered } from "../connectors/support.ts";
@@ -36,6 +37,7 @@ import { absent, model, receipt } from "../core/reading-support.ts";
 import { scriptedReader } from "../extraction/scripted-reader.ts";
 import { temporaryFolder } from "../temp.ts";
 import { dryRunConversation, dryRunWacli } from "./dry-run.ts";
+import { keepSupplierPaid, supplierProposal, supplierReceipt, whoIsWhoReport } from "./support.ts";
 
 // Every database here is in memory or in a temporary folder, and every folder is made for the test; both hold invented
 // data only. Every answer of wacli is a recorded answer with invented content, or built from one; every file it
@@ -122,7 +124,10 @@ const keptInMemory = (): Kept => ({ store: openStore(":memory:"), folder: newFol
 /** Everything done, in the order it was done: each call to wacli by its command, and each file the reader read. */
 type Log = string[];
 
-/** The four steps on `kept`, asking `wacli` and reading with `reader`, each logging what it asks into `log`. */
+/**
+ * The five steps on `kept`, asking `wacli` and reading with `reader`, the import, the fetch and the reading each logging
+ * what it asks into `log`.
+ */
 function stepsOn(kept: Kept, wacli: Run, reader: Reader, log: Log = []): ConversationRunSteps {
   const logged: Run = (args) => {
     log.push(`wacli ${commandOf(args)}`);
@@ -139,6 +144,7 @@ function stepsOn(kept: Kept, wacli: Run, reader: Reader, log: Log = []): Convers
     fetchAttachments: attachmentFetcher(kept.store, logged, kept.folder),
     readAttachments: attachmentReader(kept.store, logging, (hash) => keptFile(kept.folder, hash), model),
     proposeItems: itemProposer(kept.store),
+    proposeWhoIsWho: whoIsWhoProposer(kept.store),
   };
 }
 
@@ -194,10 +200,22 @@ const proposeReport = (fields: Partial<ConversationRunReports["proposed"]> = {})
   ...fields,
 });
 
+/**
+ * What proposing who is who after a run of the Friday reports: two entries, the contractor in the chat and the supplier
+ * of the documents read, and nothing to propose; one entry, the contractor, when no document was read.
+ */
+const fridayWho = (entries = 2) => whoIsWhoReport({ entries });
+
 /** What one whole run of the Friday on an empty store reports. */
 const wholeRun = () => ({
   ok: true,
-  value: { imported: imported(), fetched: fetchReport(), read: readReport(), proposed: proposeReport() },
+  value: {
+    imported: imported(),
+    fetched: fetchReport(),
+    read: readReport(),
+    proposed: proposeReport(),
+    whoIsWho: fridayWho(),
+  },
 });
 
 /** The job of the item that each proposal kept in `store` would record. */
@@ -240,6 +258,7 @@ describe("accept-run-steps-in-order: a run imports, fetches, reads and proposes,
         fetched: fetchReport({ toFetch: 4, fetched: 4 }),
         read: readReport({ toRead: 3, read: { receipt: 1, quote: 1, "payment-proof": 1 } }),
         proposed: proposeReport({ readings: 3, proposed: 1 }),
+        whoIsWho: fridayWho(),
       },
     });
     const { conversations, readings } = kept.store.read();
@@ -369,6 +388,7 @@ describe("accept-run-goes-on-with-what-there-is: a fetch or a reading that stopp
         fetched: fetchReport(),
         read: readReport({ read: { receipt: 1 }, left: 3, stopped: "usage-limit" }),
         proposed: proposeReport({ readings: 1, proposed: 1, notProposed: {} }),
+        whoIsWho: fridayWho(),
       },
     });
     expect(proposalsIn(kept.store)).toEqual(proposed(gravel));
@@ -381,6 +401,7 @@ describe("accept-run-goes-on-with-what-there-is: a fetch or a reading that stopp
         fetched: fetchReport({ toFetch: 0, fetched: 0 }),
         read: readReport({ toRead: 3, read: { receipt: 1, quote: 1, "payment-proof": 1 } }),
         proposed: proposeReport({ proposed: 1, alreadyProposed: 1 }),
+        whoIsWho: fridayWho(),
       },
     });
     expect(proposalsIn(kept.store)).toEqual(proposed(gravel, sand));
@@ -398,6 +419,7 @@ describe("accept-run-goes-on-with-what-there-is: a fetch or a reading that stopp
         fetched: fetchReport({ fetched: 2, left: 3, stopped: "unexpected-answer" }),
         read: readReport({ toRead: 2, read: { receipt: 2 } }),
         proposed: proposeReport({ readings: 2, notProposed: {} }),
+        whoIsWho: fridayWho(),
       },
     });
 
@@ -409,6 +431,7 @@ describe("accept-run-goes-on-with-what-there-is: a fetch or a reading that stopp
         fetched: fetchReport({ toFetch: 3, fetched: 3 }),
         read: readReport({ toRead: 2, read: { quote: 1, "payment-proof": 1 } }),
         proposed: proposeReport({ proposed: 0, alreadyProposed: 2 }),
+        whoIsWho: fridayWho(),
       },
     });
     expect(proposalsIn(kept.store)).toEqual(proposed(gravel, sand));
@@ -428,6 +451,7 @@ describe("accept-run-goes-on-with-what-there-is: a fetch or a reading that stopp
         fetched: fetchReport(),
         read: readReport({ read: {}, left: 4, stopped: "cancelled" }),
         proposed: proposeReport({ readings: 0, proposed: 0, notProposed: {} }),
+        whoIsWho: fridayWho(1),
       },
     });
     expect(reader.asked).toEqual([]);
@@ -449,6 +473,7 @@ describe("accept-run-repeatable: running the same period again does nothing alre
         fetched: fetchReport({ toFetch: 0, fetched: 0 }),
         read: readReport({ toRead: 0, read: {} }),
         proposed: proposeReport({ proposed: 0, alreadyProposed: 2 }),
+        whoIsWho: fridayWho(),
       },
     });
     expect(again.log).toEqual(readsFriday);
@@ -470,6 +495,7 @@ describe("accept-run-repeatable: running the same period again does nothing alre
         fetched: fetchReport({ toFetch: 0, fetched: 0 }),
         read: readReport({ toRead: 0, read: {} }),
         proposed: proposeReport({ proposed: 0, alreadyProposed: 2 }),
+        whoIsWho: fridayWho(),
       },
     });
     expect(again.log).toEqual([]);
@@ -491,6 +517,81 @@ describe("accept-database-private: a run keeps what it fetched in the kept store
     expect(files.map((each) => statSync(join(attachments, each)).mode & 0o777)).toEqual(files.map(() => 0o600));
     expect(statSync(attachments).mode & 0o777).toBe(0o700);
     store.close();
+  });
+});
+
+/** How each step but the first can refuse, stopping the run. */
+const refusing: Readonly<Record<string, Partial<ConversationRunSteps>>> = {
+  import: { importConversation: async () => refused({ step: "start", reason: "another-import-running" }) },
+  fetch: { fetchAttachments: async () => refused({ reason: "another-fetch-running" }) },
+  read: { readAttachments: async () => refused({ reason: "another-reading-running" }) },
+  propose: { proposeItems: () => refused({ reason: "malformed", field: "job" }) },
+};
+
+describe("accept-who-after-imports: a run proposes who is who as its last step, from everything kept", () => {
+  it("proposes who is who after the items, from the bank kept before and the receipt read now, and reports it with the other steps", async () => {
+    const kept = keptInMemory();
+    keepSupplierPaid(kept.store);
+    const { run } = runOn(
+      kept,
+      holdingFriday(),
+      scriptedReader(reading(readingOf(supplierReceipt)), ...fridayReadings().slice(1)),
+    );
+
+    expect(await run(request())).toEqual({
+      ok: true,
+      value: {
+        ...wholeRun().value,
+        whoIsWho: whoIsWhoReport({ entries: 4, proposed: { "name-inside": 1 } }),
+      },
+    });
+    expect(proposalsIn(kept.store)).toEqual([...proposed(gravel, sand), `${supplierProposal.id} suggested`]);
+  });
+
+  it("proposes nothing more when run again, and says what was proposed already", async () => {
+    const kept = keptInMemory();
+    keepSupplierPaid(kept.store);
+    await runOn(
+      kept,
+      holdingFriday(),
+      scriptedReader(reading(readingOf(supplierReceipt)), ...fridayReadings().slice(1)),
+    ).run(request({ id: "first" }));
+    const after = kept.store.read().proposals;
+
+    const again = await runOn(kept, holdingFriday(), scriptedReader()).run(request({ id: "again" }));
+
+    expect(again).toMatchObject({
+      ok: true,
+      value: { whoIsWho: whoIsWhoReport({ entries: 4, alreadyProposed: { "name-inside": 1 } }) },
+    });
+    expect(kept.store.read().proposals).toEqual(after);
+  });
+
+  it.each([
+    ["a blank job", "start"],
+    ["an import that refused", "import"],
+    ["a fetch that refused", "fetch"],
+    ["a reading that refused", "read"],
+    ["a proposing of items that refused", "propose"],
+  ])("does not reach it when %s stopped the run", async (_what, step) => {
+    const kept = keptInMemory();
+    keepSupplierPaid(kept.store);
+    const reader = scriptedReader(reading(readingOf(supplierReceipt)), ...fridayReadings().slice(1));
+    const asked: string[] = [];
+    const steps: ConversationRunSteps = {
+      ...stepsOn(kept, scripted(holdingFriday()).run, reader),
+      ...refusing[step],
+      proposeWhoIsWho: () => {
+        asked.push("who is who");
+        return whoIsWhoReport();
+      },
+    };
+
+    const answer = await conversationRun(steps)(request({ job: step === "start" ? "" : "kitchen" }));
+
+    expect(answer).toMatchObject({ ok: false, refusal: { step } });
+    expect(asked).toEqual([]);
+    expect(proposalsIn(kept.store).filter((each) => each.startsWith("who-is-who:"))).toEqual([]);
   });
 });
 

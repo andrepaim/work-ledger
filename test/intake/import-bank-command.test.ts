@@ -3,12 +3,17 @@ import { chmodSync, existsSync, mkdirSync, rmSync, statSync, writeFileSync } fro
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
+import { openKeptStore } from "../../src/store/kept-store.ts";
 import { openStore } from "../../src/store/store.ts";
 import { status } from "../connectors/support.ts";
+import { receipt } from "../core/reading-support.ts";
+import { accepted } from "../core/support.ts";
 import { temporaryFolder } from "../temp.ts";
+import { keepReading } from "./support.ts";
 
 // The program `npm run import:bank` runs, started as that command starts it. With --dry-run a scripted Saldo answers
-// with the invented Friday's week. Without it, the path holds only a folder made here, empty or with a stand-in for
+// with the invented Friday's week, into a data folder made here, empty or holding the invented Friday's conversation
+// with a receipt read. Without it, the path holds only a folder made here, empty or with a stand-in for
 // Saldo written by the test, so no real Saldo can ever be found. Its environment holds only the folders named here,
 // so it can never find the real data folder.
 
@@ -43,15 +48,45 @@ function ran(args: readonly string[], environment: Readonly<Record<string, strin
   });
 }
 
-const run = (fields: { readonly first: string; readonly kept: string }) => [
-  "Dry run: a scripted Saldo answers with invented movements. The real one is not asked.",
-  "Importing the bank's movements from 2026-01-05 to 2026-01-11, on every account, from Saldo...",
-  "Imported 5 rows of the period from Saldo, whose bank data is available up to 2026-01-10T11:58:41.507112+00:00.",
-  `  Movements: 3 read: ${fields.first}.`,
-  `  Kept before and missing since this read: ${fields.kept}.`,
-  "  Left out, not being posted movements in reais: pending 1, in another currency 1, forecasts 0.",
-  "0 proposals to re-link a payment wait for a decision in the database.",
-];
+/** What proposing who is who came to: the entries looked at, the suggestions made now and before, those waiting. */
+type Who = { readonly entries: number; readonly made: number; readonly before: number; readonly waiting: number };
+
+/** What proposing who is who after the invented week alone comes to: the client, and nothing to propose. */
+const clientAlone: Who = { entries: 1, made: 0, before: 0, waiting: 0 };
+
+const run = (fields: { readonly first: string; readonly kept: string; readonly who?: Who }) => {
+  const { entries, made, before, waiting } = fields.who ?? clientAlone;
+  return [
+    "Dry run: a scripted Saldo answers with invented movements. The real one is not asked.",
+    "Importing the bank's movements from 2026-01-05 to 2026-01-11, on every account, from Saldo...",
+    "Imported 5 rows of the period from Saldo, whose bank data is available up to 2026-01-10T11:58:41.507112+00:00.",
+    `  Movements: 3 read: ${fields.first}.`,
+    `  Kept before and missing since this read: ${fields.kept}.`,
+    "  Left out, not being posted movements in reais: pending 1, in another currency 1, forecasts 0.",
+    `Looked for who is who among the ${entries} entries of everyone the business deals with: ${made} suggestions made now (shown-together 0, name-inside ${made}), and ${before} were proposed already.`,
+    "  Left out, their name fitting more than one entry: 0.",
+    `  ${waiting} proposals of who is who wait for a decision in the database.`,
+    "0 proposals to re-link a payment wait for a decision in the database.",
+  ];
+};
+
+/**
+ * A data folder of its own, kept as `npm run import` keeps one: the invented Friday's messages and the gravel's photo,
+ * read as a receipt that the client paid, under a longer name of the client and an invented tax number.
+ */
+function withClientReceipt(): string {
+  const folder = newFolder();
+  const { store } = accepted(openKeptStore(folder));
+  keepReading(store, {
+    ...receipt,
+    payer: {
+      name: { state: "read", value: "Cliente Inventado da Silva", excerpt: "Cliente: Cliente Inventado da Silva" },
+      taxNumber: { state: "read", value: "000.000.001-91", excerpt: "CPF 000.000.001-91" },
+    },
+  });
+  store.close();
+  return folder;
+}
 
 describe("accept-bank-import-command: npm run import:bank imports the bank's period into the database kept in the data folder", () => {
   it("accept-bank-import-dry-run: imports the invented week into the folder WORK_LEDGER_DATA names, and a second run keeps nothing new", async () => {
@@ -78,6 +113,30 @@ describe("accept-bank-import-command: npm run import:bank imports the bank's per
       errors: [],
     });
     expect(statSync(join(folder, "work-ledger.db")).mode & 0o777).toBe(0o600);
+  });
+
+  it("accept-who-after-imports-told: proposes who is who from the documents kept before and the bank imported now, and a second run says it made none", async () => {
+    const folder = withClientReceipt();
+    const environment = { WORK_LEDGER_DATA: folder, HOME: root };
+
+    const first = await ran([...friday, "--dry-run"], environment);
+    const second = await ran([...friday, "--dry-run"], environment);
+
+    expect(first.lines.slice(1)).toEqual(
+      run({
+        first: "3 new, 0 kept already (0 changed, 0 back again)",
+        kept: "0",
+        who: { entries: 4, made: 1, before: 0, waiting: 1 },
+      }),
+    );
+    expect(second.lines.slice(1)).toEqual(
+      run({
+        first: "0 new, 3 kept already (0 changed, 0 back again)",
+        kept: "0",
+        who: { entries: 4, made: 0, before: 1, waiting: 1 },
+      }),
+    );
+    expect(first.lines.join("\n")).not.toMatch(/cliente|silva|00000000191/i);
   });
 
   it("asks only for the accounts given, saying how many", async () => {

@@ -2,17 +2,20 @@ import type { Range } from "../connectors/wacli.ts";
 import type { ConversationImport } from "../core/conversation.ts";
 import type { ItemProposalReport } from "../core/item-proposals.ts";
 import { accepted, type Outcome, refused } from "../core/outcome.ts";
+import type { WhoIsWhoReport } from "../core/who-is-who.ts";
 import type { AttachmentFetchRefusal, AttachmentFetchReport, FetchAttachments } from "./attachments.ts";
 import type { ConversationIntakeRefusal, ImportConversation } from "./conversations.ts";
 import { type ItemProposalRefusal, jobRefusal, type ProposeItems } from "./item-proposals.ts";
 import type { AttachmentReadingRefusal, AttachmentReadingReport, ReadAttachments } from "./readings.ts";
+import type { ProposeWhoIsWho } from "./who-is-who.ts";
 
-/** The four operations a run joins, each already made on the same store. */
+/** The five operations a run joins, each already made on the same store. */
 export type ConversationRunSteps = {
   readonly importConversation: ImportConversation;
   readonly fetchAttachments: FetchAttachments;
   readonly readAttachments: ReadAttachments;
   readonly proposeItems: ProposeItems;
+  readonly proposeWhoIsWho: ProposeWhoIsWho;
 };
 
 /**
@@ -26,12 +29,13 @@ export type ConversationRunRequest = Range & {
   readonly signal?: AbortSignal;
 };
 
-/** What each step of a run reported, as the step gave it: the import as recorded, and the other three in counts. */
+/** What each step of a run reported, as the step gave it: the import as recorded, and the other four in counts. */
 export type ConversationRunReports = {
   readonly imported: ConversationImport;
   readonly fetched: AttachmentFetchReport;
   readonly read: AttachmentReadingReport;
   readonly proposed: ItemProposalReport;
+  readonly whoIsWho: WhoIsWhoReport;
 };
 
 /**
@@ -64,10 +68,11 @@ export type RunConversation = (
 
 /**
  * A run from a conversation to its proposals, through `steps`: it imports the conversation's range, fetches the
- * attachments of the range, reads the files fetched there, passing the signal on, and proposes the items of the range
- * for the job, each step once the one before it has ended, and none with a limit. A step that refuses stops the run. A
- * fetch or a reading that stopped part-way, as its report says, does not: the next step runs on what there is, so what
- * was read is proposed, and a later run picks up the rest. A blank job is refused before anything runs.
+ * attachments of the range, reads the files fetched there, passing the signal on, proposes the items of the range for
+ * the job, and last proposes who is who from everything kept, each step once the one before it has ended, and none with
+ * a limit. A step that refuses stops the run, and proposing who is who cannot refuse. A fetch or a reading that stopped
+ * part-way, as its report says, does not: the next step runs on what there is, so what was read is proposed, and a
+ * later run picks up the rest. A blank job is refused before anything runs.
  */
 export function conversationRun(steps: ConversationRunSteps): RunConversation {
   return async (request) => {
@@ -90,8 +95,9 @@ export function conversationRun(steps: ConversationRunSteps): RunConversation {
     }
     const reports = { ...before, read: read.value };
     const proposed = steps.proposeItems(request);
-    return proposed.ok
-      ? accepted({ ...reports, proposed: proposed.value })
-      : refused({ step: "propose", refusal: proposed.refusal, reports });
+    if (!proposed.ok) {
+      return refused({ step: "propose", refusal: proposed.refusal, reports });
+    }
+    return accepted({ ...reports, proposed: proposed.value, whoIsWho: steps.proposeWhoIsWho() });
   };
 }

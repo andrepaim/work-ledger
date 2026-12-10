@@ -265,7 +265,7 @@ flowchart LR
 | **Store** | The SQLite schema and the transactions that read and write it. The rules of section 4 that a database can express are constraints, so no code path can break them: those about one row, and about a row and the one it refers to. Rules about sums across rows, such as rule 1, are checked by the core before anything is written. Also opens the installation's database in the data folder, for its owner only. | Core |
 | **Connectors** | Run the source tools, page through results, and return what they read with source id, date, permitted fields and availability, which the core keeps as observations. A change in a tool is contained here. | Core |
 | **Extraction** | Reads the selected text, images and PDFs and returns structured fields, each with the excerpt or page supporting it and a mark on what was unreadable. Runs on the operator's own ChatGPT plan, behind an interface, with a scripted stand-in for tests. | Core; Node's built-ins and `jose` |
-| **Intake** | Runs an import end to end: asks a connector for what the source holds, hands what it read to the core, and writes the result through the store in one transaction, together with the proposals the core derives from it. One import of each source runs at a time. Also fetches the attachments of a conversation's range one after the other, and reads the files fetched one after the other through the reader of extraction, recording each outcome in a transaction of its own as it comes, one run of each at a time. Also proposes, in one transaction, an item from each receipt read in a conversation's range, for the job the operator names. Also runs those four, one after the other, for a conversation's range and a job, and checks Saldo before an import of the bank's period, asking it nothing for one already recorded. Takes no time and makes no identifier of its own: the time and the import's id come with the request, and the core derives the identifiers of the proposals from what they propose. | Core, store, connectors; of extraction, the reader (`src/extraction/reader.ts`) only |
+| **Intake** | Runs an import end to end: asks a connector for what the source holds, hands what it read to the core, and writes the result through the store in one transaction, together with the proposals the core derives from it. One import of each source runs at a time. Also fetches the attachments of a conversation's range one after the other, and reads the files fetched one after the other through the reader of extraction, recording each outcome in a transaction of its own as it comes, one run of each at a time. Also proposes, in one transaction, an item from each receipt read in a conversation's range, for the job the operator names. Also runs those four, one after the other, for a conversation's range and a job, and checks Saldo before an import of the bank's period, asking it nothing for one already recorded; at the end of both it proposes who is who from everything kept, in a transaction of its own. Takes no time and makes no identifier of its own: the time and the import's id come with the request, and the core derives the identifiers of the proposals from what they propose. | Core, store, connectors; of extraction, the reader (`src/extraction/reader.ts`) only |
 | **API and screens** | Serve the summary and the detail, show permitted evidence, and take decisions. Only the backend reaches connectors, files and the database. As built (slice 13a), they serve the summary of a job and the documents read beside their readings, read the database through the store and a kept file only through the way to read one by its hash that their program gives them, and take no decision yet. | Core, store |
 
 The build checks these dependencies: a core module that imports a Node built-in, a package or another part of the
@@ -764,7 +764,10 @@ gives the operator two commands to make one on a database that lasts. Slice 13a 
   there is. So a reading stopped by a limit of the plan still has what it read proposed, and a later run reads the
   rest; proposing is a local transaction, so it runs after an interruption too. A blank job is refused before anything
   runs, by the proposing's own rule (`jobRefusal`), so a run never imports and reads only to fail at the end. The answer
-  is the four reports as the steps gave them, and nothing else.
+  is the four reports as the steps gave them, and nothing else. Since slice 14e a fifth step comes last, once the items
+  are proposed: proposing who is who from everything kept ("People, and the ways they appear, as built"), which cannot
+  refuse, which a run that stopped before does not reach, and whose report is the fifth of the answer, printed with
+  the others.
 - *The database* (`openKeptStore` in `src/store/kept-store.ts`) is `work-ledger.db` in the data folder, beside the
   folder `attachments`, where the files fetched are kept, private to their owner as section 7 says. It is in the store,
   the part that keeps the records, since neither the intake nor the core may touch the file system.
@@ -802,7 +805,10 @@ unchanged.
 - *The run* (`bankRun` in `src/intake/bank-run.ts`) checks Saldo with the connector's preflight, then imports the period
   through the bank's import, and says whether the import was recorded before. An import already recorded is returned
   as it was, and Saldo is asked nothing, not even to be checked. Saldo not ready and an import not made are refused by
-  their step, with what each said.
+  their step, with what each said. Since slice 14e, once the import is made or found recorded, the run proposes who is
+  who from everything kept, with the step the command gives it, in a transaction of its own after the import's, which
+  stays as it was, and the command prints what that came to in the words of `npm run import`; Saldo not ready and an
+  import not made propose nothing.
 - *The command.* `npm run import:bank` opens the kept database with `openKeptStore`, refusing it by path as
   `npm run import` does, and makes the run with the time now and an id made of the period and that time,
   `bank:<from>:<to>:<at>`, so each run is an import of its own and reads its period again, on the accounts given with
@@ -942,8 +948,14 @@ always come with the same name, and most movements name nobody: names alone cann
   is given the entry's identifiers, or one person is recorded with those of both. An entry whose name fits more than
   one other has none of its matches proposed, and is counted apart. Each proposal is named after what was found, so a
   rejected one does not come back; the report is in counts. On the owner's data, counted only, the 70 entries gave 4
-  suggestions by names, none naming an entry twice. Names are the only evidence yet: a payment's amount and day will
-  add theirs with the matching of payments. Two people are never proposed as one, since merging people is not built;
+  suggestions by names, none naming an entry twice. Since slice 14e it runs on the kept database at the end of each
+  import (`whoIsWhoProposer` in `src/intake/who-is-who.ts`): in one transaction it lists the appearances of the
+  conversations, the bank and the readings kept, proposes, and keeps the new proposals; and both commands print, in the
+  same words (`whoIsWhoLines`), the entries looked at, the suggestions made now by rule, those proposed already, the
+  entries whose name fits more than one, and how many proposals of who is who wait for a decision, suggested or left
+  pending, told by their id, which starts with `who-is-who:` as the core names every such proposal and no other. Names
+  are the only evidence yet: a payment's amount and day will add theirs with the matching of payments. Two people are
+  never proposed as one, since merging people is not built;
   a name that a person's appearance carries and an entry of nobody's bears is proposed by both rules, and whichever is
   confirmed second is refused; and a person is proposed under a name as the bank or the document wrote it, so one
   longer than 200 characters is refused when confirmed.
@@ -956,10 +968,10 @@ always come with the same name, and most movements name nobody: names alone cann
   else is ever removed. The ninth migration step adds both tables, and an earlier database has no people.
 - *Known limits.* No screen shows the people. Since slice 14c a proposal a person confirms or corrects can record a
   person, give or take away an identifier and rename a person, kept with its decision like any other ("Proposal and
-  decision", section 4), and since slice 14d the core proposes who is who, but nothing runs it on what is kept yet:
-  slice 14e runs it at the end of the imports. An identifier taken away leaves no trace in the people
-  of having been given; the proposal that gave it keeps that. A person's phone, payment key and roles are not kept,
-  and no payment, obligation or item names a person yet.
+  decision", section 4), since slice 14d the core proposes who is who, and since slice 14e each import proposes it from
+  everything kept, but no screen shows the proposals or decides them yet. An identifier taken away leaves no trace in
+  the people of having been given; the proposal that gave it keeps that. A person's phone, payment key and roles are
+  not kept, and no payment, obligation or item names a person yet.
 
 **Matching.** The system narrows candidates by job, owner, parties, direction and dates. The agent may suggest that a
 description such as "sand and gravel from that delivery" corresponds to two receipts. The core checks the arithmetic in
@@ -1101,6 +1113,7 @@ nothing reaches. Rules a database can state are constraints as well as code.
 | 14b. Everyone the business deals with (done) | A pure derivation in the core of the list the people screen will show, each appearance in exactly one entry: every person recorded, in the order recorded, with the appearances that are theirs, also one who appears nowhere; then each appearance whose identifiers more than one person holds, alone with those people; then the appearances that are nobody's, joined when they share an identifier, directly or through others, each entry placed by its first appearance, with all its identifiers, each once, in the order first met, and shown by the first name the chat, then the bank, then the documents give. Nothing is joined to a person through an identifier the person does not hold. It decides and stores nothing: an entry of nobody's is not a person until someone says so, nothing proposes or records a person, and no screen shows the list. | `accept-everyone-once`, `accept-everyone-unknown-joined` |
 | 14c. Proposals that change the people (done) | A proposal can carry changes to the people besides those to the ledger: record a person, give a person an identifier, take one away and rename a person, each the function of the people with its arguments, and the books the proposals are decided over hold the people. Confirming applies a proposal's changes, and correcting a correction's own, in order to the ledger and the people together, each seeing what those before it did, or none: a change the ledger or the people refuse, such as an identifier someone else holds by then, refuses the decision, naming the change by its place and why, and leaves the ledger, the people and the proposal as they were. Rejecting and deferring change neither. The store keeps a proposal's changes and a correction's as JSON, as before, so the new kinds needed no migration step, and the people a decision makes are written to their tables in the same transaction. It proposes nothing and adds no screen: nothing yet suggests a change to the people. | `accept-proposal-changes-people`, `accept-proposal-people-whole-or-none`, `accept-proposal-people-kept` |
 | 14d. Proposing who is who (done) | A pure function of the core that proposes, for a person to confirm, that entries of everyone are the same, by two rules in this order: an identifier nobody holds that an appearance of a person carries, such as a name read beside their tax number, is proposed for that person, one proposal for each person and identifier; and a person and an entry of nobody's, or two entries of nobody's, are proposed as the same when a name key of one, of two words or more, has every word of it in a name key of the other, in the same order, as giving the person the entry's identifiers or recording one person with the identifiers of both, named and identified by the earlier. Never two people and never an ambiguous appearance; an entry whose name fits more than one other has none of its matches proposed and is counted apart; no fuzzy matching, initials or thresholds. Each proposal is named after what was found, so a finding is proposed once whatever the state of its proposal, and a rejected one does not come back; the report is in counts only. Nothing runs it on the kept database yet, nothing is recorded until a person confirms, and no screen shows the proposals. | `accept-who-shown-together`, `accept-who-name-inside`, `accept-who-proposed-once`, `accept-who-confirmed` |
+| 14e. Who is who, at the end of each import (done) | Proposing who is who runs on the kept database at the end of each import, from everything kept, the conversations, the bank and the readings together, in a transaction of its own that keeps all its new proposals or none: as the last step of a conversation's run, after the items are proposed, which a run that stopped before does not reach; and after the bank's import, once made or found recorded already, never when Saldo was not ready or the import was not made, the import's own transaction staying as it was. A finding proposed already is not proposed again, so a run with nothing new kept proposes nothing, and a supplier's short name at the bank and its longer name with a tax number on a receipt are proposed as one person by the run of whichever import comes second. Both commands print the same block, in counts only: the entries looked at, the suggestions made now by rule, those proposed already, the entries whose name fits more than one, and how many proposals of who is who, told by their id, wait for a decision. Nothing is recorded until a person confirms, and no screen shows the proposals. | `accept-who-after-imports`, `accept-who-after-imports-told` |
 
 After the summary screen the order is coarse and is settled at each review. Rule 7 is now complete, conversations are
 read and kept, the attachments of a range are fetched and the state of each is kept, the model can be reached with a
@@ -1113,12 +1126,13 @@ people the business deals with are kept with the identifiers they appear
 under, beside everyone who appears in the chat, the bank and the documents, and everyone the business deals with is
 listed once, the appearances of nobody's that share an identifier as one entry, a proposal can change the people,
 so that saying who is who is decided like everything else and leaves its history, and the core proposes who is who
-from the entries of `everyone`, by what is shown together and by one name inside another; what follows is running
-that proposing at the end of the imports and telling its counts (14e); and then deciding proposals on the screen (13b),
-the application's first write over the web, which needs each request checked as coming from its own page, and where a
-document whose kind was not read gets its kind from a person; reading the messages of a conversation, which is where a
-reimbursement request and who paid up front come from; matching payments to the bank, among the parties; the rest of
-the API and one screen at a time; and the pilot run on a real closed period, with its data kept outside the repository.
+from the entries of `everyone`, by what is shown together and by one name inside another, at the end of each import,
+which says what it came to in counts; what follows is deciding proposals on the screen (13b), which waits for the
+interface's design: the application's first write over the web, which needs each request checked as coming from its
+own page, and where a document whose kind was not read gets its kind from a person; reading the messages of a
+conversation, which is where a reimbursement request and who paid up front come from; matching payments to the bank,
+among the parties; the rest of the API and one screen at a time; and the pilot run on a real closed period, with its
+data kept outside the repository.
 
 ## 9. Planned acceptance claims
 

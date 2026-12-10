@@ -4,16 +4,18 @@ import { dayIn, type PeriodRefusal } from "../core/days.ts";
 import type { ItemProposalReport } from "../core/item-proposals.ts";
 import type { Outcome } from "../core/outcome.ts";
 import type { Proposal } from "../core/proposals.ts";
+import type { WhoIsWhoReport } from "../core/who-is-who.ts";
 import type { KeptStoreProblem } from "../store/kept-store.ts";
 import type { AttachmentFetchReport } from "./attachments.ts";
 import type { ConversationRunRefusal, ConversationRunReports, ConversationRunSteps } from "./conversation-run.ts";
 import type { ConversationIntakeRefusal } from "./conversations.ts";
 import type { AttachmentReadingReport } from "./readings.ts";
 
-// What `npm run conversations` and `npm run import` print, in words a person can read. A run is told in counts only:
-// what each report holds, and never a name, text, amount, id, hash or path of anything imported or read, which the
-// reports do not hold either. wacli's own message is left out of a problem: it can name a conversation or a path. The
-// list of conversations is the operator's own, printed to their own terminal for them to choose one.
+// What `npm run conversations` and `npm run import` print, in words a person can read, and what proposing who is who
+// came to, which `npm run import:bank` prints too. A run is told in counts only: what each report holds, and never a
+// name, text, amount, id, hash or path of anything imported or read, which the reports do not hold either. wacli's own
+// message is left out of a problem: it can name a conversation or a path. The list of conversations is the operator's
+// own, printed to their own terminal for them to choose one.
 
 /** Counts by what they count, as `receipt 2, quote 1`, each named by `name`, or `none`. */
 function tally(
@@ -75,11 +77,40 @@ function proposeLines(report: ItemProposalReport): readonly string[] {
 }
 
 /**
- * The steps of a run as `steps` makes them, each of which prints with `print` what it is about to do and, once it
- * ends, what its report holds; a step that refuses prints no more, and the end of the run says why. Each gives what
- * the step gave.
+ * What proposing who is who came to, in counts only, after a conversation's run and after the bank's import alike: the
+ * entries of everyone looked at; the suggestions made now, by rule; those proposed already; the entries left out
+ * because their name fits more than one; and how many proposals of who is who among `proposals` wait for a decision,
+ * suggested or left pending. A proposal of who is who is told by its id, which starts with `who-is-who:`, as the core
+ * names every proposal of who is who and no other.
  */
-export function reportingSteps(steps: ConversationRunSteps, print: (line: string) => void): ConversationRunSteps {
+export function whoIsWhoLines(report: WhoIsWhoReport, proposals: readonly Proposal[]): readonly string[] {
+  const waiting = proposals.filter((each) => waits(each) && each.id.startsWith("who-is-who:")).length;
+  return [
+    `Looked for who is who among the ${report.entries} entries of everyone the business deals with: ${total(report.proposed)} suggestions made now (${tally(report.proposed)}), and ${total(report.alreadyProposed)} were proposed already.`,
+    `  Left out, their name fitting more than one entry: ${report.fitsMoreThanOne}.`,
+    `  ${waiting} proposals of who is who wait for a decision in the database.`,
+  ];
+}
+
+function total(counts: Readonly<Record<string, number>>): number {
+  return Object.values(counts).reduce((sum, count) => sum + count, 0);
+}
+
+/** Whether a proposal waits for a decision: suggested, or left pending. */
+function waits(proposal: Proposal): boolean {
+  return proposal.state === "suggested" || proposal.state === "pending";
+}
+
+/**
+ * The steps of a run as `steps` makes them, each of which prints with `print` what it is about to do and, once it
+ * ends, what its report holds, and for who is who also how many of the database's `proposals` wait; a step that
+ * refuses prints no more, and the end of the run says why. Each gives what the step gave.
+ */
+export function reportingSteps(
+  steps: ConversationRunSteps,
+  print: (line: string) => void,
+  proposals: () => readonly Proposal[],
+): ConversationRunSteps {
   function told<Value, Refusal>(outcome: Outcome<Value, Refusal>, lines: (value: Value) => readonly string[]) {
     for (const line of outcome.ok ? lines(outcome.value) : []) {
       print(line);
@@ -103,6 +134,14 @@ export function reportingSteps(steps: ConversationRunSteps, print: (line: string
       print("Proposing an item from each receipt read...");
       return told(steps.proposeItems(request), proposeLines);
     },
+    proposeWhoIsWho: () => {
+      print("Proposing who is who from everything kept...");
+      const report = steps.proposeWhoIsWho();
+      for (const line of whoIsWhoLines(report, proposals())) {
+        print(line);
+      }
+      return report;
+    },
   };
 }
 
@@ -114,7 +153,7 @@ export function endLines(
   answer: Outcome<ConversationRunReports, ConversationRunRefusal>,
   proposals: readonly Proposal[],
 ): readonly string[] {
-  const waiting = proposals.filter((each) => each.state === "suggested" || each.state === "pending").length;
+  const waiting = proposals.filter(waits).length;
   return [
     ...(answer.ok ? [] : [stoppedAt(answer.refusal)]),
     `${waiting} proposals wait for a decision in the database.`,

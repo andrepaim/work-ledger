@@ -3,14 +3,16 @@ import { type Run, runner } from "../src/connectors/run.ts";
 import { bankRunLines, bankStartLine } from "../src/intake/bank-report.ts";
 import { bankPeriodRefusal, bankRun } from "../src/intake/bank-run.ts";
 import { keptStoreWords, periodWords } from "../src/intake/run-report.ts";
+import { whoIsWhoProposer } from "../src/intake/who-is-who.ts";
 import { openKeptStore } from "../src/store/kept-store.ts";
 import { folderOrExit, print } from "./model-access.ts";
 
 // Imports the bank's period from Saldo, in its read-only mode, into the database kept in the data folder: it checks
-// Saldo first, then reads the period's movements and keeps them beside the conversations. It prints what the import
-// came to in counts and dates only, and how many proposals to re-link a payment wait for a decision: never a
-// description, counterparty, amount, account or transaction, only the path of the database. It never writes to Saldo
-// and never asks it to synchronise. Not part of the checks: it needs the owner's Saldo.
+// Saldo first, then reads the period's movements and keeps them beside the conversations, and then proposes who is who
+// from everything kept. It prints what the import and the proposing came to in counts and dates only, and how many
+// proposals of who is who and to re-link a payment wait for a decision: never a description, counterparty, name,
+// amount, account or transaction, only the path of the database. It never writes to Saldo and never asks it to
+// synchronise. Not part of the checks: it needs the owner's Saldo.
 // Usage: node bin/import-bank.ts --from <day> --to <day> [--account <id>]... [--dry-run]
 //   --from, --to   the first and the last day of the period, both included, as YYYY-MM-DD, as Saldo counts days: by
 //                  the UTC day of each movement
@@ -68,7 +70,11 @@ if (options.dryRun) {
 const { from, to, accounts } = options;
 print(bankStartLine({ from, to, accounts }));
 const at = new Date().toISOString();
-const answer = await bankRun(store, saldo)({ id: `bank:${from}:${to}:${at}`, from, to, accounts, at });
+const answer = await bankRun(
+  store,
+  saldo,
+  whoIsWhoProposer(store),
+)({ id: `bank:${from}:${to}:${at}`, from, to, accounts, at });
 for (const line of bankRunLines(answer, store.read().proposals)) {
   print(line);
 }

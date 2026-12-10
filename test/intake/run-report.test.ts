@@ -14,9 +14,11 @@ import {
   problemWords,
   reportingSteps,
   runEndedWell,
+  whoIsWhoLines,
 } from "../../src/intake/run-report.ts";
 import type { KeptStoreProblem } from "../../src/store/kept-store.ts";
 import { fridayLeftOut, fridayRange } from "../connectors/wacli-support.ts";
+import { supplierProposal, whoIsWhoReport } from "./support.ts";
 
 // Every report here is made up for the test, with invented counts; no name, text, id or path of an import is in one,
 // since the reports hold none.
@@ -54,6 +56,12 @@ const reports: ConversationRunReports = {
     stopped: undefined,
   },
   proposed: { readings: 3, proposed: 2, alreadyProposed: 0, notProposed: { quote: 1 } },
+  whoIsWho: whoIsWhoReport({
+    entries: 9,
+    proposed: { "shown-together": 1, "name-inside": 2 },
+    alreadyProposed: { "shown-together": 3, "name-inside": 4 },
+    fitsMoreThanOne: 5,
+  }),
 };
 
 const importLines = [
@@ -76,12 +84,45 @@ const proposeLines = [
   "  Not proposed, for a person to look at: quote 1.",
 ];
 
+const suggested = (id: string, state: Proposal["state"]): Proposal => ({
+  id,
+  state,
+  version: 1,
+  changes: [],
+  decisions: [],
+});
+
+/**
+ * Proposals in every state: of those of who is who, the invented supplier's and one left pending wait for a decision;
+ * of the others, one suggested and one left pending wait too.
+ */
+const proposals = [
+  suggested("a", "suggested"),
+  suggested("b", "pending"),
+  suggested("c", "confirmed"),
+  suggested("d", "corrected"),
+  suggested("e", "rejected"),
+  supplierProposal,
+  suggested("who-is-who:pending", "pending"),
+  suggested("who-is-who:confirmed", "confirmed"),
+  suggested("who-is-who:corrected", "corrected"),
+  suggested("who-is-who:rejected", "rejected"),
+  suggested("person-recorded-otherwise", "suggested"),
+];
+
+const whoLines = [
+  "Looked for who is who among the 9 entries of everyone the business deals with: 3 suggestions made now (shown-together 1, name-inside 2), and 7 were proposed already.",
+  "  Left out, their name fitting more than one entry: 5.",
+  "  2 proposals of who is who wait for a decision in the database.",
+];
+
 /** Steps that answer as given and keep each request they were given, to print what `reportingSteps` makes of them. */
 function answering(outcomes: {
   readonly imported: Outcome<ConversationImport, ConversationIntakeRefusal>;
   readonly fetched: Awaited<ReturnType<ConversationRunSteps["fetchAttachments"]>>;
   readonly read: Awaited<ReturnType<ConversationRunSteps["readAttachments"]>>;
   readonly proposed: ReturnType<ConversationRunSteps["proposeItems"]>;
+  readonly whoIsWho: ReturnType<ConversationRunSteps["proposeWhoIsWho"]>;
 }) {
   const asked: unknown[] = [];
   const steps: ConversationRunSteps = {
@@ -101,20 +142,32 @@ function answering(outcomes: {
       asked.push(request);
       return outcomes.proposed;
     },
+    proposeWhoIsWho: () => {
+      asked.push("who is who");
+      return outcomes.whoIsWho;
+    },
   };
   return { steps, asked };
 }
 
-/** Runs each step that `reportingSteps` makes of `steps` once, with `request`, and gives what each returned and printed. */
+/**
+ * Runs each step that `reportingSteps` makes of `steps` once, with `request`, the database holding `proposals`, and
+ * gives what each returned and printed.
+ */
 async function printedBy(steps: ConversationRunSteps) {
   const lines: string[] = [];
-  const reporting = reportingSteps(steps, (line) => lines.push(line));
+  const reporting = reportingSteps(
+    steps,
+    (line) => lines.push(line),
+    () => proposals,
+  );
   const request = { id: "invented-import", ...fridayRange, job: "kitchen", at: imported.at };
   const answers = [
     await reporting.importConversation(request),
     await reporting.fetchAttachments(request),
     await reporting.readAttachments(request),
     reporting.proposeItems(request),
+    reporting.proposeWhoIsWho(),
   ];
   return { lines, answers, request };
 }
@@ -124,6 +177,7 @@ const wholeOutcomes = {
   fetched: accepted(reports.fetched),
   read: accepted(reports.read),
   proposed: accepted(reports.proposed),
+  whoIsWho: reports.whoIsWho,
 };
 
 describe("accept-run-steps-in-order: each step of a run is reported as it ends, in counts only", () => {
@@ -141,9 +195,11 @@ describe("accept-run-steps-in-order: each step of a run is reported as it ends, 
       ...readLines,
       "Proposing an item from each receipt read...",
       ...proposeLines,
+      "Proposing who is who from everything kept...",
+      ...whoLines,
     ]);
     expect(answers).toEqual(Object.values(wholeOutcomes));
-    expect(asked).toEqual([request, request, request, request]);
+    expect(asked).toEqual([request, request, request, request, "who is who"]);
   });
 
   it("says what a step is about to do and no more when it refuses, and passes its refusal on", async () => {
@@ -152,6 +208,7 @@ describe("accept-run-steps-in-order: each step of a run is reported as it ends, 
       fetched: refused({ reason: "another-fetch-running" } as const),
       read: refused({ reason: "another-reading-running" } as const),
       proposed: refused({ reason: "malformed", field: "job" } as const),
+      whoIsWho: reports.whoIsWho,
     };
 
     const { lines, answers } = await printedBy(answering(outcomes).steps);
@@ -161,6 +218,8 @@ describe("accept-run-steps-in-order: each step of a run is reported as it ends, 
       "Fetching their attachments...",
       "Reading the fetched files with the model...",
       "Proposing an item from each receipt read...",
+      "Proposing who is who from everything kept...",
+      ...whoLines,
     ]);
     expect(answers).toEqual(Object.values(outcomes));
   });
@@ -200,6 +259,8 @@ describe("accept-run-steps-in-order: each step of a run is reported as it ends, 
       "Proposing an item from each receipt read...",
       proposeLines[0],
       "  Not proposed, for a person to look at: none.",
+      "Proposing who is who from everything kept...",
+      ...whoLines,
     ]);
   });
 
@@ -212,26 +273,9 @@ describe("accept-run-steps-in-order: each step of a run is reported as it ends, 
   });
 });
 
-const suggested = (id: string, state: Proposal["state"]): Proposal => ({
-  id,
-  state,
-  version: 1,
-  changes: [],
-  decisions: [],
-});
-
-/** Proposals in every state: two wait for a decision, one suggested and one left pending. */
-const proposals = [
-  suggested("a", "suggested"),
-  suggested("b", "pending"),
-  suggested("c", "confirmed"),
-  suggested("d", "corrected"),
-  suggested("e", "rejected"),
-];
-
 describe("accept-run-stops-at-refusal: the end of a run names the step that stopped it, and says what waits for a decision", () => {
   it("says how many proposals of the database wait for a decision, suggested or left pending, after a whole run", () => {
-    expect(endLines(accepted(reports), proposals)).toEqual(["2 proposals wait for a decision in the database."]);
+    expect(endLines(accepted(reports), proposals)).toEqual(["5 proposals wait for a decision in the database."]);
     expect(endLines(accepted(reports), [])).toEqual(["0 proposals wait for a decision in the database."]);
   });
 
@@ -262,7 +306,7 @@ describe("accept-run-stops-at-refusal: the end of a run names the step that stop
       "The run stopped at the proposing: the job is blank.",
     ],
   ])("names the step and why after %s", (_what, answer, line) => {
-    expect(endLines(answer, proposals)).toEqual([line, "2 proposals wait for a decision in the database."]);
+    expect(endLines(answer, proposals)).toEqual([line, "5 proposals wait for a decision in the database."]);
   });
 
   it.each<[string, ConversationIntakeRefusal, string]>([
@@ -292,6 +336,41 @@ describe("accept-run-stops-at-refusal: the end of a run names the step that stop
     expect(runEndedWell(accepted({ ...reports, fetched: { ...reports.fetched, stopped: "not-json" } }))).toBe(false);
     expect(runEndedWell(accepted({ ...reports, read: { ...reports.read, stopped: "signed-out" } }))).toBe(false);
     expect(runEndedWell(refused({ step: "start", refusal: { reason: "malformed", field: "job" } }))).toBe(false);
+  });
+});
+
+describe("accept-who-after-imports-told: what proposing who is who came to is told in counts only, the same after either import", () => {
+  it("says the entries looked at, the suggestions made now by rule, those proposed already, the entries whose name fits more than one, and the proposals of who is who waiting", () => {
+    expect(whoIsWhoLines(reports.whoIsWho, proposals)).toEqual(whoLines);
+  });
+
+  it("tells a proposal of who is who by its id, `who-is-who:` and what was found, and counts it when suggested or left pending", () => {
+    const waiting = (...each: readonly Proposal[]) => whoIsWhoLines(whoIsWhoReport(), each)[2];
+
+    expect(waiting(supplierProposal, suggested("who-is-who:", "pending"))).toBe(
+      "  2 proposals of who is who wait for a decision in the database.",
+    );
+    expect(waiting(suggested("not-who-is-who:", "suggested"), suggested("who-is-who", "pending"))).toBe(
+      "  0 proposals of who is who wait for a decision in the database.",
+    );
+  });
+
+  it("says, run again with nothing new, that it made no suggestion and how many were proposed already", () => {
+    const again = whoIsWhoReport({ entries: 4, alreadyProposed: { "name-inside": 1 } });
+
+    expect(whoIsWhoLines(again, [supplierProposal])).toEqual([
+      "Looked for who is who among the 4 entries of everyone the business deals with: 0 suggestions made now (shown-together 0, name-inside 0), and 1 were proposed already.",
+      "  Left out, their name fitting more than one entry: 0.",
+      "  1 proposals of who is who wait for a decision in the database.",
+    ]);
+  });
+
+  it("names nothing a proposal holds, neither a name nor an identifier nor a tax number", () => {
+    const told = whoIsWhoLines(reports.whoIsWho, [supplierProposal]).join("\n");
+
+    for (const held of ["deposito", "DEPOSITO", "00000000000191", "person:", "who-is-who:"]) {
+      expect(told).not.toContain(held);
+    }
   });
 });
 
