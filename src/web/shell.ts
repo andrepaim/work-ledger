@@ -12,7 +12,8 @@ type Item = { readonly screen: string; readonly label: string; readonly path: st
 function navigation() {
   return {
     main: [
-      { screen: "jobs", label: "Obras", path: "/", icon: "jobs" },
+      { screen: "home", label: "Hoje", path: "/", icon: "home" },
+      { screen: "jobs", label: "Obras", path: "/obras", icon: "jobs" },
       { screen: "money", label: "Dinheiro", path: "/dinheiro", icon: "money" },
     ],
     bottom: [{ screen: "documents", label: "Documentos", path: "/documentos", icon: "documents" }],

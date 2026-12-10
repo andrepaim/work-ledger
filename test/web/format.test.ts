@@ -1,7 +1,14 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { centavos } from "../../src/core/money.ts";
-import { formatDay, formatInstant, formatPeriod, formatReais, formatTime } from "../../src/web/format.ts";
+import {
+  formatDay,
+  formatDayInWords,
+  formatInstant,
+  formatPeriod,
+  formatReais,
+  formatTime,
+} from "../../src/web/format.ts";
 
 describe("writing an amount in reais", () => {
   it.each([
@@ -72,5 +79,77 @@ describe("writing a time and a period", () => {
     [{ from: "2026-01-05", to: "2026-01-11" }, "05/01 a 11/01/2026"],
   ])("writes the period %o as %s", (period, written) => {
     expect(formatPeriod(period)).toBe(written);
+  });
+});
+
+describe("accept-home-is-today: writing a day in words, as Brazilians write it", () => {
+  it.each([
+    ["2026-12-07", "segunda-feira, 7 de dezembro de 2026"],
+    ["2026-12-08", "terça-feira, 8 de dezembro de 2026"],
+    ["2026-12-09", "quarta-feira, 9 de dezembro de 2026"],
+    ["2026-12-10", "quinta-feira, 10 de dezembro de 2026"],
+    ["2026-01-09", "sexta-feira, 9 de janeiro de 2026"],
+    ["2026-01-10", "sábado, 10 de janeiro de 2026"],
+    ["2026-01-11", "domingo, 11 de janeiro de 2026"],
+  ])("writes %s with its weekday, %s", (day, written) => {
+    expect(formatDayInWords(day)).toBe(written);
+  });
+
+  it.each([
+    ["2026-01-01", "quinta-feira, 1º de janeiro de 2026"],
+    ["2026-02-28", "sábado, 28 de fevereiro de 2026"],
+    ["2026-03-31", "terça-feira, 31 de março de 2026"],
+    ["2026-04-21", "terça-feira, 21 de abril de 2026"],
+    ["2026-05-01", "sexta-feira, 1º de maio de 2026"],
+    ["2026-06-12", "sexta-feira, 12 de junho de 2026"],
+    ["2026-07-04", "sábado, 4 de julho de 2026"],
+    ["2026-08-15", "sábado, 15 de agosto de 2026"],
+    ["2026-09-07", "segunda-feira, 7 de setembro de 2026"],
+    ["2026-10-12", "segunda-feira, 12 de outubro de 2026"],
+    ["2026-11-02", "segunda-feira, 2 de novembro de 2026"],
+    ["2024-02-29", "quinta-feira, 29 de fevereiro de 2024"],
+    ["0001-01-01", "segunda-feira, 1º de janeiro de 1"],
+  ])("writes %s with its month, the first of a month as 1º, %s", (day, written) => {
+    expect(formatDayInWords(day)).toBe(written);
+  });
+
+  it("gives every day its weekday and its month as Date and Intl count them, whatever the machine's locale", () => {
+    const weekdays = [
+      "domingo",
+      "segunda-feira",
+      "terça-feira",
+      "quarta-feira",
+      "quinta-feira",
+      "sexta-feira",
+      "sábado",
+    ];
+    const months = [
+      "janeiro",
+      "fevereiro",
+      "março",
+      "abril",
+      "maio",
+      "junho",
+      "julho",
+      "agosto",
+      "setembro",
+      "outubro",
+      "novembro",
+      "dezembro",
+    ];
+
+    fc.assert(
+      fc.property(
+        fc.date({ min: new Date("1900-01-01T00:00:00Z"), max: new Date("2100-12-31T00:00:00Z"), noInvalidDate: true }),
+        (date) => {
+          const day = date.toISOString().slice(0, 10);
+          const ordinal = date.getUTCDate() === 1 ? "1º" : String(date.getUTCDate());
+
+          expect(formatDayInWords(day)).toBe(
+            `${weekdays[date.getUTCDay()]}, ${ordinal} de ${months[date.getUTCMonth()]} de ${date.getUTCFullYear()}`,
+          );
+        },
+      ),
+    );
   });
 });

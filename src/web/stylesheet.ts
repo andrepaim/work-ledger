@@ -5,7 +5,7 @@ import { fontFaces, fontPath } from "./fonts.ts";
 
 /** The stylesheet: the tokens, a rule for each font the application knows, then the pages' rules. */
 export function stylesheet(): string {
-  return `${tokens()}${fontRules()}${base()}${shell()}${surfaces()}${documents()}${money()}${narrow()}`;
+  return `${tokens()}${fontRules()}${base()}${shell()}${surfaces()}${documents()}${money()}${home()}${narrow()}`;
 }
 
 /** An `@font-face` rule for each font, at the address the application serves it, shown at once in a fallback. */
@@ -305,6 +305,85 @@ tfoot tr:last-child td { border-bottom: 0; }
 `;
 }
 
+/**
+ * Hoje: the day in words under the title; the two figures, each a sheet that is a link, with a hover and a focus; and
+ * two columns, one below 1100 px, of sheets with a head: what waits by kind, the sources and the latest movements.
+ */
+function home(): string {
+  return `
+.head .date { margin-top: 4px; color: var(--ink-2); }
+.figure-link {
+  display: flex; flex-direction: column; gap: 4px; padding: 16px 20px 18px; color: var(--ink); text-decoration: none;
+}
+.figure-link:hover { border-color: var(--rule-strong); background: color-mix(in srgb, var(--sheet) 70%, var(--sheet-2)); }
+.figure-link:focus-visible { border-color: var(--accent); }
+.figure-link .label {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; font-weight: 600;
+  color: var(--ink-2);
+}
+.figure-link .label .ic { width: 16px; height: 16px; }
+.figures.two .figure-link .figure { display: block; margin: 6px 0 2px; }
+.cols { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 24px; align-items: start; margin-top: 24px; }
+/* the figures and the quiet lines keep 16 px under them already */
+.figures.two + .cols, .line + .cols { margin-top: 8px; }
+.sheet.panel { padding: 0; }
+.sheet-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 16px 24px;
+  border-bottom: 1px solid var(--rule);
+}
+.sheet .sheet-head h2 { margin: 0; font-size: 15px; color: var(--ink); }
+.sheet-head a { font-size: 14px; font-weight: 500; text-decoration: none; }
+.sheet-head a:hover { text-decoration: underline; }
+.lead-line { padding: 16px 24px 12px; font-weight: 500; }
+.kinds, .sources, .latest { margin: 0; padding: 0; list-style: none; }
+.kinds { padding-bottom: 8px; }
+.kinds li, .kinds li > a {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto 18px; align-items: center; gap: 12px; min-height: 44px;
+}
+.kinds li { padding: 0 24px; border-top: 1px solid var(--rule); font-size: 14px; }
+.kinds li > a { grid-column: 1 / -1; margin: 0 -24px; padding: 0 24px; color: var(--ink); text-decoration: none; }
+.kinds li > a:hover { background: var(--sheet-2); }
+.kinds li > a:focus-visible { outline-offset: -2px; background: var(--accent-soft); }
+.kinds .n { font: 500 14px var(--font-num); font-variant-numeric: tabular-nums; text-align: right; }
+.kinds .ic { color: var(--ink-2); }
+.empty-state { display: flex; align-items: flex-start; gap: 12px; padding: 24px; color: var(--ink-2); }
+.empty-state .ic { color: var(--accent); margin-top: 2px; }
+.empty-state .title { color: var(--ink); font-weight: 600; }
+.sources li + li, .latest li + li { border-top: 1px solid var(--rule); }
+.sources li > a, .sources li > div {
+  display: flex; align-items: flex-start; gap: 12px; padding: 12px 24px; color: var(--ink); text-decoration: none;
+}
+.sources li > a:hover { background: var(--sheet-2); }
+.sources li > a:focus-visible { outline-offset: -2px; background: var(--accent-soft); }
+.sources li:last-child > a { border-radius: 0 0 var(--r-sheet) var(--r-sheet); }
+.sources .ic { margin-top: 2px; color: var(--ink-2); }
+.sources a > .ic:last-child { margin-left: auto; align-self: center; margin-top: 0; }
+.source { display: grid; gap: 2px; min-width: 0; font-size: 14px; }
+.source strong { font-size: 15px; font-weight: 600; }
+.source .more { font-size: 13px; color: var(--ink-2); text-wrap: pretty; }
+.latest li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; align-items: center; padding: 12px 24px; }
+.latest .who { font-size: 14px; font-weight: 500; line-height: 1.35; overflow-wrap: anywhere; }
+.latest .amount { justify-self: end; font-size: 14px; }
+.latest .date { font: 400 12px/1.4 var(--font-num); color: var(--ink-2); }
+.latest .badge-cell { justify-self: end; }
+@media (max-width: 1099px) {
+  .cols { grid-template-columns: minmax(0, 1fr); }
+}
+/*
+ * A head with a line under its title, Hoje's, needs 676 px to hold it beside the period control on one row: 275 for the
+ * widest day in words, segunda-feira, 10 de novembro, 24 between, 377 for the control with Outro current. The head is
+ * the screen less 48 px below 900 px, and less 304 px beside the rail: short of that it is one column, as on a phone.
+ * Side by side, the title keeps its whole width, so that the form of Outro wraps beside it rather than the day.
+ */
+.head.has-period:has(> .title) { grid-template-columns: max-content auto; }
+@media (max-width: 723px), (min-width: 900px) and (max-width: 979px) {
+  .head.has-period:has(> .title) { grid-template-columns: minmax(0, 1fr); }
+  .head.has-period:has(> .title) .period { justify-items: start; }
+  .head.has-period:has(> .title) .dates { justify-content: flex-start; }
+}
+`;
+}
+
 /** Below 900 px the rail is a bar at the top and the promise goes to the foot; on a phone, less padding. */
 function narrow(): string {
   return `
@@ -326,6 +405,12 @@ function narrow(): string {
   .beside, .figures { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 600px) {
+  .rail { padding: 4px 8px; }
+  .product { display: none; }
+  .brand { flex: 0 1 auto; min-width: 0; max-width: 30%; }
+  nav[aria-label="Principal"] { flex: 1 0 auto; padding: 4px 0; }
+  .nav a { gap: 6px; padding: 0 8px; }
+  .nav.bottom a { gap: 0; font-size: 0; }
   main { padding: 16px; }
   .promise { padding: 0 16px 16px; }
   .sheet { padding: 16px; }
@@ -364,6 +449,12 @@ function narrow(): string {
   table.money tfoot td:first-child { flex-basis: 100%; }
   table.money .word { display: inline; font-weight: 400; color: var(--ink-2); }
   .rows a { padding: 8px 16px; }
+  .figure-link { padding: 16px; }
+  .sheet-head, .lead-line { padding-left: 16px; padding-right: 16px; }
+  .kinds li { padding: 0 16px; }
+  .kinds li > a { margin: 0 -16px; padding: 0 16px; }
+  .sources li > a, .sources li > div, .latest li { padding: 12px 16px; }
+  .empty-state { padding: 16px; }
   th:first-child, td:first-child { padding-left: 16px; }
   th:last-child, td:last-child { padding-right: 16px; }
 }

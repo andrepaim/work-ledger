@@ -56,7 +56,20 @@ export function bankBadge(): string {
 }
 
 /** The icons the pages draw, by name: inline strokes, only where they speed recognition. */
-export type Icon = "jobs" | "money" | "documents" | "left" | "right" | "lock" | "clock";
+export type Icon =
+  | "home"
+  | "jobs"
+  | "money"
+  | "documents"
+  | "left"
+  | "right"
+  | "lock"
+  | "clock"
+  | "in"
+  | "out"
+  | "bank"
+  | "chat"
+  | "done";
 
 /** An icon, hidden from assistive technology: the words beside it say what it means. */
 export function icon(name: Icon): string {
@@ -65,6 +78,8 @@ export function icon(name: Icon): string {
 
 function strokesOf(name: Icon): string {
   switch (name) {
+    case "home":
+      return '<path d="M4 10.5 12 4l8 6.5V19a1 1 0 0 1-1 1h-4.5v-5.5h-5V20H5a1 1 0 0 1-1-1z"/>';
     case "jobs":
       return '<rect x="5" y="3.5" width="14" height="17" rx="2"/><path d="M9 3.5V5h6V3.5M8.5 10h7M8.5 13.5h7M8.5 17h4"/>';
     case "money":
@@ -82,5 +97,18 @@ function strokesOf(name: Icon): string {
       return '<rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/>';
     case "clock":
       return '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>';
+    case "in":
+      return '<path d="M17 7 7 17M7 9v8h8"/>';
+    case "out":
+      return '<path d="M7 17 17 7M9 7h8v8"/>';
+    case "bank":
+      return '<path d="M3.5 9.5 12 4.5l8.5 5"/><path d="M5 10v7.5M9.5 10v7.5M14.5 10v7.5M19 10v7.5M3.5 20h17"/>';
+    case "chat":
+      return (
+        '<path d="M5 18.5V6.8A1.8 1.8 0 0 1 6.8 5h10.4A1.8 1.8 0 0 1 19 6.8v7.4a1.8 1.8 0 0 1-1.8 1.8H8.5z"/>' +
+        '<path d="M9 9.5h6M9 12.5h4"/>'
+      );
+    case "done":
+      return '<circle cx="12" cy="12" r="8.5"/><path d="m8.2 12.3 2.7 2.7 5-5.2"/>';
   }
 }

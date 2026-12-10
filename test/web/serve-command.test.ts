@@ -104,7 +104,9 @@ describe("accept-serve-kept-database: npm run serve serves the database kept in 
       `<a href="/documentos/${photoHash()}">Recibo</a>`,
     );
     expect(new Uint8Array((await get(`${url}arquivos/${photoHash()}`)).body)).toEqual(photo());
-    expect((await get(url)).body.toString("utf8")).toContain('<p class="sheet empty">Nenhuma obra ainda.</p>');
+    expect((await get(`${url}obras`)).body.toString("utf8")).toContain(
+      '<p class="sheet empty">Nenhuma obra ainda.</p>',
+    );
 
     const ended = new Promise((resolve) => run.child.once("close", resolve));
     run.child.kill("SIGINT");
@@ -119,7 +121,7 @@ describe("accept-serve-kept-database: npm run serve serves the database kept in 
     expect((await get(`${run.url ?? ""}documentos/${photoHash()}`)).body.toString("utf8")).toContain(
       `<img src="/arquivos/${photoHash()}" alt="O documento">`,
     );
-    expect((await get(run.url ?? "")).body.toString("utf8")).toContain("Nenhum negócio foi informado");
+    expect((await get(`${run.url ?? ""}obras`)).body.toString("utf8")).toContain("Nenhum negócio foi informado");
   });
 
   it("refuses a dry run with no folder of its own, before opening or creating anything", async () => {

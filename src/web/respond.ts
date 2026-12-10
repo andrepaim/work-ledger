@@ -5,9 +5,11 @@ import type { Records } from "../store/rows.ts";
 import { documentPage, documentsPage } from "./document-pages.ts";
 import { documentsOf } from "./documents.ts";
 import { type FontName, type Fonts, fontFaces, fontPath } from "./fonts.ts";
+import { homePage } from "./home-page.ts";
 import { moneyPage } from "./money-page.ts";
 import { moneyQueryOf } from "./money-query.ts";
 import { jobsPage, notFoundPage, summaryPage } from "./pages.ts";
+import { periodQueryOf } from "./period-query.ts";
 import { type Page, shell } from "./shell.ts";
 import { stylesheet } from "./stylesheet.ts";
 
@@ -53,6 +55,9 @@ export async function respond(records: Records, view: View, request: Request): P
     return fontAnswer(view, font.name);
   }
   if (path === "/") {
+    return page(view, homePage(records, periodQueryOf(request.query, view.today), view.today));
+  }
+  if (path === "/obras") {
     return page(view, jobsPage(view.business === undefined ? undefined : jobs(records.ledger)));
   }
   if (path === "/dinheiro") {

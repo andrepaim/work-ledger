@@ -35,7 +35,7 @@ describe("accept-summary-shows-friday: the summary page shows the invented Frida
     expect(page.body).toContain('<meta name="viewport" content="width=device-width, initial-scale=1">');
     expect(page.body).toContain('<link rel="stylesheet" href="/estilo.css">');
     expect(await contentAt(summary)).toMatch(
-      /^<main id="conteudo"><a class="back" href="\/">Obras<\/a><h1>Reforma da cozinha<\/h1><div class="figures">/,
+      /^<main id="conteudo"><a class="back" href="\/obras">Obras<\/a><h1>Reforma da cozinha<\/h1><div class="figures">/,
     );
   });
 
@@ -124,13 +124,13 @@ describe("accept-summary-shows-friday: the summary page shows the invented Frida
   });
 });
 
-describe("the list of jobs", () => {
+describe("the list of jobs, at /obras", () => {
   it("links to the summary of each job, in the order they first appear, each a row of a sheet", async () => {
     const ledger = ledgerOf(
       [paid("early", 10, { job: "a b" })],
       [owed("later", 10), owed("again", 10, { job: "a b" })],
     );
-    const page = await get("/", of(ledger));
+    const page = await get("/obras", of(ledger));
 
     expect(page.status).toBe(200);
     expect(page.body).toContain("<title>Obras · Work Ledger</title>");
@@ -141,20 +141,20 @@ describe("the list of jobs", () => {
   });
 
   it("marks each row with a mark that it opens, after the job's name", async () => {
-    expect((await get("/")).body).toContain(
+    expect((await get("/obras")).body).toContain(
       '<li><a href="/obras/Reforma%20da%20cozinha">Reforma da cozinha<svg class="ic" viewBox="0 0 24 24" ' +
         'aria-hidden="true" focusable="false"><path d="m9 6 6 6-6 6"/></svg></a></li>',
     );
   });
 
   it("says so, quietly, when there is no job yet", async () => {
-    expect(await contentAt("/", emptyRecords)).toBe(
+    expect(await contentAt("/obras", emptyRecords)).toBe(
       '<main id="conteudo"><h1>Obras</h1><p class="sheet empty">Nenhuma obra ainda.</p></main>',
     );
   });
 
   it("leaves the jobs and their summaries out when no business is named, saying how to name one", async () => {
-    expect(mainOf(String((await unnamed("/")).body))).toBe(
+    expect(mainOf(String((await unnamed("/obras")).body))).toBe(
       '<main id="conteudo"><h1>Obras</h1><p class="sheet empty">Nenhum negócio foi informado: para ver o resumo das ' +
         "obras, abra a aplicação com --business e o nome do negócio.</p></main>",
     );
@@ -169,12 +169,12 @@ describe("accept-page-shows-data-as-text: what comes from the data is shown as t
     const written = "&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt; &amp; &#39;co&#39;";
     const link = "/obras/%3Cscript%3Ealert(%22x%22)%3C%2Fscript%3E%20%26%20&#39;co&#39;";
 
-    expect(await contentAt("/", records)).toContain(`<li><a href="${link}">${written}</a></li>`);
+    expect(await contentAt("/obras", records)).toContain(`<li><a href="${link}">${written}</a></li>`);
     expect((await get(`/obras/${encodeURIComponent(hostile)}`, records)).body).toContain(`<h1>${written}</h1>`);
     expect((await get(`/obras/${encodeURIComponent(hostile)}`, records)).body).toContain(
       `<title>${written} · Work Ledger</title>`,
     );
-    expect((await get("/", records)).body).not.toContain("<script>");
+    expect((await get("/obras", records)).body).not.toContain("<script>");
   });
 });
 
@@ -186,7 +186,7 @@ describe("requests the application does not serve", () => {
     ["an address that is not a page", "/nada"],
     ["an address that only resembles a job's", "/outra/Reforma%20da%20cozinha"],
     ["an address that cannot be decoded", "/obras/%E0%A4%A"],
-    ["the list of jobs under a longer address", "/obras"],
+    ["the list of jobs under a longer address", "/obras/"],
   ])("answers 404 for %s", async (_what, path) => {
     const page = await get(path);
 

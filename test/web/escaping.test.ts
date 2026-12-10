@@ -316,3 +316,57 @@ describe("accept-pages-show-text-as-text: what a bank movement holds is shown on
     );
   });
 });
+
+/** Hoje, for the invented week's period, of a movement with a counterparty and one without, holding `texts`. */
+async function homePageOf(texts: BankTexts): Promise<string> {
+  const records = recordsWith(
+    bankOf([
+      invented("named", { counterparty: texts.counterparty, description: "x", bankDescription: "y" }),
+      invented("unnamed", {
+        date: "2026-01-10T11:00:00.000Z",
+        counterparty: undefined,
+        description: texts.description,
+        bankDescription: texts.bankDescription,
+      }),
+    ]),
+  );
+  const answer = await respond(
+    records,
+    { business: undefined, file: holding({}), today: "2026-01-10" },
+    { method: "GET", path: "/", query: "?de=2026-01-05&ate=2026-01-11" },
+  );
+  return String(answer.body);
+}
+
+describe("accept-pages-show-text-as-text: what a bank movement holds is shown on Hoje as text, never as markup", () => {
+  it("shows markup in a counterparty and in a description as the text it is", async () => {
+    const page = await homePageOf({
+      counterparty: hostile,
+      description: "<img src=x onerror=alert(1)>",
+      bankDescription: "z",
+    });
+
+    expect(page).toContain(`<span class="who">${written}</span>`);
+    expect(page).toContain('<span class="who">&lt;img src=x onerror=alert(1)&gt;</span>');
+    expect(page).not.toMatch(/<script|<img src=x/);
+  });
+
+  it("shows any counterparty and description as itself, only in the content of an element, leaving the page's markup as it is", async () => {
+    const neutral = await homePageOf({ counterparty: "x", description: "y", bankDescription: "z" });
+    const texts = fc.record({
+      counterparty: someText(200),
+      description: someText(200),
+      bankDescription: someText(200),
+    });
+
+    await fc.assert(
+      fc.asyncProperty(texts, async (bankTexts) => {
+        const page = await homePageOf(bankTexts);
+
+        expect(tagsOf(page)).toEqual(tagsOf(neutral));
+        expect(page).toContain(`<span class="who">${asText(bankTexts.counterparty)}</span>`);
+        expect(page).toContain(`<span class="who">${asText(bankTexts.description)}</span>`);
+      }),
+    );
+  });
+});

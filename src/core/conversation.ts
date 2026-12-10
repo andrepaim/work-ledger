@@ -297,6 +297,28 @@ export function attachmentRecordOf(conversations: Conversations, key: Key): Atta
   return conversations.attachments.find((each) => sameMessage(each, key));
 }
 
+/**
+ * How far the kept conversations reach: how many conversations, each by its source and id, have an import, and the
+ * latest end of a range any import read, as it was written, which the range excludes.
+ */
+export type ConversationsReach = { readonly conversations: number; readonly readTo: string };
+
+/**
+ * How far the kept conversations reach, or `undefined` when none was ever imported. The ends of the ranges are instants
+ * in whole UTC seconds, held to that form when they are imported, so their order as text is their order in time.
+ */
+export function conversationsReach({ imports }: Conversations): ConversationsReach | undefined {
+  const readTo = imports
+    .map((each) => each.to)
+    .toSorted()
+    .at(-1);
+  if (readTo === undefined) {
+    return undefined;
+  }
+  const conversations = new Set(imports.map(({ source, conversation }) => JSON.stringify([source, conversation])));
+  return { conversations: conversations.size, readTo };
+}
+
 function refusalOf(request: ConversationImportRequest): ConversationImportRefusal | undefined {
   const field = (["from", "to"] as const).find((each) => !instant.test(request[each]));
   if (field !== undefined) {

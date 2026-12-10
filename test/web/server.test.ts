@@ -230,6 +230,23 @@ describe("accept-money-period-in-address: the server reads the period and the fi
   });
 });
 
+describe("accept-home-is-today: Hoje says today in São Paulo by the clock the server is given", () => {
+  it("writes under its title the day in São Paulo of the instant the clock says, read again for each request", async () => {
+    const instants = ["2026-12-11T02:59:59.999Z", "2026-12-11T03:00:00.000Z"];
+    const running = await servingTheWeek(() => new Date(instants.shift() ?? "2026-02-01T12:00:00.000Z"));
+    const dateAt = async (url: string) => /<p class="date">([^<]*)<\/p>/.exec((await ask(url)).body)?.[1];
+
+    expect(await dateAt(running.url)).toBe("quinta-feira, 10 de dezembro de 2026");
+    expect(await dateAt(`${running.url}?periodo=dia`)).toBe("sexta-feira, 11 de dezembro de 2026");
+  });
+
+  it("ends the periods of Hoje on that day", async () => {
+    const running = await servingTheWeek(() => new Date("2026-01-10T02:30:00.000Z"));
+
+    expect(await rangeAt(`${running.url}?periodo=semana`)).toBe("05/01 a 09/01/2026");
+  });
+});
+
 const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 const photo = () => invented("receipt.png");
 const document = () => invented("receipt.pdf");
@@ -334,7 +351,7 @@ describe("accept-file-served-by-content: the application sends a kept file as it
     const running = await serving(store);
 
     expect(await ask(`${running.url}documentos`)).toMatchObject({ status: 200 });
-    expect((await ask(running.url)).body).toContain("Nenhum negócio foi informado");
+    expect((await ask(`${running.url}obras`)).body).toContain("Nenhum negócio foi informado");
   });
 });
 

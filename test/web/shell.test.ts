@@ -28,6 +28,7 @@ const get = (address: string, records: Records = everything(), ...business: [str
 
 const iconOf = (strokes: string) =>
   `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false">${strokes}</svg>`;
+const homeIcon = iconOf('<path d="M4 10.5 12 4l8 6.5V19a1 1 0 0 1-1 1h-4.5v-5.5h-5V20H5a1 1 0 0 1-1-1z"/>');
 const jobsIcon = iconOf(
   '<rect x="5" y="3.5" width="14" height="17" rx="2"/><path d="M9 3.5V5h6V3.5M8.5 10h7M8.5 13.5h7M8.5 17h4"/>',
 );
@@ -42,13 +43,14 @@ const lockIcon = iconOf(
   '<rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/>',
 );
 
-type Screen = "Obras" | "Dinheiro" | "Documentos" | undefined;
+type Screen = "Hoje" | "Obras" | "Dinheiro" | "Documentos" | undefined;
 
 /** The navigation as every page carries it, `current` marked as the page's screen. */
 function navigationOf(current: Screen): string {
   const marked = (screen: Screen) => (screen === current ? ' aria-current="page"' : "");
   return (
-    `<nav aria-label="Principal"><ul class="nav"><li><a href="/"${marked("Obras")}>${jobsIcon}Obras</a></li>` +
+    `<nav aria-label="Principal"><ul class="nav"><li><a href="/"${marked("Hoje")}>${homeIcon}Hoje</a></li>` +
+    `<li><a href="/obras"${marked("Obras")}>${jobsIcon}Obras</a></li>` +
     `<li><a href="/dinheiro"${marked("Dinheiro")}>${moneyIcon}Dinheiro</a></li></ul>` +
     `<ul class="nav bottom"><li><a href="/documentos"${marked("Documentos")}>${documentsIcon}Documentos</a></li>` +
     "</ul></nav>"
@@ -59,7 +61,10 @@ const promise = `<footer class="promise">${lockIcon}<p>Só leitura: nada é envi
 
 /** The screen a page belongs to, by its address. */
 function screenOf(path: string): Screen {
-  if (path === "/" || path.startsWith("/obras/")) {
+  if (path === "/" || path.startsWith("/?")) {
+    return "Hoje";
+  }
+  if (path === "/obras" || path.startsWith("/obras/")) {
     return "Obras";
   }
   if (path === "/dinheiro" || path.startsWith("/dinheiro?")) {
@@ -72,7 +77,7 @@ function screenOf(path: string): Screen {
 function pageLinksIn(page: string): readonly string[] {
   return [...page.matchAll(/ href="(\/[^"]*)"/g)]
     .map((match) => String(match[1]).replaceAll("&amp;", "&"))
-    .filter((path) => path === "/" || /^\/(obras|documentos)(\/|$)|^\/dinheiro(\?|$)/.test(path));
+    .filter((path) => /^\/(\?|$)|^\/(obras|documentos)(\/|$)|^\/dinheiro(\?|$)/.test(path));
 }
 
 /** Every page reached from the home page by following the links of the pages, each once, with its body. */
@@ -105,7 +110,7 @@ function expectShell(page: string, screen: Screen, business: string | undefined)
   expect(page).toMatch(new RegExp(`</main>${promise}</body></html>\\n$`));
 }
 
-const unknown = ["/nada", "/obras/banheiro", "/documentos/nada", "/arquivos/nada", "/letras/nada.woff2", "/obras"];
+const unknown = ["/nada", "/obras/banheiro", "/documentos/nada", "/arquivos/nada", "/letras/nada.woff2", "/obras/"];
 
 describe("accept-shell-on-every-page: every page carries the navigation, marks its own screen, says nothing is sent or paid, and lets one skip to its content", () => {
   it("reaches every page there is from the home page, following its links", async () => {
@@ -114,7 +119,9 @@ describe("accept-shell-on-every-page: every page carries the navigation, marks i
     expect([...pages.keys()].toSorted()).toEqual(
       [
         "/",
+        ...["dia", "semana", "15dias", "mes", "total", "outro"].map((period) => `/?periodo=${period}`),
         "/documentos",
+        "/obras",
         "/obras/Reforma%20da%20cozinha",
         ...[contents.gravel, contents.sand, contents.quote, contents.proof, contents.late].map(
           (hash) => `/documentos/${hash}`,
@@ -153,7 +160,7 @@ describe("accept-shell-on-every-page: every page carries the navigation, marks i
   );
 
   it("leaves the business out of the rail when none is named, and the pages are still in the shell", async () => {
-    for (const path of ["/", "/dinheiro", "/documentos", `/documentos/${contents.gravel}`, "/nada"]) {
+    for (const path of ["/", "/obras", "/dinheiro", "/documentos", `/documentos/${contents.gravel}`, "/nada"]) {
       const page = String((await get(path, everything(), undefined)).body);
 
       expectShell(page, screenOf(path), undefined);
@@ -164,7 +171,9 @@ describe("accept-shell-on-every-page: every page carries the navigation, marks i
   it("titles each page with what it shows, then the product's name", async () => {
     const titleOf = async (path: string) => /<title>(.*)<\/title>/.exec(String((await get(path)).body))?.[1];
 
-    expect(await titleOf("/")).toBe("Obras · Work Ledger");
+    expect(await titleOf("/")).toBe("Hoje · Work Ledger");
+    expect(await titleOf("/?periodo=outro")).toBe("Hoje · Work Ledger");
+    expect(await titleOf("/obras")).toBe("Obras · Work Ledger");
     expect(await titleOf("/obras/Reforma%20da%20cozinha")).toBe("Reforma da cozinha · Work Ledger");
     expect(await titleOf("/dinheiro?periodo=total")).toBe("Dinheiro · Work Ledger");
     expect(await titleOf("/documentos")).toBe("Documentos · Work Ledger");
@@ -187,7 +196,7 @@ describe("accept-shell-on-every-page: every page carries the navigation, marks i
     const tagsOf = (page: string) => page.replace(/ href="\/obras\/[^"]*"/g, ' href="/obras/…"').match(/<[^>]*>/g);
     const pagesOf = async (business: string, job: string) => {
       const records = { ...emptyRecords, ledger: ledgerOf([], [owed("stage", 10, { job })]) };
-      const paths = ["/", `/obras/${encodeURIComponent(job)}`, "/dinheiro", "/documentos", "/nada"];
+      const paths = ["/", `/obras/${encodeURIComponent(job)}`, "/dinheiro", "/documentos", "/nada", "/obras"];
       return Promise.all(paths.map(async (path) => String((await get(path, records, business)).body)));
     };
     const neutral = await pagesOf("x", "y");
@@ -309,6 +318,39 @@ describe("the visual system: the stylesheet keeps the rules the pages rely on", 
     expect(phone).toContain(".period { justify-items: start; }");
   });
 
+  it("draws Hoje's figures as sheets that are links, with a hover and a focus, and its two columns as one below 1100 px", async () => {
+    const rules = await sheet();
+    const below = /@media \(max-width: 1099px\) \{([\s\S]*?)\n\}/.exec(rules)?.[1] ?? "";
+
+    expect(rules).toMatch(/\n\.figure-link \{\s*display: flex; flex-direction: column;[^}]*text-decoration: none;/);
+    expect(rules).toContain(
+      "\n.figure-link:hover { border-color: var(--rule-strong); background: color-mix(in srgb, var(--sheet) 70%, var(--sheet-2)); }",
+    );
+    expect(rules).toContain("\n.figure-link:focus-visible { border-color: var(--accent); }");
+    expect(rules).toContain(
+      "\n.cols { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 24px; align-items: start; margin-top: 24px; }",
+    );
+    expect(below).toContain(".cols { grid-template-columns: minmax(0, 1fr); }");
+    expect(rules).toContain("\n.sheet .sheet-head h2 { margin: 0; font-size: 15px; color: var(--ink); }");
+    expect(rules).toContain("\n.kinds li > a:hover { background: var(--sheet-2); }");
+    expect(rules).toContain("\n.sources li > a:hover { background: var(--sheet-2); }");
+  });
+
+  it("puts Hoje's head in one column wherever its day in words and the period control on one row do not fit side by side", async () => {
+    const rules = await sheet();
+    const head = /@media \(max-width: 723px\), \(min-width: 900px\) and \(max-width: 979px\) \{([\s\S]*?)\n\}/.exec(
+      rules,
+    )?.[1];
+
+    expect(rules).toContain("\n.head.has-period:has(> .title) { grid-template-columns: max-content auto; }\n@media");
+    expect(head).toBe(
+      "\n  .head.has-period:has(> .title) { grid-template-columns: minmax(0, 1fr); }" +
+        "\n  .head.has-period:has(> .title) .period { justify-items: start; }" +
+        "\n  .head.has-period:has(> .title) .dates { justify-content: flex-start; }",
+    );
+    expect(rules).toMatch(/\n\.seg a \{[^}]*white-space: nowrap;/);
+  });
+
   it("turns the rail into a bar at the top below 900 px, its navigation scrolling sideways, the promise at the foot", async () => {
     const narrow = /@media \(max-width: 899px\) \{([\s\S]*?)\n\}/.exec(await sheet())?.[1] ?? "";
 
@@ -316,5 +358,19 @@ describe("the visual system: the stylesheet keeps the rules the pages rely on", 
     expect(narrow).toMatch(/nav\[aria-label="Principal"\] \{[^}]*overflow-x: auto;/);
     expect(narrow).toContain(".promise { position: static;");
     expect(narrow).toContain(".beside, .figures { grid-template-columns: minmax(0, 1fr); }");
+  });
+
+  it("leaves the product's name out of the bar on a phone, Hoje linking where it did, the business cut short, the navigation tighter and Documentos its icon", async () => {
+    const rules = await sheet();
+    const phone = /@media \(max-width: 600px\) \{([\s\S]*?)\n\}/.exec(rules)?.[1] ?? "";
+    const narrow = /@media \(max-width: 899px\) \{([\s\S]*?)\n\}/.exec(rules)?.[1] ?? "";
+
+    expect(phone).toContain("\n  .rail { padding: 4px 8px; }");
+    expect(phone).toContain("\n  .product { display: none; }");
+    expect(phone).toContain("\n  .brand { flex: 0 1 auto; min-width: 0; max-width: 30%; }");
+    expect(phone).toContain('\n  nav[aria-label="Principal"] { flex: 1 0 auto; padding: 4px 0; }');
+    expect(phone).toContain("\n  .nav a { gap: 6px; padding: 0 8px; }");
+    expect(phone).toContain("\n  .nav.bottom a { gap: 0; font-size: 0; }");
+    expect(`${narrow}${rules.replace(phone, "")}`).not.toMatch(/\.product \{ display: none/);
   });
 });

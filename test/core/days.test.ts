@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   compareTimes,
   dayIn,
+  dayOfWeek,
   daysBetween,
   instantsOf,
   isDay,
@@ -381,6 +382,33 @@ const weekdayOf = (day: string) =>
   ).getUTCDay();
 
 const presets: readonly Preset[] = ["day", "week", "fortnight", "month"];
+
+describe("telling the day of the week of a day", () => {
+  it.each([
+    ["2026-01-05", 0],
+    ["2026-01-09", 4],
+    ["2026-01-11", 6],
+    ["2026-12-10", 3],
+    ["1970-01-01", 3],
+    ["1969-12-29", 0],
+    ["1969-12-28", 6],
+    ["0000-01-01", 5],
+    ["9999-12-31", 4],
+  ])("counts %s as %i days after its Monday", (day, count) => {
+    expect(dayOfWeek(day)).toBe(count);
+  });
+
+  it("counts every day from its Monday, as Date does", () => {
+    fc.assert(
+      fc.property(someDay, (epoch) => {
+        const day = dayAt(epoch);
+
+        expect(dayOfWeek(day)).toBe((weekdayOf(day) + 6) % 7);
+      }),
+      { numRuns: 1000 },
+    );
+  });
+});
 
 describe("accept-period-presets: the periods the owner picks end today", () => {
   it.each([

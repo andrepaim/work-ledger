@@ -19,6 +19,7 @@ import {
   type ReadingRecord,
   type ReadingState,
   readingChart,
+  readingCounts,
   readingStateOf,
   recordReading,
   type UnsupportedProblem,
@@ -621,5 +622,35 @@ describe("accept-readings-to-read: the fetched images and documents of a range, 
         expect(filesToRead(world.conversations, world.readings, scope)).toEqual([...untried, ...failed]);
       }),
     );
+  });
+});
+
+describe("accept-home-sources: how many files were read, and how many have no reading", () => {
+  it("counts none of each outcome when nothing was tried", () => {
+    expect(readingCounts([])).toEqual({ read: 0, failed: 0, unsupported: 0 });
+  });
+
+  it("counts the files kept as read, as failed and as unsupported", () => {
+    const readings = kept(
+      [],
+      readFile(contentOf(gravel), receiptReading()),
+      readFile(contentOf(budget), quoteReading()),
+      failedFile(contentOf(sand)),
+      unsupportedFile(contentOf(proof)),
+      failedFile(contentOf(voice), "answer-empty"),
+    );
+
+    expect(readingCounts(readings)).toEqual({ read: 2, failed: 2, unsupported: 1 });
+  });
+
+  it("counts a failed file once it is read as read, and no longer as failed", () => {
+    const failed = kept([], failedFile(contentOf(gravel)));
+
+    expect(readingCounts(failed)).toEqual({ read: 0, failed: 1, unsupported: 0 });
+    expect(readingCounts(kept(failed, readFile(contentOf(gravel), receiptReading())))).toEqual({
+      read: 1,
+      failed: 0,
+      unsupported: 0,
+    });
   });
 });

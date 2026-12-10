@@ -84,14 +84,22 @@ export function presetPeriod(preset: Preset, today: string): Period {
     return { from: today, to: today };
   }
   const number = daysBetween("1970-01-01", today);
-  // 1970-01-01 was a Thursday, three days after a Monday.
   const back = {
     day: 0,
-    week: (((number + 3) % 7) + 7) % 7,
+    week: dayOfWeek(today),
     fortnight: 14,
     month: Number(today.slice(8, 10)) - 1,
   }[preset];
   return { from: dayAt(Math.max(number - back, daysBetween("1970-01-01", "0000-01-01"))), to: today };
+}
+
+/**
+ * How many days a real day `YYYY-MM-DD` comes after the Monday of its week: 0 on a Monday, 6 on a Sunday. Weeks run
+ * from Monday, as Brazil's calendar and the owner's week do.
+ */
+export function dayOfWeek(day: string): number {
+  // 1970-01-01 was a Thursday, three days after a Monday.
+  return (((daysBetween("1970-01-01", day) + 3) % 7) + 7) % 7;
 }
 
 /**

@@ -46,17 +46,24 @@ function get(address: string, ...fonts: [Fonts | undefined] | []): Promise<Respo
 }
 
 /**
- * Every page there is, by its address: the pages a link of a page leads to, from the home page, from one not found and
- * from the money page of two days, in order and not.
+ * Every page there is, by its address: the pages a link of a page leads to, from Hoje, from one not found and from Hoje
+ * and the money page of two days, in order and not.
  */
 async function everyPage(): Promise<ReadonlyMap<string, string>> {
   const pages = new Map<string, string>();
-  const waiting = ["/", "/nada", "/dinheiro?de=2026-01-05&ate=2026-01-11", "/dinheiro?de=2026-01-11&ate=2026-01-05"];
+  const waiting = [
+    "/",
+    "/nada",
+    "/?de=2026-01-05&ate=2026-01-11",
+    "/?de=2026-01-11&ate=2026-01-05",
+    "/dinheiro?de=2026-01-05&ate=2026-01-11",
+    "/dinheiro?de=2026-01-11&ate=2026-01-05",
+  ];
   for (let path = waiting.shift(); path !== undefined; path = waiting.shift()) {
     if (!pages.has(path)) {
       const body = String((await get(path)).body);
       pages.set(path, body);
-      waiting.push(...addressesIn(body).filter((each) => /^\/(obras\/|documentos|dinheiro)|^\/$/.test(each)));
+      waiting.push(...addressesIn(body).filter((each) => /^\/(obras|documentos|dinheiro)|^\/(\?|$)/.test(each)));
     }
   }
   return pages;
@@ -81,7 +88,12 @@ const fontPath = (name: string) => `/letras/${name}.woff2`;
 
 describe("accept-nothing-from-outside: a page asks no other machine for anything, and the fonts are the application's own", () => {
   it("gives only the application's own addresses in every page, and each of them answers", async () => {
-    for (const [path, page] of await everyPage()) {
+    const pages = await everyPage();
+
+    expect([...pages.keys()]).toEqual(
+      expect.arrayContaining(["/", "/?periodo=outro", "/obras", "/obras/Reforma%20da%20cozinha"]),
+    );
+    for (const [path, page] of pages) {
       for (const address of addressesIn(page)) {
         expect([path, ownAddress(address)]).toEqual([path, true]);
         if (address.startsWith("#")) {

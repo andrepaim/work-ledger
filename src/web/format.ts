@@ -1,4 +1,4 @@
-import { dayIn, jobTimeZone, type Period } from "../core/days.ts";
+import { dayIn, dayOfWeek, jobTimeZone, type Period } from "../core/days.ts";
 import type { Centavos } from "../core/money.ts";
 
 /** An amount as it is written in Brazil: `R$ 5.800,00`. */
@@ -11,6 +11,41 @@ export function formatReais(amount: Centavos): string {
 /** A day `YYYY-MM-DD` as it is written in Brazil: `14/01/2026`. */
 export function formatDay(day: string): string {
   return `${day.slice(8, 10)}/${day.slice(5, 7)}/${day.slice(0, 4)}`;
+}
+
+/** The weekdays, from Monday, and the months, as Brazilians write them; the core counts which. */
+const weekdays = [
+  "segunda-feira",
+  "terça-feira",
+  "quarta-feira",
+  "quinta-feira",
+  "sexta-feira",
+  "sábado",
+  "domingo",
+] as const;
+const months = [
+  "janeiro",
+  "fevereiro",
+  "março",
+  "abril",
+  "maio",
+  "junho",
+  "julho",
+  "agosto",
+  "setembro",
+  "outubro",
+  "novembro",
+  "dezembro",
+] as const;
+
+/**
+ * A real day `YYYY-MM-DD` in words, as Brazilians write it: `quinta-feira, 10 de dezembro de 2026`, the first of a
+ * month as `1º`. The words come from the tables above, never from the machine's locale data.
+ */
+export function formatDayInWords(day: string): string {
+  const date = Number(day.slice(8, 10));
+  const month = months[Number(day.slice(5, 7)) - 1];
+  return `${weekdays[dayOfWeek(day)]}, ${date === 1 ? "1º" : date} de ${month} de ${Number(day.slice(0, 4))}`;
 }
 
 /**

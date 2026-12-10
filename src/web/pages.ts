@@ -12,8 +12,8 @@ export function jobPath(job: string): string {
 }
 
 /**
- * The home page: the jobs, each linking to its summary, or when no business is named, how to name the one whose view
- * the summaries show.
+ * The list of the jobs, at `/obras`: each links to its summary; or, when no business is named, how to name the one
+ * whose view the summaries show.
  */
 export function jobsPage(jobs: readonly string[] | undefined): Page {
   return { title: "Obras", screen: "jobs", content: `<h1>Obras</h1>${jobsList(jobs)}` };
@@ -41,7 +41,7 @@ export function summaryPage(job: string, totals: JobTotals): Page {
     title: job,
     screen: "jobs",
     content:
-      `<a class="back" href="/">${icon("left")}Obras</a><h1>${escapeHtml(job)}</h1><div class="figures">` +
+      `<a class="back" href="/obras">${icon("left")}Obras</a><h1>${escapeHtml(job)}</h1><div class="figures">` +
       `<section class="sheet"><h2>Recebido</h2>${flow(totals.received, "Material reembolsado")}</section>` +
       `<section class="sheet"><h2>Pago a fornecedores e equipe</h2>${flow(totals.paid, "Reembolsos pagos")}` +
       `<p class="note">${costs}</p></section>` +

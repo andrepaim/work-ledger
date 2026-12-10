@@ -6,9 +6,9 @@ import {
   type MoneyFilter,
   type MoneyQuery,
   moneyQueryOf,
-  type PeriodChoice,
   periodAddress,
 } from "../../src/web/money-query.ts";
+import type { PeriodChoice } from "../../src/web/period-query.ts";
 
 // The address of the money page as the owner, a link of the page or its form writes it. The day given as today is an
 // invented Saturday.

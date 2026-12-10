@@ -34,6 +34,9 @@ export type ReadingRecord = { readonly hash: string; readonly at: string } & (
     }
 );
 
+/** How many files were read, how many failed, their answer not being a reading, and how many can never be sent. */
+export type ReadingCounts = Readonly<Record<ReadingRecord["state"], number>>;
+
 /** Where reading a file stands: not tried yet, its answer failed, it can never be sent, or it was read. */
 export type ReadingState = "none" | ReadingRecord["state"];
 
@@ -87,6 +90,12 @@ export function recordReading(
     return accepted(readings.map((each) => (each === current ? record : each)));
   }
   return sameOutcome(current, record) ? accepted(readings) : refused({ reason: "already-final" });
+}
+
+/** How many of `readings` are of each outcome: read, failed or unsupported. */
+export function readingCounts(readings: readonly ReadingRecord[]): ReadingCounts {
+  const count = (state: ReadingRecord["state"]) => readings.filter((each) => each.state === state).length;
+  return { read: count("read"), failed: count("failed"), unsupported: count("unsupported") };
 }
 
 /** Where reading the file whose content is `hash` stands, from its record. */

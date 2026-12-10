@@ -5,6 +5,7 @@ import {
   type Attachment,
   type ConversationImportRequest,
   type Conversations,
+  conversationsReach,
   emptyConversations,
   type Message,
   type MessageObservation,
@@ -495,6 +496,51 @@ describe("accept-chat-import-consistent: an import that does not hold together i
         expect(recordConversationImport(saturday(), { ...read, id: "bad", messages })).toEqual({
           ok: false,
           refusal: { reason: "outside-range", message: "misplaced" },
+        });
+      }),
+    );
+  });
+});
+
+describe("accept-home-sources: how far the kept conversations reach", () => {
+  it("is unknown when no conversation was ever imported", () => {
+    expect(conversationsReach(emptyConversations)).toBeUndefined();
+  });
+
+  it("counts one conversation read once, and gives the end of its range as it was written", () => {
+    expect(conversationsReach(saturday())).toEqual({ conversations: 1, readTo: "2026-01-10T03:00:00Z" });
+  });
+
+  it("counts a conversation read many times once, and takes the latest end among its imports, in whatever order they were made", () => {
+    const later = chatReading("later", [], { from: "2026-01-10T03:00:00Z", to: "2026-01-12T03:00:00Z" });
+    const earlier = chatReading("earlier", [], { from: "2026-01-01T03:00:00Z", to: "2026-01-02T03:00:00Z" });
+
+    expect(conversationsReach(run([later, saturdayRead(), earlier]))).toEqual({
+      conversations: 1,
+      readTo: "2026-01-12T03:00:00Z",
+    });
+  });
+
+  it("counts each conversation by its source and id, a direct one beside the group and one of the same id from another source", () => {
+    const elsewhere = "elsewhere" as string as Message["source"];
+    const reads = [
+      saturdayRead(),
+      chatReading("direct", [], { conversation: supplier, to: "2026-01-09T15:00:00Z" }),
+      chatReading("other-source", [], { source: elsewhere, to: "2026-01-09T16:00:00Z" }),
+    ];
+
+    expect(conversationsReach(run(reads))).toEqual({ conversations: 3, readTo: "2026-01-10T03:00:00Z" });
+  });
+
+  it("counts the distinct conversations imported and gives the latest end of any range, for any imports", () => {
+    fc.assert(
+      fc.property(fc.array(someChatReading, { minLength: 1, maxLength: 6 }), (reads) => {
+        const conversations = run(reads.map((read, index) => ({ ...read, id: `read-${index}`, messages: [] })));
+        const ends = conversations.imports.map((each) => Date.parse(each.to));
+
+        expect(conversationsReach(conversations)).toEqual({
+          conversations: new Set(conversations.imports.map((each) => each.conversation)).size,
+          readTo: new Date(Math.max(...ends)).toISOString().replace(".000Z", "Z"),
         });
       }),
     );

@@ -1,3 +1,4 @@
+import fc from "fast-check";
 import { type Bank, emptyBank, type ImportRequest, type Movement, recordImport } from "../../src/core/bank.ts";
 import { centavos } from "../../src/core/money.ts";
 import { emptyRecords, type Records } from "../../src/store/rows.ts";
@@ -77,3 +78,39 @@ export function lateFriday(): Movement {
     counterparty: "Cliente Noturno",
   });
 }
+
+/** Invented movements in January 2026, each described by its place among them, with any facts. */
+export const someMovements = fc
+  .array(
+    fc.record({
+      day: fc.integer({ min: 1, max: 31 }),
+      second: fc.integer({ min: 0, max: 86_399 }),
+      millisecond: fc.integer({ min: 0, max: 999 }),
+      amount: fc.integer({ min: 1, max: 1_000_000_00 }),
+      direction: fc.constantFrom("in" as const, "out" as const),
+      accountKind: fc.constantFrom("bank" as const, "card" as const, undefined),
+      rail: fc.constantFrom("PIX", "PAGAMENTO_FATURA", "RESGATE_APLIC_FINANCEIRA", undefined),
+      classification: fc.constantFrom("income", "debt_payment", "internal_transfer", "investment", undefined),
+      counterparty: fc.constantFrom("Cliente", "Fornecedor", undefined),
+    }),
+    { maxLength: 12 },
+  )
+  .map((list) =>
+    list.map(({ day, second, millisecond, amount: value, ...facts }, index) =>
+      invented(`t${index}`, {
+        ...facts,
+        date: new Date(Date.UTC(2026, 0, day, 0, 0, second, millisecond)).toISOString(),
+        amount: centavos(value),
+        description: `Movimento ${index}`,
+      }),
+    ),
+  );
+
+/** A period the owner may ask for, as the address writes it: a preset, Total, or two days in order around January. */
+export const someQuery = fc.oneof(
+  fc.constantFrom("?periodo=dia", "?periodo=semana", "?periodo=15dias", "?periodo=mes", "?periodo=total"),
+  fc.tuple(fc.integer({ min: -2, max: 33 }), fc.integer({ min: -2, max: 33 })).map(([first, last]) => {
+    const dayOf = (offset: number) => new Date(Date.UTC(2026, 0, offset)).toISOString().slice(0, 10);
+    return `?de=${dayOf(Math.min(first, last))}&ate=${dayOf(Math.max(first, last))}`;
+  }),
+);
