@@ -1,15 +1,17 @@
 import { jobTimeZone } from "../core/days.ts";
 import { type DocumentType, documentTypeOf } from "../core/document-type.ts";
-import { nearDocuments, nearMovements } from "../core/near-movements.ts";
+import { nearDocuments } from "../core/near-movements.ts";
 import type { Outcome } from "../core/outcome.ts";
 import type { Proposal } from "../core/proposals.ts";
 import { jobItems, jobs, jobTotals } from "../core/totals.ts";
 import { waitingByKind, waitingItemsFor } from "../core/waiting.ts";
 import type { Records } from "../store/rows.ts";
 import { coded } from "./address-code.ts";
+import { type BankShown, bankSection, paidOf } from "./document-bank.ts";
 import { documentPage, documentsPage, nearDocumentsLine, sendersOf } from "./document-pages.ts";
 import { documentsOf } from "./documents.ts";
 import { type FontName, type Fonts, fontFaces, fontPath } from "./fonts.ts";
+import type { FormKeys } from "./form-fields.ts";
 import { homePage } from "./home-page.ts";
 import { moneyPage } from "./money-page.ts";
 import { moneyQueryOf } from "./money-query.ts";
@@ -17,7 +19,7 @@ import { jobPage, jobsPage, notFoundPage } from "./pages.ts";
 import { entryPage, peoplePage } from "./people-pages.ts";
 import { peopleFilterOf, registeredOf } from "./people-query.ts";
 import { periodQueryOf } from "./period-query.ts";
-import { type FormKeys, reviewPage } from "./review-page.ts";
+import { reviewPage } from "./review-page.ts";
 import { proposalCoded, reviewDoneOf, reviewFilterOf } from "./review-query.ts";
 import { type Frame, type Page, shell } from "./shell.ts";
 import { stylesheet } from "./stylesheet.ts";
@@ -103,7 +105,8 @@ export async function respond(records: Records, view: View, request: Request): P
   }
   const document = after(path, "/documentos/");
   if (document !== undefined) {
-    return documentAnswer(records, view, frame, document);
+    const shown = { keys: view.keys, paid: paidOf(request.query), alert: undefined };
+    return documentAnswer(records, view, document, shown, 200);
   }
   const file = after(path, "/arquivos/");
   if (file !== undefined) {
@@ -153,8 +156,18 @@ function reviewAnswer(records: Records, view: View, frame: Frame, code: string, 
     : page(frame, reviewPage(records, reviewOf(query, proposal), view.keys));
 }
 
-/** The page of the document whose content is `hash`, between the documents before and after it in the list. */
-async function documentAnswer(records: Records, view: View, frame: Frame, hash: string): Promise<Response> {
+/**
+ * The page of the document whose content is `hash`, between the documents before and after it in the list, its part of
+ * the bank as `shown`, answered with `status`; not found when no document has it.
+ */
+export async function documentAnswer(
+  records: Records,
+  view: View,
+  hash: string,
+  shown: BankShown,
+  status: number,
+): Promise<Response> {
+  const frame = frameOf(records, view);
   const documents = documentsOf(records);
   const index = documents.findIndex(({ record }) => record.hash === hash);
   const document = documents[index];
@@ -163,8 +176,8 @@ async function documentAnswer(records: Records, view: View, frame: Frame, hash: 
   }
   const neighbours = { previous: documents[index - 1]?.record.hash, next: documents[index + 1]?.record.hash };
   const file = await shownFile(view.file, document.record.hash);
-  const near = nearMovements(records.bank, document.record, jobTimeZone);
-  return page(frame, documentPage(document, file, neighbours, sendersOf(records), near));
+  const bank = bankSection(records, document.record, shown);
+  return page(frame, documentPage(document, file, neighbours, sendersOf(records), bank), status);
 }
 
 /**

@@ -24,6 +24,7 @@ import { accepted, reais } from "../core/support.ts";
 import { invented } from "../intake/dry-run.ts";
 import { temporaryFolder } from "../temp.ts";
 import { week } from "./money-support.ts";
+import { movementOf, payable, receiptAt } from "./payment-support.ts";
 import { entryAt, personIdOf, street, streetKeys } from "./registration-support.ts";
 import { amountOf, codeOf, contents, gravel, itemProposal, mainOf, proposedItem, quote, readingOf } from "./support.ts";
 
@@ -1045,7 +1046,7 @@ describe("accept-decide-request-limits: a decision is a small form with the bar'
   });
 });
 
-describe("accept-decide-nothing-else-writes: only a POST of a decision to a proposal's address, or of a registration to an entry's, writes", () => {
+describe("accept-decide-nothing-else-writes: only a POST of a decision to a proposal's address, of a registration to an entry's, or of a payment to a document's, writes", () => {
   it.each([
     "/",
     "/conferir",
@@ -1057,7 +1058,7 @@ describe("accept-decide-nothing-else-writes: only a POST of a decision to a prop
     "/pessoas",
     `/pessoas?feito=registrada`,
     `/pessoas%2F${codeOf(streetKeys.post)}`,
-    `/documentos/${codeOf(streetKeys.post)}`,
+    `/documentos%2F${contents.gravel}`,
   ])("refuses a decision's form sent to %s with 405, writing nothing", async (path) => {
     const { store, own } = await deciding();
     const before = keptIn(store);
@@ -1066,6 +1067,16 @@ describe("accept-decide-nothing-else-writes: only a POST of a decision to a prop
       status: 405,
       body: "Método não permitido.",
     });
+    expect(keptIn(store)).toBe(before);
+  });
+
+  it("refuses a decision's form sent to a document's address with 400, a payment's form without its fields, writing nothing", async () => {
+    const { store, own } = await deciding();
+    const before = keptIn(store);
+
+    expect(
+      await ask(`${own}/documentos/${contents.gravel}`, { method: "POST", headers: fromPage(own), body: [formOf()] }),
+    ).toMatchObject({ status: 400, body: "Pedido malformado." });
     expect(keptIn(store)).toBe(before);
   });
 
@@ -1108,6 +1119,7 @@ describe("accept-decide-nothing-else-writes: only a POST of a decision to a prop
     ["/pessoas", 405],
     [`/pessoas%2F${codeOf(streetKeys.post)}`, 405],
     [`/conferir/${codeOf(streetKeys.post)}`, 400],
+    [`/documentos/${contents.gravel}`, 400],
   ])("refuses a registration's form sent to %s, with %i, writing nothing", async (path, status) => {
     const { store, own } = await registering();
     const before = keptIn(store);
@@ -1452,6 +1464,250 @@ describe("accept-register-only-from-own-page: a registration is refused as a dec
       [await register(own, streetKeys.market, { fields: { pedido: "pedido-2", nome: "" } }), 400, true],
       [await register(own, streetKeys.stranger, { fields: { pedido: "pedido-3" } }), 409, false],
       [await register(own, streetKeys.market, { fields: { pedido: "pedido-4", chave: "x" } }), 403, false],
+    ] as const) {
+      expect([answer.status, JSON.stringify(answer.headers).includes(secret), answer.body.includes(secret)]).toEqual([
+        status,
+        false,
+        carried,
+      ]);
+    }
+    expect(keptIn(store)).not.toContain(secret);
+  });
+});
+
+// Paying the invented depot's receipt from its page over HTTP, the secret fixed and the clock at `clock`.
+
+/** The application serving the invented street beside a bank near the receipt, the secret fixed and the clock at `clock`. */
+async function payingServer() {
+  const store = openStore(":memory:");
+  store.change(() => ({ ok: true, value: payable() }));
+  const running = await serving(store, { secret, now: () => new Date(clock) });
+  const port = new URL(running.url).port;
+  return { store, running, port, own: `http://127.0.0.1:${port}` };
+}
+
+/** The form under the PIX to the depot on the receipt's page, `fields` instead of its own, as the browser writes it. */
+const paymentOf = (fields: Readonly<Record<string, string>> = {}) =>
+  new URLSearchParams({ pedido: "pedido-1", chave: secret, movimento: movementOf("pix-depot"), ...fields }).toString();
+
+/** A POST of the receipt's form, with `fields`, `headers` or `body`, to the application at `own`. */
+const payReceipt = (
+  own: string,
+  options: {
+    readonly fields?: Readonly<Record<string, string>>;
+    readonly headers?: Readonly<Record<string, string | undefined>>;
+    readonly body?: readonly (string | Buffer)[];
+    readonly path?: string;
+  } = {},
+) =>
+  ask(`${own}${options.path ?? receiptAt}`, {
+    method: "POST",
+    headers: fromPage(own, options.headers),
+    body: options.body ?? [paymentOf(options.fields)],
+  });
+
+const receiptPaid = `${receiptAt}?feito=pago#no-banco`;
+
+describe("accept-pay-from-screen: a document is paid from its page, written whole, once", () => {
+  it("pays the receipt with the form its page draws under a movement, by the owner at the server's clock, and shows its page saying so", async () => {
+    const { store, own } = await payingServer();
+    const page = (await ask(`${own}${receiptAt}`)).body;
+    const fields = { pedido: String(fieldIn(page, "pedido")), chave: String(fieldIn(page, "chave")) };
+
+    const answer = await payReceipt(own, { fields });
+    const shown = mainOf((await ask(`${own}${receiptAt}?feito=pago`)).body);
+
+    expect(answer).toMatchObject({ status: 303, headers: { location: receiptPaid } });
+    expect(store.read().ledger.payments.map(({ id }) => id)).toEqual(['bank-payment:["saldo","pix-depot"]']);
+    expect(store.read().proposals.at(-1)?.decisions).toEqual([
+      {
+        id: fields.pedido,
+        proposal: `paid:${fields.pedido}`,
+        expectedVersion: 1,
+        author: "owner",
+        at: clock,
+        action: "confirm",
+      },
+    ]);
+    expect(shown).toContain('<div class="done-line" role="status"><span>Pagamento registrado.</span></div>');
+  });
+
+  it("takes the same form sent twice, whatever its movement the second time, as one payment", async () => {
+    const { store, own } = await payingServer();
+    await payReceipt(own);
+    const once = keptIn(store);
+
+    expect(await payReceipt(own, { fields: { movimento: movementOf("unnamed") } })).toMatchObject({
+      status: 303,
+      headers: { location: receiptPaid },
+    });
+    expect(keptIn(store)).toBe(once);
+  });
+
+  it.each([
+    ["a movement no candidate's", false, { movimento: movementOf("far") }, receiptAt, 409],
+    ["another request once the receipt is paid", true, { pedido: "pedido-2" }, receiptAt, 409],
+    ["a document not kept", false, {}, `/documentos/${"f".repeat(64)}`, 404],
+  ])(
+    "answers the form with %s with the page not found or 409, writing nothing",
+    async (_what, paidFirst, fields, path, status) => {
+      const { store, own } = await payingServer();
+      if (paidFirst) {
+        await payReceipt(own);
+      }
+      const before = keptIn(store);
+      const answer = await payReceipt(own, { fields, path });
+
+      expect(answer.status).toBe(status);
+      expect(answer.headers["content-type"]).toBe("text/html; charset=utf-8");
+      expect(keptIn(store)).toBe(before);
+    },
+  );
+
+  it.each(["PUT", "PATCH", "DELETE", "OPTIONS"])(
+    "refuses a payment's form sent to a document's address by %s with 405, writing nothing",
+    async (method) => {
+      const { store, own } = await payingServer();
+      const before = keptIn(store);
+
+      expect(await ask(`${own}${receiptAt}`, { method, headers: fromPage(own), body: [paymentOf()] })).toMatchObject({
+        status: 405,
+      });
+      expect(keptIn(store)).toBe(before);
+    },
+  );
+
+  it("writes nothing on a GET of a document's address carrying a payment's form, its fields and its headers", async () => {
+    const { store, own } = await payingServer();
+    const before = keptIn(store);
+    const answer = await ask(`${own}${receiptAt}?${paymentOf()}`, { headers: fromPage(own), body: [paymentOf()] });
+
+    expect(answer.status).toBe(200);
+    expect(keptIn(store)).toBe(before);
+  });
+});
+
+describe("accept-pay-only-from-own-page: a payment is refused as a decision is, from anywhere but the application's own page", () => {
+  it("takes a payment addressed to either of its names with the Origin of that name, with or without Sec-Fetch-Site", async () => {
+    for (const [name, fetchSite] of [
+      ["127.0.0.1", "same-origin"],
+      ["localhost", undefined],
+    ] as const) {
+      const { port, store } = await payingServer();
+      const own = `http://${name}:${port}`;
+
+      expect(
+        (
+          await ask(`http://127.0.0.1:${port}${receiptAt}`, {
+            method: "POST",
+            host: `${name}:${port}`,
+            headers: fromPage(own, { "sec-fetch-site": fetchSite }),
+            body: [paymentOf()],
+          })
+        ).status,
+      ).toBe(303);
+      expect(store.read().ledger.payments).toHaveLength(1);
+    }
+  });
+
+  it("refuses a payment addressed to another name, before reading anything", async () => {
+    const { store, own, port } = await payingServer();
+    store.close();
+
+    expect(await payReceipt(own, { headers: { host: `example.com:${port}` } })).toMatchObject({
+      status: 403,
+      body: "Endereço não permitido.",
+    });
+  });
+
+  it.each(elsewhere)("refuses a payment with %s, reading and writing nothing", async (_what, headers) => {
+    const { store, own } = await payingServer();
+    store.close();
+
+    await refusedUnread(payReceipt(own, { headers: headers(own) }));
+  });
+
+  it.each(otherChaves)("refuses a payment with %s, reading and writing nothing", async (_what, fields) => {
+    const { store, own } = await payingServer();
+    store.close();
+
+    await refusedUnread(payReceipt(own, { fields }));
+  });
+
+  it("refuses a payment with no chave, reading and writing nothing", async () => {
+    const { store, own } = await payingServer();
+    store.close();
+
+    await refusedUnread(payReceipt(own, { body: [`pedido=p&movimento=${movementOf("pix-depot")}`] }));
+  });
+
+  it.each(notForms)("refuses a payment's body of %s with 415, reading and writing nothing", async (_what, type) => {
+    const { store, own } = await payingServer();
+    store.close();
+
+    expect(await payReceipt(own, { headers: { "content-type": type } })).toMatchObject({
+      status: 415,
+      body: "Este pedido precisa vir de um formulário.",
+    });
+  });
+
+  it.each(tooLong)(
+    "refuses a payment's body over 4096 bytes sent %s with 413, reading and writing nothing",
+    async (_what, parts) => {
+      const { store, own } = await payingServer();
+      store.close();
+
+      expect(await payReceipt(own, { body: partsOf(`${paymentOf()}&mais=${"x".repeat(4096)}`, parts) })).toMatchObject({
+        status: 413,
+        body: "Pedido grande demais.",
+      });
+    },
+  );
+
+  it("takes a payment's body of exactly 4096 bytes, sent in chunks", async () => {
+    const { store, own } = await payingServer();
+    const form = `${paymentOf()}&mais=`;
+    const whole = `${form}${"x".repeat(4096 - form.length)}`;
+
+    expect(whole).toHaveLength(4096);
+    expect((await payReceipt(own, { body: [whole.slice(0, 2000), whole.slice(2000)] })).status).toBe(303);
+    expect(store.read().ledger.payments).toHaveLength(1);
+  });
+
+  it.each([
+    ["an empty id of the request", { pedido: "" }],
+    ["an id of the request of 101 characters", { pedido: "p".repeat(101) }],
+  ])("refuses a payment with %s with 400, reading and writing nothing", async (_what, fields) => {
+    const { store, own } = await payingServer();
+    store.close();
+
+    expect(await payReceipt(own, { fields })).toMatchObject({
+      status: 400,
+      headers: { "content-type": "text/plain; charset=utf-8" },
+      body: "Pedido malformado.",
+    });
+  });
+
+  it("refuses a payment with no movimento with 400, reading and writing nothing", async () => {
+    const { store, own } = await payingServer();
+    store.close();
+
+    expect(await payReceipt(own, { body: [`pedido=p&chave=${secret}`] })).toMatchObject({
+      status: 400,
+      body: "Pedido malformado.",
+    });
+  });
+
+  it("writes the secret only in the hidden fields of the forms of a document's page, never in an answer to a payment but a page refused, which carries the forms again, or in the records", async () => {
+    const { store, own } = await payingServer();
+    const page = (await ask(`${own}${receiptAt}`)).body;
+
+    expect(page.split(secret).length - 1).toBe(3);
+    expect(page.split(`<input type="hidden" name="chave" value="${secret}">`).length - 1).toBe(3);
+    for (const [answer, status, carried] of [
+      [await payReceipt(own), 303, false],
+      [await payReceipt(own, { fields: { pedido: "pedido-2", movimento: "x" } }), 409, false],
+      [await payReceipt(own, { fields: { pedido: "pedido-3", chave: "x" } }), 403, false],
     ] as const) {
       expect([answer.status, JSON.stringify(answer.headers).includes(secret), answer.body.includes(secret)]).toEqual([
         status,

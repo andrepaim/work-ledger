@@ -623,6 +623,20 @@ const bankBadge =
   '<span class="badge bank"><svg viewBox="0 0 12 12" aria-hidden="true" focusable="false"><circle cx="6" cy="6" ' +
   'r="6"/><path d="M3.4 6.2 5.1 7.9 8.7 4.3"/></svg>No banco</span>';
 
+/** The hidden fields every form of these pages carries. */
+const requestFields =
+  `<input type="hidden" name="pedido" value="${keys.decisionId}">` +
+  `<input type="hidden" name="chave" value="${keys.secret}">`;
+
+/** The form that says the movement `transaction` of the gravel's bank paid its receipt, named by the code of its key. */
+const payForm = (transaction: string) =>
+  `<form class="pay" method="post" action="/documentos/${contents.gravel}#no-banco">${requestFields}` +
+  `<input type="hidden" name="movimento" value="${codeOf(JSON.stringify(["saldo", transaction]))}">` +
+  '<button class="btn small">É este o pagamento</button></form>';
+
+/** The muted line that saying a movement paid the receipt records `name` in Pessoas too. */
+const registers = (name: string) => `<span class="pay-note">Registra também ${name} em Pessoas.</span>`;
+
 /** A row of the candidates' table of an amount of R$ 480,00 that went out, at noon of `day`, and its line. */
 const candidateRow = (day: string, who: string, description: string, line: string, what = "", own = false) =>
   `<tr role="row"><td class="date" role="cell">${day} <span class="time">12:00</span></td><td class="who" ` +
@@ -650,13 +664,16 @@ describe("accept-document-near-bank: a receipt's or a proof's page shows the ban
             "14/01/2026",
             "DEPOSITO EXEMPLO",
             "Pagamento named",
-            '<span class="near">no mesmo dia <span class="tag">mesmo nome</span></span>',
+            '<span class="near">no mesmo dia <span class="tag">mesmo nome</span></span>' +
+              registers("DEPOSITO EXEMPLO") +
+              payForm("named"),
           ) +
             candidateRow(
               "15/01/2026",
               '<span class="muted">—</span>',
               "Pagamento own",
-              '<span class="near">1 dia depois</span>',
+              '<span class="near">1 dia depois</span><span class="pay-note">Entre suas contas: não é um pagamento ' +
+                "a outra pessoa.</span>",
               '<span class="tag">Entre suas contas</span> <span class="why">transferência, segundo o Saldo</span>',
               true,
             ) +
@@ -664,12 +681,12 @@ describe("accept-document-near-bank: a receipt's or a proof's page shows the ban
               "12/01/2026",
               '<span class="muted">—</span>',
               "Pagamento before",
-              '<span class="near">2 dias antes</span>',
+              `<span class="near">2 dias antes</span>${registers("DEPOSITO EXEMPLO")}${payForm("before")}`,
             ),
         ) +
         '</section><section class="sheet"><h2>A mensagem que o trouxe</h2>',
     );
-    expect(page).not.toMatch(/foi o pagamento|é o pagamento|Pago por|Confirmado/);
+    expect(page).not.toMatch(/foi o pagamento|Pago por|Confirmado/);
   });
 
   it("says how many days before or after each one is, in the singular for one", async () => {
@@ -758,7 +775,7 @@ describe("accept-movement-near-documents: a document's own section of the bank g
         "14/01/2026",
         '<span class="muted">—</span>',
         "Pagamento a",
-        '<span class="near">no mesmo dia</span>',
+        `<span class="near">no mesmo dia</span>${registers("Depósito Exemplo Ltda")}${payForm("a")}`,
       ),
     );
     expect(section).not.toContain("Parece com");

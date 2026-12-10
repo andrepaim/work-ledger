@@ -255,8 +255,11 @@ export function partyIdentifier(party: ReadParty): Identifier | undefined {
   return taxNumber === undefined ? underName(whenRead(party.name)) : { kind: "tax-number", value: taxNumber };
 }
 
-/** The identifier of a name as a statement or a document writes it, when it was written and has a key. */
-function underName(name: string | undefined): Identifier | undefined {
+/**
+ * The identifier of a name as a statement or a document writes it, when it was written and has a key: a counterparty of
+ * the bank appears under it.
+ */
+export function underName(name: string | undefined): Identifier | undefined {
   const key = name === undefined ? undefined : nameKey(name);
   return key === undefined ? undefined : { kind: "name", value: key };
 }

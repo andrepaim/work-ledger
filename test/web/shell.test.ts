@@ -8,7 +8,7 @@ import { emptyRecords, type Records } from "../../src/store/rows.ts";
 import { respond, type View } from "../../src/web/respond.ts";
 import { ledgerOf, owed, weekMovements } from "../core/support.ts";
 import { bankOf, invented } from "./money-support.ts";
-import { codeOf, contents, friday, gif, holding, jpeg, keys, pdf, png, proposedItem } from "./support.ts";
+import { codeOf, contents, friday, gif, holding, jpeg, keys, pdf, png, proposedItem, walkTimeout } from "./support.ts";
 
 // The records here are invented: the demonstration's Friday, whose ledger has a job, with the invented Friday's
 // documents and the invented week at the bank beside it, so that every kind of page the application has is there.
@@ -177,56 +177,64 @@ const unknown = [
 ];
 
 describe("accept-shell-on-every-page: every page carries the navigation, marks its own screen, says nothing is sent or paid, and lets one skip to its content", () => {
-  it("reaches every page there is from the home page, following its links, the documents' sections from the money page's", async () => {
-    const pages = await crawl(everything());
+  it(
+    "reaches every page there is from the home page, following its links, the documents' sections from the money page's",
+    async () => {
+      const pages = await crawl(everything());
 
-    expect(pages.get("/dinheiro?periodo=total")).toContain(
-      `<span class="near">Parece com: <a href="/documentos/${contents.late}#no-banco">Comprovante de pagamento de ` +
-        `14/01/2026</a>, <a href="/documentos/${contents.gravel}#no-banco">Recibo de 14/01/2026</a></span>`,
-    );
-    expect([...pages.keys()].toSorted()).toEqual(
-      [
-        "/",
-        ...["dia", "semana", "15dias", "mes", "total", "outro"].map((period) => `/?periodo=${period}`),
-        "/documentos",
-        "/obras",
-        `/obras/${codeOf("Reforma da cozinha")}`,
-        `/obras/${codeOf("cozinha")}`,
-        "/pessoas",
-        ...["conversa", "documentos", "banco"].map((filter) => `/pessoas?mostrar=${filter}`),
-        ...[contractor, depot].map((key) => `/pessoas/${codeOf(key)}`),
-        ...[
-          "",
-          "?periodo=dia",
-          "?periodo=semana",
-          "?periodo=15dias",
-          "?periodo=mes",
-          "?periodo=total",
-          "?periodo=outro",
-        ].map((period) => `/pessoas/${codeOf(client)}${period}`),
-        ...[contents.gravel, contents.sand, contents.quote, contents.proof, contents.late].map(
-          (hash) => `/documentos/${hash}`,
-        ),
-        ...[contents.gravel, contents.late].map((hash) => `/documentos/${hash}#no-banco`),
-        "/conferir",
-        "/conferir?tipo=itens",
-        `/conferir/${codeOf(`item-proposal:${contents.gravel}`)}`,
-        `/conferir/${codeOf(`item-proposal:${contents.gravel}`)}?tipo=itens`,
-        "/dinheiro",
-        ...["dia", "semana", "15dias", "mes", "total", "outro"].flatMap((period) =>
-          ["", "&filtro=entradas", "&filtro=saidas", "&filtro=suas-contas", "&filtro=cartao"].map(
-            (filter) => `/dinheiro?periodo=${period}${filter}`,
+      expect(pages.get("/dinheiro?periodo=total")).toContain(
+        `<span class="near">Parece com: <a href="/documentos/${contents.late}#no-banco">Comprovante de pagamento de ` +
+          `14/01/2026</a>, <a href="/documentos/${contents.gravel}#no-banco">Recibo de 14/01/2026</a></span>`,
+      );
+      expect([...pages.keys()].toSorted()).toEqual(
+        [
+          "/",
+          ...["dia", "semana", "15dias", "mes", "total", "outro"].map((period) => `/?periodo=${period}`),
+          "/documentos",
+          "/obras",
+          `/obras/${codeOf("Reforma da cozinha")}`,
+          `/obras/${codeOf("cozinha")}`,
+          "/pessoas",
+          ...["conversa", "documentos", "banco"].map((filter) => `/pessoas?mostrar=${filter}`),
+          ...[contractor, depot].map((key) => `/pessoas/${codeOf(key)}`),
+          ...[
+            "",
+            "?periodo=dia",
+            "?periodo=semana",
+            "?periodo=15dias",
+            "?periodo=mes",
+            "?periodo=total",
+            "?periodo=outro",
+          ].map((period) => `/pessoas/${codeOf(client)}${period}`),
+          ...[contents.gravel, contents.sand, contents.quote, contents.proof, contents.late].map(
+            (hash) => `/documentos/${hash}`,
           ),
-        ),
-      ].toSorted(),
-    );
-  });
+          ...[contents.gravel, contents.late].map((hash) => `/documentos/${hash}#no-banco`),
+          "/conferir",
+          "/conferir?tipo=itens",
+          `/conferir/${codeOf(`item-proposal:${contents.gravel}`)}`,
+          `/conferir/${codeOf(`item-proposal:${contents.gravel}`)}?tipo=itens`,
+          "/dinheiro",
+          ...["dia", "semana", "15dias", "mes", "total", "outro"].flatMap((period) =>
+            ["", "&filtro=entradas", "&filtro=saidas", "&filtro=suas-contas", "&filtro=cartao"].map(
+              (filter) => `/dinheiro?periodo=${period}${filter}`,
+            ),
+          ),
+        ].toSorted(),
+      );
+    },
+    walkTimeout,
+  );
 
-  it("puts every page reached in the shell, with the screen it belongs to marked as current and no other", async () => {
-    for (const [path, page] of await crawl(everything())) {
-      expectShell(page, screenOf(path), "Empreiteiro");
-    }
-  });
+  it(
+    "puts every page reached in the shell, with the screen it belongs to marked as current and no other",
+    async () => {
+      for (const [path, page] of await crawl(everything())) {
+        expectShell(page, screenOf(path), "Empreiteiro");
+      }
+    },
+    walkTimeout,
+  );
 
   it.each(["?de=2026-01-05&ate=2026-01-11&filtro=cartao", "?de=2026-01-11&ate=2026-01-05", "?periodo=nada&x=1"])(
     "puts the money page for %s in the shell, with Dinheiro marked as current",
@@ -338,6 +346,7 @@ describe("accept-review-queue: the navigation counts on every page what waits fo
       }
       expectShell(String((await get("/nada", records)).body), undefined, "Empreiteiro", waiting);
     },
+    walkTimeout,
   );
 });
 

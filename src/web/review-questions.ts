@@ -1,13 +1,15 @@
 import type { Appearance } from "../core/appearances.ts";
 import type { Bank } from "../core/bank.ts";
 import { dayIn, jobTimeZone } from "../core/days.ts";
-import type { Item } from "../core/ledger.ts";
+import { observationOf } from "../core/evidence.ts";
+import { type Item, ownSide } from "../core/ledger.ts";
 import { nearMovements } from "../core/near-movements.ts";
 import type { Identifier } from "../core/people.ts";
 import type { Change } from "../core/proposals.ts";
 import type { Question } from "../core/review.ts";
 import type { WaitingKind } from "../core/waiting.ts";
-import { documentPath, labelOf, nearPlace, readView } from "./document-pages.ts";
+import { documentPath, nearPlace } from "./document-bank.ts";
+import { labelOf, readView } from "./document-pages.ts";
 import type { KeptDocument } from "./documents.ts";
 import { formatDay, formatReais } from "./format.ts";
 import { amount, escapeHtml, type Icon, icon } from "./markup.ts";
@@ -71,9 +73,29 @@ export function questionWords(question: Question): string {
         ? `De quem é «${who}»? ${notRecorded}`
         : `${who} é ${escapeHtml(question.recorded.name)}?`;
     }
+    case "payment":
+      return "Este movimento pagou este documento?";
     case "changes":
       return question.kind === "relinks" ? "Religar um pagamento ao banco?" : `Uma proposta com ${changes(question)}`;
   }
+}
+
+/** A question of a payment of a document. */
+type PaymentQuestion = Extract<Question, { readonly as: "payment" }>;
+
+/**
+ * What a payment of a document records, as text, a sentence: `Pagamento de R$ 2.020,00 a <nome>, em 22/01/2026.` when the
+ * business paid, `Recebimento de R$ 2.020,00 de <nome>, em …` when it received; the other side by the name of the person
+ * recorded as it, left out when nobody is; and the day in São Paulo of the movement that is its evidence, as `bank`
+ * keeps it, left out when it does not keep it.
+ */
+export function paidWords(question: PaymentQuestion, bank: Bank): string {
+  const { payment, other, evidence } = question;
+  const out = payment.payer === ownSide;
+  const whom = other === undefined ? "" : ` ${out ? "a" : "de"} ${escapeHtml(other.name)}`;
+  const kept = observationOf(bank, evidence);
+  const day = kept === undefined ? "" : `, em ${formatDay(dayIn(kept.movement.date, jobTimeZone))}`;
+  return `${out ? "Pagamento" : "Recebimento"} de ${reais(payment.amount)}${whom}${day}.`;
 }
 
 /**
@@ -84,9 +106,9 @@ export type Answers = { readonly confirm: string | undefined; readonly reject: s
 
 /**
  * The answers of a question that can be decided on this screen: an item, a new person, said as the same person when it
- * appears more than once, and identifiers for someone, named as the question names them, or, when that someone is no
- * longer recorded, only dismissing it, since the people would refuse to confirm it; none for any other proposal, which
- * has no screen of its own.
+ * appears more than once, identifiers for someone, named as the question names them, or, when that someone is no
+ * longer recorded, only dismissing it, since the people would refuse to confirm it, and a payment of a document; none
+ * for any other proposal, which has no screen of its own.
  */
 export function answerWords(question: Question): Answers | undefined {
   switch (question.as) {
@@ -100,6 +122,8 @@ export function answerWords(question: Question): Answers | undefined {
       return question.recorded === undefined
         ? { confirm: undefined, reject: "Dispensar" }
         : { confirm: `Sim, é ${escapeHtml(question.recorded.name)}`, reject: "Não é" };
+    case "payment":
+      return { confirm: "Sim, registrar o pagamento", reject: "Não" };
     case "changes":
       return undefined;
   }
@@ -107,7 +131,8 @@ export function answerWords(question: Question): Answers | undefined {
 
 /**
  * The muted line under a question in the list: for an item, its supplier and its day, each when known, or else what it
- * is; for who is who, where the appearances are; for the rest, how many changes.
+ * is; for who is who, where the appearances are; for a payment of a document, its amount and its other side, when a
+ * person is it; for the rest, how many changes.
  */
 export function mutedWords(question: Question): string {
   switch (question.as) {
@@ -121,6 +146,10 @@ export function mutedWords(question: Question): string {
       const where = distinct(question.appearances.map((appearance) => places[appearance.in][1]));
       return where.length === 0 ? "em nenhum registro guardado" : where.join(" · ");
     }
+    case "payment":
+      return question.other === undefined
+        ? reais(question.payment.amount)
+        : `${reais(question.payment.amount)} · ${escapeHtml(question.other.name)}`;
     case "changes":
       return changes(question);
   }
@@ -147,6 +176,24 @@ export function detailWords(question: Question, documents: readonly KeptDocument
         section("Por que estou perguntando", `<p>${peopleWhy(question)}</p>`) +
         section("A proposta", strip(appearanceCards(question.appearances), personLine(question))) +
         section("As evidências", appearanceFacts(question.appearances, documents))
+      );
+    }
+    case "payment": {
+      const document = documents.find(({ record }) => record.hash === question.document);
+      const registers =
+        question.registers === undefined
+          ? ""
+          : `<span class="m">Registra também ${escapeHtml(question.registers.name)} em Pessoas.</span>`;
+      return (
+        section("Por que estou perguntando", `<p>${why.payment}</p>`) +
+        section(
+          "A proposta",
+          strip(
+            documentCard(document),
+            `<div class="to-line"><span>${paidWords(question, bank)}</span>${registers}</div>`,
+          ),
+        ) +
+        section("As evidências", readingOf(document))
       );
     }
     case "changes": {
@@ -194,6 +241,9 @@ const why = {
     "Os nomes são parecidos ou apareceram juntos num documento. Nomes sozinhos não provam quem é quem: por isso a " +
     "pergunta.",
   registered: "Você registrou esta pessoa e depois desfez. Confirme para registrar de novo, ou recuse.",
+  payment:
+    "Você disse que este movimento do banco pagou este documento e depois desfez. Confirme para registrar o " +
+    "pagamento de novo, ou recuse.",
   changes: "Esta proposta ainda não tem uma tela própria.",
   gone:
     "Esta pergunta dava este nome ou número a uma pessoa que foi retirada. Dispense a pergunta; se a pessoa voltar a " +

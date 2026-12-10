@@ -4,7 +4,7 @@ import type { Someone } from "./everyone.ts";
 import { type Outcome, refused } from "./outcome.ts";
 import type { Person } from "./people.ts";
 import { type Books, decide, type Proposal, type ProposalRefusal, suggest } from "./proposals.ts";
-import { waitingQuestions } from "./review.ts";
+import { type Waiting, waitingQuestions } from "./review.ts";
 import { proposedPersonId, registrationId } from "./who-is-who.ts";
 
 // The owner saying, from an entry's page of Pessoas, that an entry of nobody's is a person: a proposal the owner makes
@@ -50,16 +50,34 @@ export function registerPerson(
   if (entry.as !== "unknown") {
     return refused({ reason: "not-nobodys" });
   }
-  const [asked] = touching(waitingQuestions(books.proposals, books.people, appearances), entry);
+  const asked = askedAbout(books, appearances, entry);
   if (asked !== undefined) {
     return refused({ reason: "asked-in-review", proposal: asked.proposal.id });
   }
   const id = registrationId(request);
-  const person: Person = { id: proposedPersonId(entry.identifiers[0]), name, identifiers: entry.identifiers };
-  const suggested = suggest(books, { id, changes: [{ kind: "record-person", person }] });
+  const suggested = suggest(books, { id, changes: [{ kind: "record-person", person: personFor(entry, name) }] });
   return suggested.ok
     ? decide(suggested.value, { id: request, proposal: id, expectedVersion: 1, author, at, action: "confirm" })
     : suggested;
+}
+
+/** An entry of nobody's, which may be recorded as a person. */
+export type NobodysEntry = Extract<Someone, { readonly as: "unknown" }>;
+
+/**
+ * The person recording the entry of nobody's `entry` under `name` gives: the id `proposedPersonId` gives the entry's
+ * first identifier, the name as given, and the entry's identifiers in their order.
+ */
+export function personFor(entry: NobodysEntry, name: string): Person {
+  return { id: proposedPersonId(entry.identifiers[0]), name, identifiers: entry.identifiers };
+}
+
+/**
+ * The first question of who is who that waits on `books`, in the order kept, and touches `entry` (`touching`), given
+ * `appearances`, the list `appearancesOf` gives; none when none does.
+ */
+function askedAbout(books: Books, appearances: readonly Appearance[], entry: Someone): Waiting | undefined {
+  return touching(waitingQuestions(books.proposals, books.people, appearances), entry)[0];
 }
 
 /** The person the registration under the request `request` records, if `proposals` hold one. */

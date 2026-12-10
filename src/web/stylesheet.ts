@@ -248,6 +248,14 @@ function documents(): string {
 .near .note { margin-top: 8px; }
 span.near { display: block; margin-top: 2px; font-size: 12px; color: var(--ink-2); }
 span.near .tag { height: 18px; margin-left: 4px; }
+.pay-note { display: block; margin-top: 6px; font-size: 12px; color: var(--ink-2); white-space: normal; }
+.pay-note a { font-weight: 500; }
+form.pay { margin-top: 8px; }
+.btn.small { min-height: 32px; padding: 0 12px; font-size: 13px; }
+.near-part { display: grid; gap: 12px; min-width: 0; }
+.near-part > .done-line { margin: 0; }
+.sheet.table > .paid-line { padding: 4px 24px 16px; margin: 0; font-size: 14px; }
+.sheet.table.near > .paid-line + table th { border-top: 1px solid var(--rule); }
 .state ~ .fields { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px 24px; }
 .state ~ .fields + .fields { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--rule); }
 `;
@@ -506,6 +514,7 @@ function review(): string {
 .done-line .btn:focus-visible { outline-color: #9FD8C1; }
 .q-detail .undo, .q-detail .undo-none, .q-detail .to-job-line { margin: -16px 0 0; }
 .to-job-line { font-size: 14px; font-weight: 500; }
+.q-detail .to-document-line { margin: -16px 0 0; font-size: 14px; font-weight: 500; }
 .undo-none { font-size: 14px; color: var(--ink-2); }
 .q-detail .question { font-size: 22px; line-height: 1.3; overflow-wrap: anywhere; }
 .q-section { display: grid; gap: 12px; min-width: 0; }
@@ -657,6 +666,7 @@ function narrow(): string {
   .sheet.table { padding: 0; }
   .sheet.table > h2 { padding: 16px 16px 0; }
   .sheet.table > .note { padding: 0 16px 16px; }
+  .sheet.table > .paid-line { padding: 4px 16px 16px; }
   .file { padding: 12px; }
   .period { justify-items: start; }
   .seg a { padding: 0 9px; }

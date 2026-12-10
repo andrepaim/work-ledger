@@ -2,10 +2,10 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import { accepted, type Outcome, refused } from "../core/outcome.ts";
 import type { Response } from "./respond.ts";
 
-// A form sent with POST from the application's own page: a decision of A conferir, or a person registered from an entry
-// of Pessoas. Both are taken only from that page, told by the headers the browser sends and by the secret of this run
-// the form carries, and are small forms, under the id of the page's request. This module only works out answers: the
-// server reads the headers and the body.
+// A form sent with POST from the application's own page: a decision of A conferir, a person registered from an entry
+// of Pessoas, or a payment of a document said from its page. Each is taken only from that page, told by the headers the
+// browser sends and by the secret of this run the form carries (`form-fields.ts`), and is a small form, under the id of
+// the page's request. This module only works out answers: the server reads the headers and the body.
 
 const plain = "text/plain; charset=utf-8";
 

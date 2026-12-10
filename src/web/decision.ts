@@ -1,5 +1,6 @@
 import { appearancesOf } from "../core/appearances.ts";
 import { accepted, type Outcome, refused } from "../core/outcome.ts";
+import { type PayAgainRefusal, payAgainRefusal } from "../core/pay.ts";
 import { type Command, decide, type Proposal, type ProposalRefusal } from "../core/proposals.ts";
 import { questionOf } from "../core/review.ts";
 import { waitingKindOf, waits } from "../core/waiting.ts";
@@ -67,18 +68,22 @@ export function askedOf(posted: Posted, secret: string, at: string): Outcome<Ask
 
 /**
  * Why a decision was not taken, with the records as they are kept: no proposal has the code; the proposal is not one
- * this screen can decide; or the engine refused the decision, and why.
+ * this screen can decide; the engine refused the decision, and why; or confirming a payment of a document again would
+ * break what paying a document holds, and how.
  */
 export type NotDecided = { readonly records: Records } & (
   | { readonly reason: "unknown" }
   | { readonly reason: "undecidable"; readonly proposal: Proposal }
   | { readonly reason: "refused"; readonly proposal: Proposal; readonly refusal: ProposalRefusal }
+  | { readonly reason: "paid-again"; readonly proposal: Proposal; readonly refusal: PayAgainRefusal }
 );
 
 /**
  * The records after the decision `asked` on `records`, taken by the owner as `decide` takes it, an undo too, on the
  * first proposal, in the order kept, whose code is the one asked, by its id; or, changing nothing, why it was not
- * taken. Only a proposal that this screen can decide, an item or who is who, is decided or undone.
+ * taken. Only a proposal that this screen can decide, an item, who is who or a payment of a document, is decided or
+ * undone; a payment of a document that waits again after an undo is confirmed only when `payAgainRefusal` does not
+ * refuse it on the records as they are.
  */
 export function decided(records: Records, asked: Asked): Outcome<Records, NotDecided> {
   const proposal = proposalCoded(records.proposals, asked.code);
@@ -92,16 +97,21 @@ export function decided(records: Records, asked: Asked): Outcome<Records, NotDec
   const { id, expectedVersion, action, at } = asked;
   const command: Command = { id, proposal: proposal.id, expectedVersion, author: "owner", at, action };
   const outcome = decide(records, command);
-  return outcome.ok
+  if (!outcome.ok) {
+    return refused({ records, reason: "refused", proposal, refusal: outcome.refusal });
+  }
+  const broken = action === "confirm" ? payAgainRefusal(records, proposal) : undefined;
+  return broken === undefined
     ? accepted({ ...records, ...outcome.value })
-    : refused({ records, reason: "refused", proposal, refusal: outcome.refusal });
+    : refused({ records, reason: "paid-again", proposal, refusal: broken });
 }
 
 /**
  * The answer to a decision: once taken, or when its id was taken already, `303 See Other`, naming the proposal decided:
  * after an undo, to the proposal itself, listed as asked for when that still lists it, else with every kind; after any
  * other, to A conferir showing the proposal that follows it in the list asked for. When it was not taken, the page not
- * found for an unknown proposal, else `409` with A conferir showing the proposal as it is kept, and why it was refused.
+ * found for an unknown proposal, else `409` with A conferir showing the proposal as it is kept, and why it was refused,
+ * a payment of a document not confirmed again being said as what it asks not recorded.
  */
 export function decisionAnswer(outcome: Outcome<Records, NotDecided>, asked: Asked, view: View): Response {
   if (outcome.ok) {
@@ -113,7 +123,12 @@ export function decisionAnswer(outcome: Outcome<Records, NotDecided>, asked: Ask
   if (why.reason === "unknown") {
     return notFound(frame);
   }
-  const alert = why.reason === "refused" ? alertOf(why.proposal, why.refusal, asked.action) : undefined;
+  const alert =
+    why.reason === "refused"
+      ? alertOf(why.proposal, why.refusal, asked.action)
+      : why.reason === "paid-again"
+        ? notRecorded
+        : undefined;
   const review = { filter: asked.filter, shown: why.proposal, done: undefined, alert };
   return page(frame, reviewPage(why.records, review, view.keys), 409);
 }
@@ -167,9 +182,13 @@ function alertOf(proposal: Proposal, refusal: ProposalRefusal, action: FormActio
     case "not-allowed":
       return "Esta proposta já tinha sido deixada para depois.";
     default:
-      return "Não foi possível registrar o que esta proposta pede. Nada foi alterado. Se ela não vale mais, recuse.";
+      return notRecorded;
   }
 }
+
+/** What the page says of a proposal whose changes could not be recorded. */
+const notRecorded =
+  "Não foi possível registrar o que esta proposta pede. Nada foi alterado. Se ela não vale mais, recuse.";
 
 /** What the page says of a proposal that changed while the page that sent the decision showed it. */
 const changedMeanwhile = "Esta proposta mudou enquanto você olhava. Confira de novo antes de decidir.";

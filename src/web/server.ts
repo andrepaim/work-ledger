@@ -8,6 +8,7 @@ import type { Store } from "../store/store.ts";
 import { askedOf, decided, decisionAnswer, decisionAt } from "./decision.ts";
 import type { Fonts } from "./fonts.ts";
 import { bodyLimit, refusedUnread, tooLarge } from "./own-form.ts";
+import { paid, payingOf, paymentAnswer, paymentAt } from "./payment.ts";
 import { registered, registeringOf, registrationAnswer, registrationAt } from "./registration.ts";
 import { type FileReader, type Response, respond, type View } from "./respond.ts";
 
@@ -37,8 +38,8 @@ const plain = "text/plain; charset=utf-8";
 
 /**
  * Serves the records of `store` as `options.business` sees them, and the kept files `options.file` reads, on the
- * loopback address only, and takes the decisions of A conferir and the people registered from Pessoas sent from its own
- * pages. A `port` of 0 takes any free port; `url` says which.
+ * loopback address only, and takes the decisions of A conferir, the people registered from Pessoas and the payments
+ * of documents said from their pages, sent from its own pages. A `port` of 0 takes any free port; `url` says which.
  */
 export function serve(store: Store, options: ServeOptions): Promise<Running> {
   const secret = options.secret ?? randomBytes(32).toString("hex");
@@ -94,9 +95,9 @@ function headersOf(answer: Response): Readonly<Record<string, string>> {
 
 /**
  * Answers only a request addressed to this application by its own name. A page of another site that points a name
- * of its own at this machine is refused before anything is read. A POST to a proposal's address is a decision, and one
- * to an entry's address of Pessoas a registration; every other request is answered by `respond`, which refuses all but
- * a GET.
+ * of its own at this machine is refused before anything is read. A POST to a proposal's address is a decision, one to
+ * an entry's address of Pessoas a registration, and one to a document's address a payment; every other request is
+ * answered by `respond`, which refuses all but a GET.
  */
 async function answerTo(
   request: IncomingMessage,
@@ -130,7 +131,8 @@ async function answerTo(
 
 /**
  * What takes the form of a POST to `path`, with the query `query`, at the instant `at`, if anything does: a decision on
- * the proposal whose code follows `/conferir/`, or the registration of the entry whose code follows `/pessoas/`. Each
+ * the proposal whose code follows `/conferir/`, the registration of the entry whose code follows `/pessoas/`, or the
+ * payment of the document whose hash follows `/documentos/`. Each
  * reads its form, refused when it is not this page's or is malformed, and only then is taken, in one transaction of the
  * store that reads, takes and writes.
  */
@@ -140,7 +142,7 @@ function takenAt(
   at: string,
   store: Store,
   view: View,
-): ((body: Uint8Array) => Response) | undefined {
+): ((body: Uint8Array) => Response | Promise<Response>) | undefined {
   const decision = decisionAt(path);
   if (decision !== undefined) {
     return (body) => {
@@ -155,16 +157,29 @@ function takenAt(
     };
   }
   const entry = registrationAt(path);
-  return entry === undefined
+  if (entry !== undefined) {
+    return (body) => {
+      const form = registeringOf({ code: entry, body }, view.keys.secret, at);
+      return form.ok
+        ? registrationAnswer(
+            store.change((records) => registered(records, form.value)),
+            form.value,
+            view,
+            query,
+          )
+        : form.refusal;
+    };
+  }
+  const document = paymentAt(path);
+  return document === undefined
     ? undefined
     : (body) => {
-        const form = registeringOf({ code: entry, body }, view.keys.secret, at);
+        const form = payingOf({ hash: document, body }, view.keys.secret, at);
         return form.ok
-          ? registrationAnswer(
-              store.change((records) => registered(records, form.value)),
+          ? paymentAnswer(
+              store.change((records) => paid(records, form.value)),
               form.value,
               view,
-              query,
             )
           : form.refusal;
       };
@@ -178,7 +193,7 @@ function takenAt(
 async function postAnswerTo(
   request: IncomingMessage,
   host: string,
-  take: (body: Uint8Array) => Response,
+  take: (body: Uint8Array) => Response | Promise<Response>,
 ): Promise<Response> {
   const { origin, "sec-fetch-site": fetchSite, "content-type": contentType } = request.headers;
   const unread = refusedUnread({ host, origin, fetchSite, contentType });
@@ -186,7 +201,7 @@ async function postAnswerTo(
     return unread;
   }
   const body = await bodyOf(request);
-  return body === undefined ? tooLarge : take(body);
+  return body === undefined ? tooLarge : await take(body);
 }
 
 /**

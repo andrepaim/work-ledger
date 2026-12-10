@@ -9,7 +9,18 @@ import { stylesheet } from "../../src/web/stylesheet.ts";
 import { allocation, bought, owed, paid, reais, weekMovements } from "../core/support.ts";
 import { perTest } from "../per-test.ts";
 import { bankOf, invented, week } from "./money-support.ts";
-import { codeOf, contents, friday, holding, itemProposal, keys, mainOf, png, proposedItem } from "./support.ts";
+import {
+  codeOf,
+  contents,
+  friday,
+  holding,
+  itemProposal,
+  keys,
+  mainOf,
+  png,
+  proposedItem,
+  walkTimeout,
+} from "./support.ts";
 
 // A conferir over the invented Friday: its files, what reading them gave, the bank's invented week, and proposals of
 // every kind and form made of invented names, numbers and changes.
@@ -790,26 +801,30 @@ async function everyPageOf(records: Records, starts: readonly string[]): Promise
 }
 
 describe("accept-no-raw-ids-on-screen: no page shows the id of a proposal, a person or a chat's sender, or the key of an entry, as text", () => {
-  it("shows none on any page there is, those of every proposal and of every entry of Pessoas included", async () => {
-    const records = nameless();
-    const starts = ["/conferir?tipo=decididas", ...records.proposals.map(({ id }) => at(id))];
-    const pages = await everyPageOf(records, starts);
+  it(
+    "shows none on any page there is, those of every proposal and of every entry of Pessoas included",
+    async () => {
+      const records = nameless();
+      const starts = ["/conferir?tipo=decididas", ...records.proposals.map(({ id }) => at(id))];
+      const pages = await everyPageOf(records, starts);
 
-    expect([...pages.keys()].filter((address) => address.startsWith("/pessoas/")).length).toBeGreaterThan(4);
-    expect([...pages.keys()].filter((address) => address.startsWith("/documentos/")).length).toBeGreaterThan(4);
-    expect([...pages.keys()]).toContain(`/documentos/${contents.gravel}#no-banco`);
-    expect(pages.get("/dinheiro?periodo=total")).toContain(
-      `Parece com: <a href="/documentos/${contents.late}#no-banco">`,
-    );
-    for (const [address, body] of pages) {
-      const text = body.replace(/<[^>]*>/g, " ");
+      expect([...pages.keys()].filter((address) => address.startsWith("/pessoas/")).length).toBeGreaterThan(4);
+      expect([...pages.keys()].filter((address) => address.startsWith("/documentos/")).length).toBeGreaterThan(4);
+      expect([...pages.keys()]).toContain(`/documentos/${contents.gravel}#no-banco`);
+      expect(pages.get("/dinheiro?periodo=total")).toContain(
+        `Parece com: <a href="/documentos/${contents.late}#no-banco">`,
+      );
+      for (const [address, body] of pages) {
+        const text = body.replace(/<[^>]*>/g, " ");
 
-      expect([address, text]).not.toEqual([
-        address,
-        expect.stringMatching(/person:|who-is-who:|item-proposal:|relink:|whatsapp|5500000000|[pna]:\{/),
-      ]);
-    }
-  });
+        expect([address, text]).not.toEqual([
+          address,
+          expect.stringMatching(/person:|who-is-who:|item-proposal:|relink:|whatsapp|5500000000|[pna]:\{/),
+        ]);
+      }
+    },
+    walkTimeout,
+  );
 
   it("names a sender with no name by the person recorded with their id, else as one with no name", async () => {
     const records = nameless();

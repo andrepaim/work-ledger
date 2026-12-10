@@ -9,6 +9,7 @@ import { type Identifier, nameKey } from "../../src/core/people.ts";
 import type { Change, Proposal } from "../../src/core/proposals.ts";
 import type { Records } from "../../src/store/rows.ts";
 import { askedOf, decided, decisionAnswer } from "../../src/web/decision.ts";
+import { paid, payingOf, paymentAnswer } from "../../src/web/payment.ts";
 import { registered, registeringOf, registrationAnswer } from "../../src/web/registration.ts";
 import { type Response, respond, type View } from "../../src/web/respond.ts";
 import { fetchedFile } from "../core/conversation-support.ts";
@@ -28,6 +29,7 @@ import {
   readingOf,
   recordsOf,
   sand,
+  walkTimeout,
 } from "./support.ts";
 
 // The addresses the application writes, over invented records whose names, job names, identifiers and ids are any
@@ -134,6 +136,7 @@ function recordsHolding(texts: Texts): Records {
       invented("t-1", { counterparty: texts.counterparty }),
       invented("t-2", { counterparty: texts.counterparty, amount: centavos(480_00), date: "2026-01-11T15:00:00.000Z" }),
       invented("t-3", { counterparty: texts.shop }),
+      invented("t-4", { counterparty: texts.shop, amount: centavos(480_00), date: "2026-01-11T18:00:00.000Z" }),
     ]),
     people: [
       { id: texts.personId, name: texts.personName, identifiers: [chat(texts.sender), tax(personTax)] },
@@ -164,14 +167,23 @@ const addressesIn = (page: string) =>
 const followed = (address: string) =>
   /^\/(\?|$)|^\/(conferir|pessoas|obras|documentos|dinheiro)(\/|\?|$)/.test(address);
 
-/** A form sent with POST: its address, its version and the value of each of its buttons. */
-type Posted = { readonly action: string; readonly version: string; readonly buttons: readonly string[] };
+/**
+ * A form sent with POST: its address, its version, the value of each of its buttons, and the movement it names, if it
+ * names one.
+ */
+type Posted = {
+  readonly action: string;
+  readonly version: string;
+  readonly buttons: readonly string[];
+  readonly movement: string | undefined;
+};
 
 const postedIn = (page: string): readonly Posted[] =>
   [...page.matchAll(/<form class="[^"]*" method="post" action="([^"]*)">(.*?)<\/form>/g)].map((match) => ({
     action: String(match[1]),
     version: String(/name="versao" value="([^"]*)"/.exec(String(match[2]))?.[1]),
     buttons: [...String(match[2]).matchAll(/<button [^>]*value="([^"]*)"/g)].map((button) => String(button[1])),
+    movement: /name="movimento" value="([^"]*)"/.exec(String(match[2]))?.[1],
   }));
 
 /** What a walk saw: every page by its address, and every address written, with the records it was written from. */
@@ -194,8 +206,9 @@ async function walk(records: Records, view: View, starts: readonly string[], see
 /**
  * Every address the application writes for `records`: in every page reachable from Hoje, from the list of what was
  * decided and from the address of every proposal; for every form of A conferir and each of its buttons, in the
- * redirect the decision is answered with and in the page it sends the browser to, or in the page that refuses it; and
- * for every form that registers an entry of Pessoas, sent with a name and with none, the same.
+ * redirect the decision is answered with and in the page it sends the browser to, or in the page that refuses it; for
+ * every form that registers an entry of Pessoas, sent with a name and with none, the same; and for every form that says
+ * a movement paid a document, the same.
  */
 async function everyAddress(texts: Texts): Promise<Seen> {
   const records = recordsHolding(texts);
@@ -210,11 +223,14 @@ async function everyAddress(texts: Texts): Promise<Seen> {
       await register(records, view, action, nome, seen);
     }
   }
-  for (const { action, version, buttons } of forms) {
+  for (const { action, movement } of forms.filter((form) => form.action.startsWith("/documentos/"))) {
+    await pay(records, view, action, String(movement), seen);
+  }
+  for (const { action, version, buttons, movement } of forms) {
     for (const button of buttons) {
       if (!sent.has(`${action} ${button}`)) {
         sent.add(`${action} ${button}`);
-        await decide(records, view, { action, version, buttons: [button] }, seen);
+        await decide(records, view, { action, version, buttons: [button], movement }, seen);
       }
     }
   }
@@ -235,6 +251,34 @@ async function register(records: Records, view: View, action: string, nome: stri
   }
   const outcome = registered(records, asked.value);
   const answer = registrationAnswer(outcome, asked.value, view, "");
+  const after = outcome.ok ? outcome.value : records;
+  if (answer.location === undefined) {
+    seen.written.push(...addressesIn(String(answer.body)).map((address) => ({ address, records: after })));
+    return;
+  }
+  seen.written.push({ address: answer.location, records: after });
+  const page = String((await get(after, view, answer.location)).body);
+  seen.written.push(...addressesIn(page).map((address) => ({ address, records: after })));
+}
+
+/** The payment the form sent to `action` asks of `movement`, as the server takes it, and the page its answer sends the browser to, adding to `seen`. */
+async function pay(records: Records, view: View, action: string, movement: string, seen: Seen): Promise<void> {
+  const body = new URLSearchParams({
+    pedido: `pedido-${seen.written.length}`,
+    chave: keys.secret,
+    movimento: movement,
+  });
+  const asked = payingOf(
+    { hash: String(action.split("#")[0]).slice("/documentos/".length), body: new TextEncoder().encode(String(body)) },
+    keys.secret,
+    at,
+  );
+  expect(asked.ok).toBe(true);
+  if (!asked.ok) {
+    return;
+  }
+  const outcome = paid(records, asked.value);
+  const answer = await paymentAnswer(outcome, asked.value, view);
   const after = outcome.ok ? outcome.value : records;
   if (answer.location === undefined) {
     seen.written.push(...addressesIn(String(answer.body)).map((address) => ({ address, records: after })));
@@ -305,7 +349,7 @@ const parameters = [
 ].join("|");
 
 const shape = new RegExp(
-  `^(?:#conteudo|/estilo\\.css|(?:${paths.join("|")})(?:\\?(?:${parameters})(?:&(?:${parameters}))*)?)$`,
+  `^(?:#conteudo|/estilo\\.css|/documentos/[0-9a-f]{64}\\?feito=pago#no-banco|(?:${paths.join("|")})(?:\\?(?:${parameters})(?:&(?:${parameters}))*)?)$`,
 );
 
 /** The codes `records` give: of each proposal's id, of each entry's key, and of each job's name. */
@@ -413,43 +457,48 @@ function check(seen: Seen, texts: Texts): void {
 }
 
 describe("accept-addresses-hold-no-names: every address the application writes is of a fixed shape and holds no name", () => {
-  it("writes, for invented records, links to every list, entry, job, proposal and document, and redirects after every decision", async () => {
-    const seen = await everyAddress(plainTexts());
-    const quoteItem = `item-proposal:${contents.quote}`;
-    const sandItem = `item-proposal:${contents.sand}`;
-    const addresses = seen.written.map(({ address }) => address);
-    const lists = ["conferir", "pessoas", "obras", "documentos"];
+  it(
+    "writes, for invented records, links to every list, entry, job, proposal and document, and redirects after every decision",
+    async () => {
+      const seen = await everyAddress(plainTexts());
+      const quoteItem = `item-proposal:${contents.quote}`;
+      const sandItem = `item-proposal:${contents.sand}`;
+      const addresses = seen.written.map(({ address }) => address);
+      const lists = ["conferir", "pessoas", "obras", "documentos"];
 
-    for (const list of lists) {
-      expect([list, addresses.some((address) => address.startsWith(`/${list}/`))]).toEqual([list, true]);
-    }
-    expect(addresses).toEqual(
-      expect.arrayContaining([
-        `/obras/${codeOf("Obra & Cia / 2 ?#%")}`,
-        `/obras/${codeOf("Reforma da cozinha")}`,
-        `/conferir/${codeOf(quoteItem)}?tipo=itens`,
-        `/conferir/${codeOf('who-is-who:"nova"/?#')}?feito=${codeOf(quoteItem)}`,
-        `/conferir/${codeOf(sandItem)}?tipo=decididas`,
-        `/conferir/${codeOf(sandItem)}?feito=${codeOf(sandItem)}`,
-        `/conferir/${codeOf("who-is-who:recusada")}?feito=${codeOf("who-is-who:recusada")}`,
-        `/pessoas/${codeOf("p:person:marina")}`,
-        `/pessoas/${codeOf('n:{"kind":"name","value":"cliente inventado"}')}?periodo=semana`,
-        `/documentos/${contents.gravel}#no-banco`,
-        `/pessoas/${codeOf('p:person:{"kind":"name","value":"mercado cia 3"}')}?feito=registrada`,
-      ]),
-    );
-    expect(seen.pages.get("/dinheiro?periodo=total")).toContain(
-      `Parece com: <a href="/documentos/${contents.gravel}#no-banco">`,
-    );
-    expect(
-      [...seen.pages].filter(
-        ([address, page]) => address.startsWith("/pessoas/") && page.includes("Parece com: <a href="),
-      ).length,
-    ).toBeGreaterThan(0);
-    expect(addresses.filter((address) => address.includes("feito=")).length).toBeGreaterThan(5);
-    expect(addresses.filter((address) => address.startsWith("/obras/")).length).toBeGreaterThan(5);
-    check(seen, plainTexts());
-  });
+      for (const list of lists) {
+        expect([list, addresses.some((address) => address.startsWith(`/${list}/`))]).toEqual([list, true]);
+      }
+      expect(addresses).toEqual(
+        expect.arrayContaining([
+          `/obras/${codeOf("Obra & Cia / 2 ?#%")}`,
+          `/obras/${codeOf("Reforma da cozinha")}`,
+          `/conferir/${codeOf(quoteItem)}?tipo=itens`,
+          `/conferir/${codeOf('who-is-who:"nova"/?#')}?feito=${codeOf(quoteItem)}`,
+          `/conferir/${codeOf(sandItem)}?tipo=decididas`,
+          `/conferir/${codeOf(sandItem)}?feito=${codeOf(sandItem)}`,
+          `/conferir/${codeOf("who-is-who:recusada")}?feito=${codeOf("who-is-who:recusada")}`,
+          `/pessoas/${codeOf("p:person:marina")}`,
+          `/pessoas/${codeOf('n:{"kind":"name","value":"cliente inventado"}')}?periodo=semana`,
+          `/documentos/${contents.gravel}#no-banco`,
+          `/pessoas/${codeOf('p:person:{"kind":"name","value":"mercado cia 3"}')}?feito=registrada`,
+          `/documentos/${contents.gravel}?feito=pago#no-banco`,
+        ]),
+      );
+      expect(seen.pages.get("/dinheiro?periodo=total")).toContain(
+        `Parece com: <a href="/documentos/${contents.gravel}#no-banco">`,
+      );
+      expect(
+        [...seen.pages].filter(
+          ([address, page]) => address.startsWith("/pessoas/") && page.includes("Parece com: <a href="),
+        ).length,
+      ).toBeGreaterThan(0);
+      expect(addresses.filter((address) => address.includes("feito=")).length).toBeGreaterThan(5);
+      expect(addresses.filter((address) => address.startsWith("/obras/")).length).toBeGreaterThan(5);
+      check(seen, plainTexts());
+    },
+    walkTimeout,
+  );
 
   it("writes in a link, a form's action and a redirect only the fixed shapes, each code the one of what it names, and no name, job, identifier or id, for any texts", async () => {
     await fc.assert(

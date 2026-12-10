@@ -4,12 +4,14 @@ import { type Action, type Proposal, type ProposalRefusal, proposalChart, undoRe
 import { type Decision, decisionOf, type Question, questionOf, waitingQuestions } from "../core/review.ts";
 import { type WaitingKind, waitingKinds } from "../core/waiting.ts";
 import type { Records } from "../store/rows.ts";
+import { documentPath, nearPlace } from "./document-bank.ts";
 import { documentsOf } from "./documents.ts";
+import { type FormKeys, hiddenField, requestFields } from "./form-fields.ts";
 import { formatInstant, writtenAtUtc } from "./format.ts";
-import { escapeHtml, icon } from "./markup.ts";
+import { icon } from "./markup.ts";
 import { jobPath } from "./pages.ts";
 import { proposalCode, proposalCoded, type ReviewFilter, reviewAddress } from "./review-query.ts";
-import { answerWords, detailWords, kindIcons, mutedWords, questionWords } from "./review-questions.ts";
+import { answerWords, detailWords, kindIcons, mutedWords, paidWords, questionWords } from "./review-questions.ts";
 import type { Page } from "./shell.ts";
 
 // A conferir, the queue of what waits for the owner's decision, in Portuguese: every proposal that waits, as a question,
@@ -40,9 +42,6 @@ export const undoAction = ["desfazer", "undo"] as const satisfies readonly [stri
 
 /** An action a button of this screen takes. */
 export type FormAction = (typeof formActions)[number][1] | (typeof undoAction)[1];
-
-/** What the form of a page carries for the server to know it: the secret of this run, and the id of the decision. */
-export type FormKeys = { readonly secret: string; readonly decisionId: string };
 
 /**
  * What a page of A conferir shows of `records`: what it lists, a kind of decision that waits, every kind that waits, or
@@ -85,7 +84,8 @@ export function reviewPage(records: Records, review: Review, keys: FormKeys): Pa
       ? `<div class="empty-state">${icon("done")}<p class="title">Nada a conferir.</p></div>`
       : '<div class="empty-state"><p><span class="title">Nada deste tipo a conferir.</span> ' +
         `<a href="${reviewAddress(undefined)}">Ver todas</a></p></div>`;
-  const list = listed.length === 0 ? empty : `<ol>${listed.map((each) => row(each, filter, detailed)).join("")}</ol>`;
+  const list =
+    listed.length === 0 ? empty : `<ol>${listed.map((each) => row(records, each, filter, detailed)).join("")}</ol>`;
   const label = filter === "decided" ? "Decisões tomadas" : "Decisões que esperam";
   const body =
     detailed === undefined
@@ -160,15 +160,30 @@ function chips(
 const later = '<span class="tag">deixada para depois</span>';
 
 /**
+ * What `proposal` asks, as its row, its heading and the line of what was just decided say it: for a payment of a
+ * document confirmed, what it recorded (`paidWords`), as `records` keep its movement; else its question.
+ */
+function headingOf(records: Records, proposal: Proposal, question: Question): string {
+  return proposal.state === "confirmed" && question.as === "payment"
+    ? paidWords(question, records.bank)
+    : questionWords(question);
+}
+
+/**
  * A proposal in the list: a link to itself, keeping the filter, marked when it is the one in the detail, and tagged
  * when it was left for later.
  */
-function row({ proposal, question, muted }: Listed, filter: ReviewFilter | undefined, detailed: Proposal | undefined) {
+function row(
+  records: Records,
+  { proposal, question, muted }: Listed,
+  filter: ReviewFilter | undefined,
+  detailed: Proposal | undefined,
+) {
   const current = proposal.id === detailed?.id ? ' aria-current="true"' : "";
   return (
     `<li><a class="q-item" href="${reviewAddress(filter, proposalCode(proposal))}"${current}>` +
     `<span class="kind-ic">${icon(kindIcons[question.kind])}</span><span class="q-text">` +
-    `<span class="qq">${questionWords(question)}</span><span class="qm">${muted}</span>` +
+    `<span class="qq">${headingOf(records, proposal, question)}</span><span class="qm">${muted}</span>` +
     `${proposal.state === "pending" ? later : ""}</span></a></li>`
   );
 }
@@ -194,11 +209,11 @@ function detail(
         `${detailWords(question, documentsOf(records), records.bank)}${bar(proposal, question, review.filter, keys)}`
       : `<p class="decided-line">Já decidida: ${howDecided(decision)}</p>` +
         `${seenInJob(records, proposal, question, (link) => `<p class="to-job-line">${link}</p>`)}` +
-        `${undoPart(records, proposal, question, review.filter, keys)}`;
+        `${seenInDocument(question)}${undoPart(records, proposal, question, review.filter, keys)}`;
   const alert = review.alert === undefined ? "" : `<p class="alert" role="alert">${review.alert}</p>`;
   return (
     `<section class="q-detail" aria-labelledby="pergunta">${alert}<h2 class="question" id="pergunta">` +
-    `${questionWords(question)}</h2>${rest}</section>`
+    `${headingOf(records, proposal, question)}</h2>${rest}</section>`
   );
 }
 
@@ -244,19 +259,9 @@ function undoPart(
   return why === undefined ? undoForm(proposal, filter, keys) : `<p class="undo-none">${why}</p>`;
 }
 
-/** A hidden field of a form, named `name`, holding `value`. */
-function hidden(name: string, value: string): string {
-  return `<input type="hidden" name="${name}" value="${escapeHtml(value)}">`;
-}
-
-/** The hidden fields every form of the application carries: the id of its request and the secret of this run. */
-export function requestFields(keys: FormKeys): string {
-  return `${hidden("pedido", keys.decisionId)}${hidden("chave", keys.secret)}`;
-}
-
 /** The hidden fields of a form of `proposal`: the version shown, then those of every form (`requestFields`). */
 function hiddenFields(proposal: Proposal, keys: FormKeys): string {
-  return `${hidden("versao", String(proposal.version))}${requestFields(keys)}`;
+  return `${hiddenField("versao", String(proposal.version))}${requestFields(keys)}`;
 }
 
 /** A form sent to the proposal's own address, keeping the filter, with its hidden fields and then `buttons`. */
@@ -335,7 +340,7 @@ function doneLine(records: Records, appearances: readonly Appearance[], review: 
   const undo = whyNotUndone(records, proposal, question) === undefined ? undoForm(proposal, review.filter, keys) : "";
   return (
     `<div class="done-line" role="status">${icon("done")}<span>${said}</span> ` +
-    `<a href="${reviewAddress(review.filter, proposalCode(proposal))}">${questionWords(question)}</a>` +
+    `<a href="${reviewAddress(review.filter, proposalCode(proposal))}">${headingOf(records, proposal, question)}</a>` +
     `${seenInJob(records, proposal, question, (link) => ` ${link}`)}${undo}</div>`
   );
 }
@@ -350,6 +355,16 @@ function seenInJob(records: Records, proposal: Proposal, question: Question, pla
       ? records.ledger.items.find(({ id }) => id === question.item.id)
       : undefined;
   return item === undefined ? "" : placed(`<a class="to-job" href="${jobPath(item.job)}">Ver na obra</a>`);
+}
+
+/**
+ * Under a decided payment of a document, a link to the document's section of the bank, where it shows as paid or
+ * not; nothing for any other proposal.
+ */
+function seenInDocument(question: Question): string {
+  return question.as === "payment"
+    ? `<p class="to-document-line"><a href="${documentPath(question.document)}#${nearPlace}">Ver o documento</a></p>`
+    : "";
 }
 
 /** `words` ended with a full stop, unless they end with one already, as a name such as `Marina L.` does. */

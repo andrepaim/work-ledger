@@ -20,7 +20,18 @@ import {
   streetKeys,
   twoDepots,
 } from "./registration-support.ts";
-import { codeOf, contents, holding, kept, keys, mainOf, quote, readingOf, withoutIcons } from "./support.ts";
+import {
+  codeOf,
+  contents,
+  holding,
+  kept,
+  keys,
+  mainOf,
+  quote,
+  readingOf,
+  walkTimeout,
+  withoutIcons,
+} from "./support.ts";
 
 // Registering an entry of Pessoas as a person, worked out without a socket, on an invented street. Every name, number,
 // id and request is invented.
@@ -456,26 +467,30 @@ describe("accept-register-only-from-own-page: a registration is a small form fro
 });
 
 describe("accept-no-raw-ids-on-screen: no page of a registration shows its proposal's id, the person's or an entry's key", () => {
-  it("shows none on the person's page, the decision's, the list of what was decided, and once undone the question and the entry's page", async () => {
-    const { after } = register(streetKeys.quiet, street(), { nome: "Vizinha" });
-    const undone = decided(after, undo("registered:pedido-1", 2));
-    const person = `/pessoas/${codeOf(`p:${personIdOf(streetKeys.quiet)}`)}`;
-    const decision = `/conferir/${codeOf("registered:pedido-1")}`;
-    const pages = [
-      await get(`${person}?feito=registrada`, after),
-      await get(decision, after),
-      await get("/conferir?tipo=decididas", after),
-      await get("/pessoas", after),
-      await get(decision, undone.ok ? undone.value : after),
-      await get(entryAt(streetKeys.quiet), undone.ok ? undone.value : after),
-    ];
+  it(
+    "shows none on the person's page, the decision's, the list of what was decided, and once undone the question and the entry's page",
+    async () => {
+      const { after } = register(streetKeys.quiet, street(), { nome: "Vizinha" });
+      const undone = decided(after, undo("registered:pedido-1", 2));
+      const person = `/pessoas/${codeOf(`p:${personIdOf(streetKeys.quiet)}`)}`;
+      const decision = `/conferir/${codeOf("registered:pedido-1")}`;
+      const pages = [
+        await get(`${person}?feito=registrada`, after),
+        await get(decision, after),
+        await get("/conferir?tipo=decididas", after),
+        await get("/pessoas", after),
+        await get(decision, undone.ok ? undone.value : after),
+        await get(entryAt(streetKeys.quiet), undone.ok ? undone.value : after),
+      ];
 
-    expect(pages.map(({ status }) => status)).toEqual([200, 200, 200, 200, 200, 200]);
-    for (const { body } of pages) {
-      expect(String(body).replace(/<[^>]*>/g, " ")).not.toMatch(
-        /person:|registered:|pedido-|[pna]:\{|whatsapp|5500000000/,
-      );
-    }
-    expect(String(pages[0]?.body)).toContain("Registrada.");
-  });
+      expect(pages.map(({ status }) => status)).toEqual([200, 200, 200, 200, 200, 200]);
+      for (const { body } of pages) {
+        expect(String(body).replace(/<[^>]*>/g, " ")).not.toMatch(
+          /person:|registered:|pedido-|[pna]:\{|whatsapp|5500000000/,
+        );
+      }
+      expect(String(pages[0]?.body)).toContain("Registrada.");
+    },
+    walkTimeout,
+  );
 });

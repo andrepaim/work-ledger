@@ -587,13 +587,16 @@ describe("accept-pages-show-text-as-text: what a bank movement holds is shown on
     expect(page).toContain(
       `<td class="who" role="cell">${written}</td><td class="desc" role="cell">&quot;&gt;&lt;iframe ` +
         "src=&quot;//elsewhere.example&quot;&gt;" +
-        '<span class="bank-text">&lt;img src=x onerror=alert(1)&gt;</span><span class="near">3 dias antes</span></td>',
+        '<span class="bank-text">&lt;img src=x onerror=alert(1)&gt;</span><span class="near">3 dias antes</span>' +
+        `<span class="pay-note">Registra também ${written} em Pessoas.</span><form class="pay"`,
     );
     expect(page).not.toMatch(/<script|<img src=x|<iframe src="\/\//);
   });
 
   it("shows any text of a movement near the document as itself, only in the content of an element, leaving the page's markup as it is", async () => {
-    const neutral = await nearPageOf({ counterparty: "x", description: "y", bankDescription: "z" });
+    // A counterparty with no letter or digit names nobody: no button then, only why, as for a neutral one of the same.
+    const named = await nearPageOf({ counterparty: "x", description: "y", bankDescription: "z" });
+    const unnamed = await nearPageOf({ counterparty: "-", description: "y", bankDescription: "z" });
     const texts = fc
       .record({ counterparty: someText(200), description: someText(200), bankDescription: someText(200) })
       .filter(({ description, bankDescription }) => description !== bankDescription);
@@ -601,6 +604,7 @@ describe("accept-pages-show-text-as-text: what a bank movement holds is shown on
     await fc.assert(
       fc.asyncProperty(texts, async (bankTexts) => {
         const page = await nearPageOf(bankTexts);
+        const neutral = nameKey(bankTexts.counterparty) === undefined ? unnamed : named;
 
         expect(tagsOf(page)).toEqual(tagsOf(neutral));
         for (const text of Object.values(bankTexts)) {

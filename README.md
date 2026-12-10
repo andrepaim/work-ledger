@@ -165,10 +165,10 @@ them the buttons that answer it: an item read from a receipt and who is who can 
 or left for later there, and any other proposal says it cannot be decided there yet. Such a decision can be undone
 from the line that says what was just decided or from the proposal's page, found under the chip *Decididas*, which
 lists what was decided, the latest first: *Desfazer* takes back what the decision recorded and puts the question back
-in the queue, unless something recorded since rests on it, which the page then says. A decision, an undo among them, and
-a registration from *Pessoas* are the only things the application writes: a decision is written to the database with its history, in one transaction, against the version of the
+in the queue, unless something recorded since rests on it, which the page then says. A decision, an undo among them, a
+registration from *Pessoas* and a payment said from a document's page are the only things the application writes: a decision is written to the database with its history, in one transaction, against the version of the
 proposal the page showed, the same form sent twice counting once, and a decision made meanwhile in another window is
-refused with the proposal shown again. Both are taken only from the application's own page, as the browser tells it and as
+refused with the proposal shown again. All three are taken only from the application's own page, as the browser tells it and as
 a secret made each time the server starts, carried by the page's form, shows; any other request that is not a GET is
 refused. The page *Dinheiro* lists the bank's movements kept for the
 period chosen in it, newest first: the day, the week, the fifteen days or the month that end today in São Paulo,
@@ -177,14 +177,20 @@ and apart what only moved between your own accounts, such as a card's bill paid 
 filters for each; the period and the filter are in its address, so a view can be kept as a bookmark. A movement among
 those near a receipt or a proof read, as that document's page shows them, says so under its description, here and in
 an entry's money under *Pessoas*: *Parece com:* and a link to each such document's section of the bank, a candidate
-again, never called its payment. When the period goes past the last day imported it says so, with a link to everything
+again, never called its payment here. When the period goes past the last day imported it says so, with a link to everything
 imported. The page
 *Documentos* lists every document read or tried, in the order of the messages that brought them, and each opens
 beside what the model read from it, with the messages that brought it and the item proposed from it; who sent a message
 is named, never by their id, and links to their page under *Pessoas*. A receipt or a proof of payment read with its
 total and its date shows, under *Movimentos parecidos no banco*, the bank's movements of exactly its total within three days of its date,
 those of the same name as its receiver or payer first, and whether the bank was imported for those days: candidates to
-look at, never called its payment. The page *Pessoas*, at `/pessoas`, lists everyone the business deals with as the engine finds them, the people recorded first, then those in the chat, in
+look at, none called its payment until you say which one is. Under each, *É este o pagamento* records, as a proposal
+confirmed by you in one transaction, the payment from the business to the other side, or to the business when the money
+came in, of the movement's amount, shown by the document and confirmed by that movement, recording the other side in
+*Pessoas* first when nobody has them yet, which the line above the button then says; a movement that cannot be chosen,
+such as one that pays something already or whose other side cannot be told, has no button and says why instead. The
+document then shows its payment, *Pagamento*, with the day, the other side, the movement and a link to the decision,
+where it can be undone: the payment then waits in *A conferir* as *Este movimento pagou este documento?*. The page *Pessoas*, at `/pessoas`, lists everyone the business deals with as the engine finds them, the people recorded first, then those in the chat, in
 the documents and only at the bank, with chips for each kept in its address: where each appears, what came in from them
 and went out to them at the bank, the last day they were seen, and how many questions of who is who about them wait,
 with one line for what has no identity. Each opens a page of its own with how they appear, their movements at the bank

@@ -1,0 +1,615 @@
+import fc from "fast-check";
+import { describe, expect, it } from "vitest";
+import { appearancesOf } from "../../src/core/appearances.ts";
+import { type Bank, emptyBank, type Movement, recordImport } from "../../src/core/bank.ts";
+import { emptyConversations } from "../../src/core/conversation.ts";
+import { jobTimeZone } from "../../src/core/days.ts";
+import {
+  bankEvidenceId,
+  bankPaymentId,
+  documentPayment,
+  otherSideOf,
+  payingOf,
+  paymentAsked,
+  paymentProposalId,
+  paymentUnder,
+} from "../../src/core/document-payments.ts";
+import { bankConfirmation, bankEvidenceOf } from "../../src/core/evidence.ts";
+import type { ReadingRecord } from "../../src/core/kept-readings.ts";
+import { emptyLedger, type Ledger, ownSide, type Payment } from "../../src/core/ledger.ts";
+import { centavos } from "../../src/core/money.ts";
+import { type Paying, type PayRefusal, payAgainRefusal, payDocument, payees } from "../../src/core/pay.ts";
+import type { Identifier, People, Person } from "../../src/core/people.ts";
+import { type Books, type Change, decide, type Proposal } from "../../src/core/proposals.ts";
+import { checkedReading, type Draft } from "../../src/core/reading.ts";
+import { questionOf } from "../../src/core/review.ts";
+import { proposedPersonId } from "../../src/core/who-is-who.ts";
+import { absent, receipt } from "./reading-support.ts";
+import { accepted, bought, paid, reading } from "./support.ts";
+
+// The owner saying which of the bank's movements paid a document: an invented receipt of R$ 2.020,00 of 21 January
+// 2026 from an invented contractor to an invented depot, invented movements near it and invented people. Every name, id,
+// tax number, amount and request here is invented.
+
+const hash = "a".repeat(64);
+const otherHash = "b".repeat(64);
+const at = "2026-12-10T17:05:00.000Z";
+
+const said = (value: string) => ({ state: "read", value, excerpt: value }) as const;
+
+/** The receipt of R$ 2.020,00 of 21 January 2026, from the contractor to the depot, unless `changes` say, under `content`. */
+function document(changes: Partial<Draft> = {}, content = hash): ReadingRecord {
+  const draft: Draft = {
+    ...receipt,
+    total: { state: "read", value: 2_020_00, excerpt: "TOTAL R$ 2.020,00" },
+    date: said("2026-01-21"),
+    receiver: { name: said("Depósito Central Ltda"), taxNumber: absent },
+    payer: { name: said("Empreiteiro Inventado"), taxNumber: absent },
+    ...changes,
+  };
+  return { hash: content, state: "read", reading: accepted(checkedReading(draft)), model: "m", at };
+}
+
+/** A movement of R$ 2.020,00 at noon in São Paulo of `day` of January 2026, out to the depot, unless `fields` say. */
+function moved(transaction: string, day: number, fields: Partial<Movement> = {}): Movement {
+  return {
+    source: "saldo",
+    transaction,
+    account: "00000000-0000-4000-8000-0000000000a1",
+    date: `2026-01-${String(day).padStart(2, "0")}T15:00:00.000Z`,
+    amount: centavos(2_020_00),
+    direction: "out",
+    description: `Movimento ${transaction}`,
+    bankDescription: `MOVIMENTO ${transaction}`,
+    counterparty: "DEPOSITO CENTRAL",
+    accountKind: "bank",
+    rail: "PIX",
+    classification: "expense",
+    ...fields,
+  };
+}
+
+/** A bank that kept `movements` in one import of January 2026. */
+const bankOf = (movements: readonly Movement[]): Bank =>
+  accepted(recordImport(emptyBank, reading("january", movements, { from: "2026-01-01", to: "2026-01-31" })));
+
+const depotName: Identifier = { kind: "name", value: "deposito central" };
+const contractorName: Identifier = { kind: "name", value: "empreiteiro inventado" };
+const clientName: Identifier = { kind: "name", value: "cliente inventado" };
+
+/** The depot as the owner registers it from paying the receipt: nobody's, named as the bank writes it. */
+const depot: Person = { id: proposedPersonId(depotName), name: "DEPOSITO CENTRAL", identifiers: [depotName] };
+
+/** A world: the books, and the documents read, of which the appearances are worked out as the pages work them out. */
+type World = { readonly books: Books; readonly readings: readonly ReadingRecord[] };
+
+/** The receipt, `records` beside it, a bank of `movements`, and the books holding `parts`. */
+function world(movements: readonly Movement[], parts: Partial<Books> = {}, records = [document()]): World {
+  return {
+    books: { ledger: emptyLedger, bank: bankOf(movements), people: [], proposals: [], ...parts },
+    readings: records,
+  };
+}
+
+const appearancesIn = ({ books, readings }: World) =>
+  appearancesOf(emptyConversations, books.bank, readings).appearances;
+
+/** A payment of the first document read of `world` by the movement `transaction`, under `request`. */
+const paying = (world: World, transaction: string, request = "pedido-1"): Paying => ({
+  record: world.readings[0] ?? document(),
+  movement: { source: "saldo", transaction },
+  request,
+  author: "owner",
+  at,
+  zone: jobTimeZone,
+});
+
+/** The outcome of paying the first document of `world` by `transaction`, under `request`. */
+const pay = (world: World, transaction: string, request?: string) =>
+  payDocument(world.books, appearancesIn(world), paying(world, transaction, request));
+
+/** The confirmation, by the owner, of the proposal of a payment under `request`, against version 1. */
+const confirmation = (request = "pedido-1") => ({
+  id: request,
+  proposal: paymentProposalId(request),
+  expectedVersion: 1,
+  author: "owner",
+  at,
+  action: "confirm",
+});
+
+/** The payment the movement `transaction` made of the receipt, from `payer` to `receiver`, for `job`. */
+const paymentBy = (transaction: string, payer: string, receiver: string, job?: string): Payment => ({
+  id: bankPaymentId({ source: "saldo", transaction }),
+  payer,
+  receiver,
+  amount: centavos(2_020_00),
+  job,
+  origin: "bank",
+  documents: [hash],
+});
+
+/** The link of the movement `transaction` as the bank evidence of the payment it made. */
+const linkOf = (transaction: string) => ({
+  id: bankEvidenceId({ source: "saldo", transaction }),
+  payment: bankPaymentId({ source: "saldo", transaction }),
+  source: "saldo" as const,
+  transaction,
+});
+
+describe("accept-pay-document: the owner says which movement paid a document, a proposal confirmed at once", () => {
+  it("records the other side of nobody's as a person first, then the payment from the business to them, then its link to the movement, in one proposal confirmed under the request's id", () => {
+    const kept = world([moved("pix", 22)]);
+    const payment = paymentBy("pix", ownSide, depot.id);
+    const changes: readonly Change[] = [
+      { kind: "record-person", person: depot },
+      { kind: "record-payment", payment },
+      { kind: "link-bank-evidence", evidence: linkOf("pix") },
+    ];
+
+    expect(pay(kept, "pix")).toEqual({
+      ok: true,
+      value: {
+        ...kept.books,
+        ledger: { ...emptyLedger, payments: [payment], bankEvidence: [linkOf("pix")] },
+        people: [depot],
+        proposals: [{ id: "paid:pedido-1", state: "confirmed", version: 2, changes, decisions: [confirmation()] }],
+      },
+    });
+    expect(paymentProposalId("pedido-1")).toBe("paid:pedido-1");
+    expect(bankPaymentId({ source: "saldo", transaction: "pix" })).toBe('bank-payment:["saldo","pix"]');
+    expect(bankEvidenceId({ source: "saldo", transaction: "pix" })).toBe('bank-evidence:["saldo","pix"]');
+  });
+
+  it("pays a person recorded without recording anyone, and records the payment of a movement that came in from the payer to the business", () => {
+    const contractor: Person = { id: "contractor", name: "Empreiteiro", identifiers: [contractorName] };
+    const kept = world([moved("in", 20, { direction: "in", counterparty: "Outro Nome" })], { people: [contractor] });
+    const after = accepted(pay(kept, "in"));
+
+    expect(after.people).toEqual([contractor]);
+    expect(after.ledger.payments).toEqual([paymentBy("in", "contractor", ownSide)]);
+    expect(after.proposals[0]?.changes.map(({ kind }) => kind)).toEqual(["record-payment", "link-bank-evidence"]);
+  });
+
+  it("tells the other side by the document's party on the side of the movement, else by the movement's counterparty at the bank", () => {
+    const byDocument = world([moved("in", 20, { direction: "in", counterparty: "Cliente Inventado" })]);
+    const byBank = world([moved("in", 20, { direction: "in", counterparty: "Cliente Inventado" })], {}, [
+      document({ payer: { name: absent, taxNumber: absent } }),
+    ]);
+
+    expect(accepted(pay(byDocument, "in")).people).toEqual([
+      { id: proposedPersonId(contractorName), name: "Empreiteiro Inventado", identifiers: [contractorName] },
+    ]);
+    expect(accepted(pay(byBank, "in")).people).toEqual([
+      { id: proposedPersonId(clientName), name: "Cliente Inventado", identifiers: [clientName] },
+    ]);
+  });
+
+  it("finds the party of the document under its tax number, the appearance being a person's though they hold only its name", () => {
+    const tax: Identifier = { kind: "tax-number", value: "00000000000191" };
+    const holder: Person = { id: "depot", name: "Depósito", identifiers: [depotName] };
+    const kept = world([moved("pix", 22, { counterparty: undefined })], { people: [holder] }, [
+      document({ receiver: { name: said("Depósito Central Ltda"), taxNumber: said(tax.value) } }),
+    ]);
+
+    expect(accepted(pay(kept, "pix")).ledger.payments).toEqual([paymentBy("pix", ownSide, "depot")]);
+  });
+
+  it("gives the payment the job of the item whose evidence holds the document, or none", () => {
+    const item = bought("item", 2_020, { job: "cozinha", evidence: [otherHash, hash] });
+    const ledger: Ledger = { ...emptyLedger, items: [bought("other", 1, { job: "banheiro" }), item] };
+
+    expect(accepted(pay(world([moved("pix", 22)], { ledger }), "pix")).ledger.payments[0]?.job).toBe("cozinha");
+    expect(accepted(pay(world([moved("pix", 22)]), "pix")).ledger.payments[0]?.job).toBeUndefined();
+  });
+
+  it("refuses, changing nothing, a movement that is not among the document's candidates, and a document that has none by its nature", () => {
+    const kept = world([moved("far", 25), moved("other-amount", 22, { amount: centavos(2_020_01) }), moved("pix", 22)]);
+    const refusals = [
+      pay(kept, "far"),
+      pay(kept, "other-amount"),
+      pay(kept, "nothing"),
+      payDocument(kept.books, appearancesIn(kept), {
+        ...paying(kept, "pix"),
+        movement: { source: "x" as "saldo", transaction: "pix" },
+      }),
+      pay({ ...kept, readings: [document({ kind: said("quote") as never })] }, "pix"),
+      payDocument(kept.books, appearancesIn(kept), {
+        ...paying(kept, "pix"),
+        record: { hash, state: "failed", problem: "answer-not-json", field: undefined, model: "m", at },
+      }),
+    ];
+
+    for (const outcome of refusals) {
+      expect(outcome).toEqual({ ok: false, refusal: { reason: "not-a-candidate" } });
+    }
+  });
+
+  it("refuses, changing nothing, a movement between the owner's own accounts, by its rail or its classification, before anything else", () => {
+    const own = [
+      moved("redeemed", 22, { rail: "RESGATE_APLIC_FINANCEIRA" }),
+      moved("bill", 22, { rail: "PAGAMENTO_FATURA" }),
+      moved("debt", 22, { classification: "debt_payment" }),
+      moved("transfer", 22, { classification: "internal_transfer" }),
+      moved("invested", 22, { classification: "investment" }),
+    ];
+    const linked: Ledger = {
+      ...emptyLedger,
+      payments: [paid("p", 2_020)],
+      bankEvidence: [{ id: "e", payment: "p", source: "saldo", transaction: "transfer" }],
+    };
+    const unnamed = world(own, { ledger: linked }, [document({ receiver: { name: absent, taxNumber: absent } })]);
+
+    for (const { transaction } of own) {
+      expect(pay(world(own), transaction)).toEqual({ ok: false, refusal: { reason: "own-accounts" } });
+      expect(pay(unnamed, transaction)).toEqual({ ok: false, refusal: { reason: "own-accounts" } });
+    }
+  });
+
+  it("refuses, changing nothing, a document a payment of the ledger names already, and a movement that is the current evidence of a payment", () => {
+    const named = paid("earlier", 2_020, { documents: [otherHash, hash] });
+    const linked: Ledger = {
+      ...emptyLedger,
+      payments: [paid("p", 2_020)],
+      bankEvidence: [{ id: "e", payment: "p", source: "saldo", transaction: "pix" }],
+    };
+
+    expect(pay(world([moved("pix", 22)], { ledger: { ...emptyLedger, payments: [named] } }), "pix")).toEqual({
+      ok: false,
+      refusal: { reason: "document-paid", payment: "earlier" },
+    });
+    expect(pay(world([moved("pix", 22)], { ledger: linked }), "pix")).toEqual({
+      ok: false,
+      refusal: { reason: "movement-paid", payment: "p" },
+    });
+  });
+
+  it("refuses, saying which, when no identifier tells the other side, when it may be more than one person, when a question asks about it, and when it is nobody's with no name", () => {
+    const tax: Identifier = { kind: "tax-number", value: "00000000000191" };
+    const unnamed = world([moved("pix", 22, { counterparty: "!!" })], {}, [
+      document({ receiver: { name: absent, taxNumber: absent } }),
+    ]);
+    const both = { name: said("Depósito Central Ltda"), taxNumber: said(tax.value) };
+    const twoPeople: People = [
+      { id: "matriz", name: "Matriz", identifiers: [tax] },
+      { id: "filial", name: "Filial", identifiers: [depotName] },
+    ];
+    const ambiguous = world([moved("pix", 22)], { people: twoPeople }, [document({ receiver: both })]);
+    const question: Proposal = {
+      id: "who-is-who:depot",
+      state: "pending",
+      version: 2,
+      changes: [{ kind: "record-person", person: depot }],
+      decisions: [],
+    };
+    const asked = world([moved("pix", 22)], { proposals: [question] });
+    const nameless = world([moved("pix", 22, { counterparty: undefined })], {}, [
+      document({ receiver: { name: absent, taxNumber: said(tax.value) } }),
+    ]);
+
+    expect(pay(unnamed, "pix")).toEqual({ ok: false, refusal: { reason: "no-other-side" } });
+    expect(pay(ambiguous, "pix")).toMatchObject({
+      ok: false,
+      refusal: { reason: "ambiguous", entry: { as: "ambiguous" } },
+    });
+    expect(pay(asked, "pix")).toMatchObject({
+      ok: false,
+      refusal: {
+        reason: "asked-in-review",
+        proposal: "who-is-who:depot",
+        entry: { as: "unknown", name: "DEPOSITO CENTRAL" },
+      },
+    });
+    expect(pay(nameless, "pix")).toMatchObject({
+      ok: false,
+      refusal: { reason: "nameless", entry: { as: "unknown", name: undefined } },
+    });
+  });
+
+  it("refuses an other side no entry of the appearances given holds as no other side", () => {
+    const kept = world([moved("pix", 22)]);
+
+    expect(payDocument(kept.books, [], paying(kept, "pix"))).toEqual({
+      ok: false,
+      refusal: { reason: "no-other-side" },
+    });
+  });
+
+  it("does not let a question about someone else, or one decided, stop it", () => {
+    const decided: Proposal = {
+      id: "who-is-who:depot",
+      state: "rejected",
+      version: 2,
+      changes: [{ kind: "record-person", person: depot }],
+      decisions: [],
+    };
+    const elsewhere: Proposal = {
+      id: "who-is-who:client",
+      state: "suggested",
+      version: 1,
+      changes: [{ kind: "record-person", person: { id: "c", name: "C", identifiers: [clientName] } }],
+      decisions: [],
+    };
+
+    expect(pay(world([moved("pix", 22)], { proposals: [decided, elsewhere] }), "pix").ok).toBe(true);
+  });
+
+  it("refuses, changing nothing, the same request twice, and a proposal one of whose changes is refused, all or none", () => {
+    const once = accepted(pay(world([moved("pix", 22), moved("other", 21)]), "pix"));
+    const taken: Ledger = {
+      ...emptyLedger,
+      payments: [paid(bankPaymentId({ source: "saldo", transaction: "pix" }), 1)],
+    };
+
+    expect(pay({ books: once, readings: [document({}, otherHash)] }, "other")).toMatchObject({
+      ok: false,
+      refusal: { reason: "duplicate-id", id: "paid:pedido-1" },
+    });
+    expect(pay(world([moved("pix", 22)], { ledger: taken }), "pix")).toMatchObject({
+      ok: false,
+      refusal: { reason: "change-refused", index: 1, refusal: { reason: "duplicate-id" } },
+    });
+  });
+});
+
+describe("accept-pay-document: a payment of a document is told from its proposal, found by its document and undone like any other", () => {
+  it("tells what a proposal of a payment of a document paid, with or without a person recorded first, from the start of its id only", () => {
+    const payment = paymentBy("pix", ownSide, depot.id);
+    const evidence = linkOf("pix");
+    const proposal = (id: string, changes: readonly Change[]): Proposal => ({
+      id,
+      state: "suggested",
+      version: 1,
+      changes,
+      decisions: [],
+    });
+    const recording = { kind: "record-payment", payment } as const;
+    const linking = { kind: "link-bank-evidence", evidence } as const;
+    const person = { kind: "record-person", person: depot } as const;
+
+    expect(paymentAsked(proposal("paid:p", [person, recording, linking]))).toEqual({
+      registers: depot,
+      payment,
+      evidence,
+      document: hash,
+    });
+    expect(paymentAsked(proposal("paid:", [recording, linking]))).toEqual({
+      registers: undefined,
+      payment,
+      evidence,
+      document: hash,
+    });
+    for (const other of [
+      proposal("x:paid:p", [recording, linking]),
+      proposal("paid", [recording, linking]),
+      proposal("paid:p", []),
+      proposal("paid:p", [person]),
+      proposal("paid:p", [recording]),
+      proposal("paid:p", [linking, recording]),
+      proposal("paid:p", [person, linking, recording]),
+      proposal("paid:p", [{ kind: "record-payment", payment: { ...payment, documents: [] } }, linking]),
+    ]) {
+      expect(paymentAsked(other)).toBeUndefined();
+    }
+  });
+
+  it("tells the other side of a payment, its receiver when the business paid, else its payer", () => {
+    expect(otherSideOf(paymentBy("p", ownSide, "depot"))).toBe("depot");
+    expect(otherSideOf(paymentBy("p", "client", ownSide))).toBe("client");
+  });
+
+  it("finds a document's payment, the first naming it, with its current evidence, and the proposal that recorded it and stands", () => {
+    const after = accepted(pay(world([moved("pix", 22)]), "pix"));
+    const proposal = after.proposals[0];
+    const unlinked: Ledger = { ...emptyLedger, payments: [paid("a", 1), paid("b", 1, { documents: [hash] })] };
+
+    expect(documentPayment(after.ledger, hash)).toEqual({
+      payment: paymentBy("pix", ownSide, depot.id),
+      evidence: linkOf("pix"),
+    });
+    expect(documentPayment(unlinked, hash)).toEqual({
+      payment: paid("b", 1, { documents: [hash] }),
+      evidence: undefined,
+    });
+    expect(documentPayment(after.ledger, otherHash)).toBeUndefined();
+    expect(payingOf(after.proposals, bankPaymentId({ source: "saldo", transaction: "pix" }))).toBe(proposal);
+    expect(payingOf(after.proposals, "other")).toBeUndefined();
+    expect(paymentUnder(after.proposals, "pedido-1")).toEqual(paymentBy("pix", ownSide, depot.id));
+    expect(paymentUnder(after.proposals, "pedido-2")).toBeUndefined();
+    expect(
+      paymentUnder([{ id: "paid:pedido-3", state: "suggested", version: 1, changes: [], decisions: [] }], "pedido-3"),
+    ).toBeUndefined();
+  });
+
+  it("finds no proposal that stands once it is undone, and never another kind of proposal confirmed", () => {
+    const after = accepted(pay(world([moved("pix", 22)]), "pix"));
+    const undone = accepted(decide(after, { ...confirmation(), id: "desfazer-1", expectedVersion: 2, action: "undo" }));
+    const other: Proposal = {
+      id: "other",
+      state: "confirmed",
+      version: 2,
+      changes: after.proposals[0]?.changes ?? [],
+      decisions: [],
+    };
+
+    expect(payingOf(undone.proposals, bankPaymentId({ source: "saldo", transaction: "pix" }))).toBeUndefined();
+    expect(payingOf([other], bankPaymentId({ source: "saldo", transaction: "pix" }))).toBeUndefined();
+  });
+
+  it("asks of a proposal of a payment of a document, in A conferir, as a payment, the other side the person it records, else the one recorded, else none", () => {
+    const after = accepted(pay(world([moved("pix", 22)]), "pix"));
+    const proposal = after.proposals[0] as Proposal;
+    const [, recording, linking] = proposal.changes;
+    const withoutPerson = { ...proposal, changes: [recording, linking] as Change[] };
+    const asked = { payment: paymentBy("pix", ownSide, depot.id), evidence: linkOf("pix"), document: hash };
+
+    expect(questionOf(proposal, [], [])).toEqual({
+      kind: "others",
+      as: "payment",
+      registers: depot,
+      other: depot,
+      ...asked,
+    });
+    expect(questionOf(withoutPerson, [depot], [])).toEqual({
+      kind: "others",
+      as: "payment",
+      registers: undefined,
+      other: depot,
+      ...asked,
+    });
+    expect(questionOf(withoutPerson, [], [])).toMatchObject({ as: "payment", other: undefined });
+  });
+});
+
+describe("accept-pay-document: confirming again a payment that waits after an undo", () => {
+  it("is refused when another payment names its document, or its other side is no person recorded, and never for its own payment or another proposal", () => {
+    const after = accepted(pay(world([moved("pix", 22)]), "pix"));
+    const proposal = after.proposals[0] as Proposal;
+    const [, recording, linking] = proposal.changes;
+    const withoutPerson = { ...proposal, changes: [recording, linking] as Change[] };
+    const other = paid("other", 1, { documents: [hash] });
+
+    expect(payAgainRefusal(after, proposal)).toBeUndefined();
+    expect(payAgainRefusal({ ...after, people: [] }, proposal)).toBeUndefined();
+    expect(
+      payAgainRefusal({ ...after, ledger: { ...after.ledger, payments: [...after.ledger.payments, other] } }, proposal),
+    ).toEqual({
+      reason: "document-paid",
+      payment: "other",
+    });
+    expect(payAgainRefusal({ ...after, people: [] }, withoutPerson)).toEqual({
+      reason: "party-not-recorded",
+      person: depot.id,
+    });
+    expect(payAgainRefusal(after, withoutPerson)).toBeUndefined();
+    expect(payAgainRefusal(after, { ...proposal, id: "other" })).toBeUndefined();
+  });
+});
+
+describe("accept-pay-document: properties of paying a document", () => {
+  const movements = [
+    moved("out-depot", 22),
+    moved("out-unnamed", 20, { counterparty: undefined }),
+    moved("in-client", 19, { direction: "in", counterparty: "Cliente Inventado" }),
+    moved("in-depot", 23, { direction: "in" }),
+  ];
+  const someWorld = fc.record({
+    payerRead: fc.boolean(),
+    receiverRead: fc.boolean(),
+    recorded: fc.subarray([depotName, contractorName, clientName]),
+    transaction: fc.constantFrom(...movements.map(({ transaction }) => transaction)),
+  });
+  const worldOf = ({
+    payerRead,
+    receiverRead,
+    recorded,
+  }: {
+    payerRead: boolean;
+    receiverRead: boolean;
+    recorded: readonly Identifier[];
+  }) =>
+    world(
+      movements,
+      {
+        people: recorded.map((identifier, index) => ({
+          id: `p${index}`,
+          name: `Pessoa ${index}`,
+          identifiers: [identifier],
+        })),
+      },
+      [
+        document({
+          receiver: receiverRead
+            ? { name: said("Depósito Central Ltda"), taxNumber: absent }
+            : { name: absent, taxNumber: absent },
+          payer: payerRead
+            ? { name: said("Empreiteiro Inventado"), taxNumber: absent }
+            : { name: absent, taxNumber: absent },
+        }),
+        document({}, otherHash),
+      ],
+    );
+
+  it("holds exactly one more payment, with the document and the movement as its current evidence, confirmed by the bank, and changes nothing else; undone, gives back the ledger and the people", () => {
+    let paidOnce = 0;
+    fc.assert(
+      fc.property(someWorld, (choice) => {
+        const kept = worldOf(choice);
+        const outcome = pay(kept, choice.transaction);
+        if (!outcome.ok) {
+          return;
+        }
+        paidOnce += 1;
+        const after = outcome.value;
+        const payment = after.ledger.payments.at(-1) as Payment;
+        expect(after.ledger.payments).toEqual([...kept.books.ledger.payments, payment]);
+        expect(payment.documents).toEqual([hash]);
+        expect(bankEvidenceOf(after.ledger, payment.id).map(({ transaction }) => transaction)).toEqual([
+          choice.transaction,
+        ]);
+        expect(bankConfirmation(after.ledger, after.bank, payment.id)).toBe("confirmed");
+        expect({
+          ...after,
+          ledger: kept.books.ledger,
+          people: kept.books.people,
+          proposals: kept.books.proposals,
+        }).toEqual(kept.books);
+        expect(after.proposals.slice(0, -1)).toEqual(kept.books.proposals);
+
+        const undone = accepted(
+          decide(after, { ...confirmation(), id: "desfazer", expectedVersion: 2, action: "undo" }),
+        );
+        expect(undone.ledger).toEqual(kept.books.ledger);
+        expect(undone.people).toEqual(kept.books.people);
+      }),
+    );
+    expect(paidOnce).toBeGreaterThan(10);
+  });
+
+  it("refuses paying the same document again, or another document with the same movement, changing nothing", () => {
+    fc.assert(
+      fc.property(someWorld, fc.constantFrom(...movements.map(({ transaction }) => transaction)), (choice, again) => {
+        const kept = worldOf(choice);
+        const outcome = pay(kept, choice.transaction);
+        if (!outcome.ok) {
+          return;
+        }
+        const after = { ...kept, books: outcome.value };
+        const twice = pay(after, again, "pedido-2");
+        const sameMovement = payDocument(after.books, appearancesIn(after), {
+          ...paying(after, choice.transaction, "pedido-3"),
+          record: after.readings[1] as ReadingRecord,
+        });
+        expect(twice).toEqual({
+          ok: false,
+          refusal: { reason: "document-paid", payment: outcome.value.ledger.payments.at(-1)?.id },
+        });
+        expect((sameMovement as { refusal: PayRefusal }).refusal.reason).toBe("movement-paid");
+      }),
+    );
+  });
+
+  it("gives the other side's person as the receiver of a movement out and the payer of one in, the business the other party", () => {
+    fc.assert(
+      fc.property(someWorld, (choice) => {
+        const kept = worldOf(choice);
+        const movement = movements.find(({ transaction }) => transaction === choice.transaction) as Movement;
+        const side = payees(kept.books, appearancesIn(kept))(
+          (kept.readings[0] as Extract<ReadingRecord, { state: "read" }>).reading,
+          movement,
+        );
+        const outcome = pay(kept, choice.transaction);
+        expect(outcome.ok).toBe(side.ok);
+        if (outcome.ok && side.ok) {
+          const payment = outcome.value.ledger.payments.at(-1) as Payment;
+          expect([payment.payer, payment.receiver]).toEqual(
+            movement.direction === "out" ? [ownSide, side.value.person.id] : [side.value.person.id, ownSide],
+          );
+          expect(outcome.value.people).toEqual(
+            side.value.registers ? [...kept.books.people, side.value.person] : kept.books.people,
+          );
+        }
+      }),
+    );
+  });
+});

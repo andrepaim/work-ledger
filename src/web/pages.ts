@@ -2,7 +2,7 @@ import type { Item, Ledger } from "../core/ledger.ts";
 import type { Centavos } from "../core/money.ts";
 import { type Flow, type JobItems, type JobTotals, jobItems, jobs } from "../core/totals.ts";
 import { addressCode } from "./address-code.ts";
-import { documentPath } from "./document-pages.ts";
+import { documentPath } from "./document-bank.ts";
 import { formatDay } from "./format.ts";
 import { amount, escapeHtml, icon } from "./markup.ts";
 import { reviewAddress } from "./review-query.ts";

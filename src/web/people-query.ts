@@ -40,9 +40,14 @@ export function entryCoded(entries: readonly Someone[], code: string): Someone |
 /** The word of `feito` that says a person was just registered from an entry's page. */
 const registeredWord = "registrada";
 
+/** The address of the page of `person`, recorded: the address of their entry. */
+export function personPath(person: Person): string {
+  return entryPath({ as: "person", person, appearances: [] });
+}
+
 /** The address of the page of `person`, recorded, saying they were just registered: `feito=registrada`. */
 export function registeredAddress(person: Person): string {
-  return `${entryPath({ as: "person", person, appearances: [] })}?feito=${registeredWord}`;
+  return `${personPath(person)}?feito=${registeredWord}`;
 }
 
 /** Whether `search`, the query of an entry's address, says, by its first `feito`, that a person was just registered. */

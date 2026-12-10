@@ -173,6 +173,12 @@ export function mainOf(page: string): string {
   return withoutIcons(page.slice(page.indexOf('<main id="conteudo">'), page.indexOf("</main>") + "</main>".length));
 }
 
+/**
+ * The time a test that walks many pages may take: well over what it needs alone, since under the whole suite on a
+ * loaded machine such a walk has come near the default 5 seconds.
+ */
+export const walkTimeout = 30_000;
+
 /** What the forms of the pages carry in these tests: an invented secret of the run, and an invented id of the decision. */
 export const keys = { secret: "invented-secret-of-this-run", decisionId: "invented-decision-1" } as const;
 

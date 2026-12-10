@@ -1,4 +1,5 @@
 import type { Appearance } from "./appearances.ts";
+import { otherSideOf, type PaymentAsked, paymentAsked } from "./document-payments.ts";
 import { itemProposalId } from "./item-proposals.ts";
 import type { Item } from "./ledger.ts";
 import { type Identifier, type People, type Person, sameIdentifier } from "./people.ts";
@@ -16,6 +17,8 @@ import { isRegistration } from "./who-is-who.ts";
  * - a new person, for who is who: the proposal's one change records a person, whose identifiers are the ones proposed;
  * - identifiers for someone: every change gives one identifier to the same person, recorded or not any more, the
  *   identifiers in the order of the changes;
+ * - a payment of a document: the proposal is one (`paymentAsked`), with what it pays and the other side, the person it
+ *   records, else the person recorded under the other side's id, or none when nobody is;
  * - and for every other proposal, of whatever kind, its changes, in order.
  *
  * The appearances of who is who are those, in the order of the list given, that carry any identifier proposed.
@@ -39,6 +42,7 @@ export type Question =
       readonly identifiers: readonly [Identifier, ...Identifier[]];
       readonly appearances: readonly Appearance[];
     }
+  | ({ readonly kind: "others"; readonly as: "payment"; readonly other: Person | undefined } & PaymentAsked)
   | { readonly kind: WaitingKind; readonly as: "changes"; readonly changes: readonly Change[] };
 
 /** A proposal that waits, with what it asks. */
@@ -90,6 +94,11 @@ export function questionOf(proposal: Proposal, people: People, appearances: read
         appearances: carrying(identifiers),
       };
     }
+  }
+  const paid = paymentAsked(proposal);
+  if (paid !== undefined) {
+    const party = otherSideOf(paid.payment);
+    return { kind: "others", as: "payment", ...paid, other: paid.registers ?? people.find(({ id }) => id === party) };
   }
   return { kind: waitingKindOf(proposal), as: "changes", changes };
 }
