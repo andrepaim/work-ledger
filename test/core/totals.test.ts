@@ -10,7 +10,7 @@ import {
   withdraw,
 } from "../../src/core/ledger.ts";
 import { centavos, sum } from "../../src/core/money.ts";
-import { type Flow, jobItems, jobs, jobTotals } from "../../src/core/totals.ts";
+import { type Flow, jobItems, jobs, jobTotals, recordedFor } from "../../src/core/totals.ts";
 import { perTest } from "../per-test.ts";
 import { hashOf } from "./conversation-support.ts";
 import { accepted, allocation, bought, gravelReceipt, ledgerOf, owed, paid, reais, sandReceipt } from "./support.ts";
@@ -553,5 +553,31 @@ describe("accept-job-items: the items of a job, the most recent day first", () =
         }
       }),
     );
+  });
+});
+
+describe("accept-job-own-side: whether anything of a job is recorded for the side viewed", () => {
+  it("is so for a payment of the job of which the side is the payer or the receiver, and an obligation of which it is the debtor or the creditor", () => {
+    const recorded = (payments: readonly Payment[], obligations: readonly Obligation[] = []) =>
+      recordedFor(ledgerOf(payments, obligations), "contractor", "kitchen");
+
+    expect(recorded([paid("p", 1, { payer: "contractor", receiver: "supplier" })])).toBe(true);
+    expect(recorded([paid("p", 1)])).toBe(true);
+    expect(recorded([], [owed("o", 1, { debtor: "contractor", creditor: "supplier" })])).toBe(true);
+    expect(recorded([], [owed("o", 1)])).toBe(true);
+  });
+
+  it("is not so for a job with nothing of the side's, another side's or another job's, nor for a job of items only", () => {
+    const ledger = ledgerOf(
+      [paid("elsewhere", 1, { job: "bathroom" }), paid("others", 1, { payer: "client", receiver: "supplier" })],
+      [owed("elsewhere", 1, { job: "bathroom" }), owed("others", 1, { debtor: "client", creditor: "supplier" })],
+      [],
+      [bought("gravel", 480)],
+    );
+
+    expect(recordedFor(ledger, "contractor", "kitchen")).toBe(false);
+    expect(recordedFor(ledger, "contractor", "bathroom")).toBe(true);
+    expect(recordedFor(ledger, "supplier", "kitchen")).toBe(true);
+    expect(recordedFor(ledgerOf([], [], [], [bought("gravel", 480)]), "contractor", "kitchen")).toBe(false);
   });
 });

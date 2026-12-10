@@ -53,6 +53,18 @@ export function jobTotals(ledger: Ledger, business: string, job: string): JobTot
   };
 }
 
+/**
+ * Whether anything is recorded for `job` as `side` sees it: a payment of the job of which `side` is the payer or the
+ * receiver, or an obligation of the job of which it is the debtor or the creditor. Until something is, the job's totals
+ * as `side` sees them say nothing, and a page shows none of them rather than zeros.
+ */
+export function recordedFor(ledger: Ledger, side: string, job: string): boolean {
+  return (
+    ledger.payments.some((each) => each.job === job && (each.payer === side || each.receiver === side)) ||
+    ledger.obligations.some((each) => each.job === job && (each.debtor === side || each.creditor === side))
+  );
+}
+
 function flow(ledger: Ledger, payments: readonly Payment[]): Flow {
   const ids = new Set(payments.map((payment) => payment.id));
   const allocatedTo = (kind: Purpose["kind"]): Centavos => {

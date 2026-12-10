@@ -7,6 +7,7 @@ import { everyone } from "../../src/core/everyone.ts";
 import { centavos } from "../../src/core/money.ts";
 import { type Identifier, nameKey } from "../../src/core/people.ts";
 import type { Change, Proposal } from "../../src/core/proposals.ts";
+import { jobs } from "../../src/core/totals.ts";
 import type { Records } from "../../src/store/rows.ts";
 import { askedOf, decided, decisionAnswer } from "../../src/web/decision.ts";
 import { paid, payingOf, paymentAnswer } from "../../src/web/payment.ts";
@@ -208,7 +209,7 @@ async function walk(records: Records, view: View, starts: readonly string[], see
  * decided and from the address of every proposal; for every form of A conferir and each of its buttons, in the
  * redirect the decision is answered with and in the page it sends the browser to, or in the page that refuses it; for
  * every form that registers an entry of Pessoas, sent with a name and with none, the same; and for every form that says
- * a movement paid a document, the same.
+ * a movement paid a document, the same, and in the money page and the jobs' pages that then say it was paid.
  */
 async function everyAddress(texts: Texts): Promise<Seen> {
   const records = recordsHolding(texts);
@@ -285,8 +286,11 @@ async function pay(records: Records, view: View, action: string, movement: strin
     return;
   }
   seen.written.push({ address: answer.location, records: after });
-  const page = String((await get(after, view, answer.location)).body);
-  seen.written.push(...addressesIn(page).map((address) => ({ address, records: after })));
+  const jobsAfter = jobs(after.ledger).map((job) => `/obras/${codeOf(job)}`);
+  for (const address of [answer.location, "/dinheiro?periodo=total", ...jobsAfter]) {
+    const page = String((await get(after, view, address)).body);
+    seen.written.push(...addressesIn(page).map((each) => ({ address: each, records: after })));
+  }
 }
 
 /** The decision a form sends, as the server takes it, and the page its answer sends the browser to, adding to `seen`. */

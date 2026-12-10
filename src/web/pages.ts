@@ -1,10 +1,13 @@
-import type { Item, Ledger } from "../core/ledger.ts";
+import type { ItemPayment, JobReceipt, JobReceipts } from "../core/job-receipts.ts";
+import { type Ledger, ownSide } from "../core/ledger.ts";
 import type { Centavos } from "../core/money.ts";
+import type { Person } from "../core/people.ts";
 import { type Flow, type JobItems, type JobTotals, jobItems, jobs } from "../core/totals.ts";
 import { addressCode } from "./address-code.ts";
-import { documentPath } from "./document-bank.ts";
+import { documentPath, nearPlace } from "./document-bank.ts";
 import { formatDay } from "./format.ts";
 import { amount, escapeHtml, icon } from "./markup.ts";
+import { personPath } from "./people-query.ts";
 import { reviewAddress } from "./review-query.ts";
 import type { Page } from "./shell.ts";
 
@@ -43,30 +46,31 @@ function receipts(count: number): string {
 }
 
 /**
- * What a job's page shows besides its name: what the business received and paid, when one is named; the items
- * recorded for it; and how many proposals of an item of it wait for a decision.
+ * What a job's page shows besides its name: what the business received and paid, as the business named sees it or its
+ * own side, when anything of the job is recorded for that side; the items recorded for it, with who paid them; the people recorded, by whom a payer is named; and how many
+ * proposals of an item of it wait for a decision.
  */
-export type JobView = { readonly totals: JobTotals | undefined; readonly items: JobItems; readonly waiting: number };
+export type JobView = {
+  readonly totals: JobTotals | undefined;
+  readonly receipts: JobReceipts;
+  readonly people: readonly Person[];
+  readonly waiting: number;
+};
 
 /**
- * A job's page: when a business is named, what it received, what it paid and the advances to recover, side by side,
- * never added; then the receipts recorded for the job, with what waits counted apart and never in them; and, when no
- * business is named, how to name one.
+ * A job's page: what the business received, what it paid and the advances to recover, side by side, never added, when
+ * there are totals to show; then the receipts recorded for the job, with who paid them and what waits counted apart
+ * and never in them.
  */
-export function jobPage(job: string, { totals, items, waiting }: JobView): Page {
+export function jobPage(job: string, { totals, receipts, people, waiting }: JobView): Page {
   return {
     title: job,
     screen: "jobs",
     content:
       `<a class="back" href="/obras">${icon("left")}Obras</a><h1>${escapeHtml(job)}</h1>` +
-      `${totals === undefined ? "" : summary(totals)}${receiptsSection(items, waiting)}` +
-      `${totals === undefined ? withoutBusiness : ""}`,
+      `${totals === undefined ? "" : summary(totals)}${receiptsSection(receipts, people, waiting)}`,
   };
 }
-
-const withoutBusiness =
-  '<p class="after">Para ver o que foi recebido e pago nesta obra, abra a aplicação com --business e o nome do ' +
-  "negócio.</p>";
 
 /** What the business received, what it paid and the advances to recover, side by side, never added. */
 function summary(totals: JobTotals): string {
@@ -83,17 +87,38 @@ function summary(totals: JobTotals): string {
 }
 
 /**
- * The receipts recorded for the job: their total, how many and what they show, then the line of what waits, when any
- * does, then the table; or, with none, a line that says so, then the line of what waits.
+ * The receipts recorded for the job: their total, how many, what of them the business paid, when it paid any, and what
+ * they show, then the line of what waits, when any does, then the table; or, with none, a line that says so, then the
+ * line of what waits.
  */
-function receiptsSection({ items, total }: JobItems, waiting: number): string {
+function receiptsSection(found: JobReceipts, people: readonly Person[], waiting: number): string {
+  const { receipts: listed, total, paidByOwnSide } = found;
+  const paidLine =
+    paidByOwnSide.count === 0
+      ? ""
+      : `<p class="paid-count">${amount(paidByOwnSide.total)} pagos por você, em ${receipts(paidByOwnSide.count)}</p>`;
   const shown =
-    items.length === 0
+    listed.length === 0
       ? `<p class="sheet empty">Nenhum recibo registrado nesta obra ainda.</p>${waitingLine(waiting)}`
       : `<div class="figures"><div class="sheet figure-sheet"><p class="figure">${amount(total)}</p>` +
-        `<p class="count">${receipts(items.length)}</p><p class="note">O que os recibos confirmados mostram que foi ` +
-        `comprado para esta obra. Não dizem quem pagou.</p></div></div>${waitingLine(waiting)}${table(items, total)}`;
+        `<p class="count">${receipts(listed.length)}</p>${paidLine}<p class="note">${whoPaidWords(listed)}</p></div>` +
+        `</div>${waitingLine(waiting)}${table(listed, total, people)}`;
   return `<section class="job-items"><h2 class="section-title">Recibos registrados</h2>${shown}</section>`;
+}
+
+/**
+ * What the receipts show, and what they do not: who paid them, while none has a payment; that those with none do not,
+ * when some have and some have not; nothing of it once all have.
+ */
+function whoPaidWords(listed: readonly JobReceipt[]): string {
+  const shows = "O que os recibos confirmados mostram que foi comprado para esta obra.";
+  const unpaid = listed.filter(({ paid }) => paid === undefined).length;
+  if (unpaid === 0) {
+    return shows;
+  }
+  return unpaid === listed.length
+    ? `${shows} Não dizem quem pagou.`
+    : `${shows} Os recibos sem pagamento ligado não dizem quem pagou.`;
 }
 
 /** How many proposals of an item of the job wait for a decision, linking to the items in A conferir; none at zero. */
@@ -112,31 +137,54 @@ function waitingLine(waiting: number): string {
  * The items as a ruled table, in the order given, with the foot row of their total. The table says the role of each of
  * its parts, so that it is still read as a table on a phone, where its rows are drawn stacked.
  */
-function table(items: readonly Item[], total: Centavos): string {
+function table(listed: readonly JobReceipt[], total: Centavos, people: readonly Person[]): string {
   return (
     '<div class="sheet table"><table class="items" role="table"><thead role="rowgroup"><tr role="row">' +
     '<th role="columnheader">Data</th><th role="columnheader">Fornecedor</th><th role="columnheader">Descrição</th>' +
     '<th class="num" role="columnheader">Valor</th>' +
     '<th role="columnheader"><span class="sr-only">Documentos</span></th></tr></thead>' +
-    `<tbody role="rowgroup">${items.map(row).join("")}</tbody>` +
-    `<tfoot role="rowgroup"><tr role="row"><td colspan="3" role="cell">Total, ${receipts(items.length)}</td>` +
+    `<tbody role="rowgroup">${listed.map((each) => row(each, people)).join("")}</tbody>` +
+    `<tfoot role="rowgroup"><tr role="row"><td colspan="3" role="cell">Total, ${receipts(listed.length)}</td>` +
     `<td class="num" role="cell">${amount(total)}</td><td role="cell"></td></tr></tfoot></table></div>`
   );
 }
 
 const dash = '<span class="muted">—</span>';
 
-/** An item: its day, its supplier, each or a dash, what it is, its amount, and a link to each of its documents. */
-function row({ day, supplierName, description, amount: value, evidence }: Item): string {
+/**
+ * An item: its day, its supplier, each or a dash, what it is with under it who paid it, when a payment names one of its
+ * documents, its amount, and a link to each of its documents.
+ */
+function row({ item, paid }: JobReceipt, people: readonly Person[]): string {
+  const { day, supplierName, description, amount: value, evidence } = item;
   const links = evidence.map(
     (hash, index) => `<a href="${documentPath(hash)}">Ver documento${index === 0 ? "" : ` ${index + 1}`}</a>`,
   );
   return (
     `<tr role="row"><td class="date" role="cell">${day === undefined ? dash : formatDay(day)}</td>` +
     `<td class="who" role="cell">${supplierName === undefined ? dash : escapeHtml(supplierName)}</td>` +
-    `<td class="desc" role="cell">${escapeHtml(description)}</td><td class="num" role="cell">${amount(value)}</td>` +
-    `<td class="docs" role="cell">${links.join(" ")}</td></tr>`
+    `<td class="desc" role="cell">${escapeHtml(description)}${paid === undefined ? "" : paidBy(paid, people)}</td>` +
+    `<td class="num" role="cell">${amount(value)}</td><td class="docs" role="cell">${links.join(" ")}</td></tr>`
   );
+}
+
+/**
+ * Who paid an item, a fact with the check mark: `Pago por você`, when the business's own side paid it, `Pago por` and
+ * the person recorded as its payer, linked to their page, else `Pago` alone; then `em` the day of its movement, when
+ * there is one. The words link to the section of the bank of the document the payment names, unless a person's name
+ * does.
+ */
+function paidBy({ payment, document, day }: ItemPayment, people: readonly Person[]): string {
+  const when = day === undefined ? "" : ` em ${formatDay(day)}`;
+  const payer = people.find(({ id }) => id === payment.payer);
+  const to = (words: string) => `<a href="${documentPath(document)}#${nearPlace}">${words}</a>`;
+  const said =
+    payment.payer === ownSide
+      ? to(`Pago por você${when}`)
+      : payer === undefined
+        ? to(`Pago${when}`)
+        : `Pago por <a href="${personPath(payer)}">${escapeHtml(payer.name)}</a>${when}`;
+  return `<span class="paid">${icon("done")}${said}</span>`;
 }
 
 /** The page for an address the application does not know, which belongs to no screen. */

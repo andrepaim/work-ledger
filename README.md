@@ -160,7 +160,8 @@ for you and of what kind, how far the bank, the conversations and the documents 
 latest movements that count. The page *A conferir*, at `/conferir`, lists every decision that waits for you as a
 question, filtered by kind with chips kept in its address, and shows one of them beside the list: why it is asked, what
 confirming would record and the evidence, what was read from a receipt or where the names and numbers of who is who
-appear, for an item how many movements of its amount the bank has near its document's date, linking to them, and under
+appear, for an item how many movements of its amount the bank has near its document's date, linking to them, or,
+once a payment names its document, the day it was paid, linking to the payment, and under
 them the buttons that answer it: an item read from a receipt and who is who can be confirmed, refused
 or left for later there, and any other proposal says it cannot be decided there yet. Such a decision can be undone
 from the line that says what was just decided or from the proposal's page, found under the chip *Decididas*, which
@@ -177,8 +178,10 @@ and apart what only moved between your own accounts, such as a card's bill paid 
 filters for each; the period and the filter are in its address, so a view can be kept as a bookmark. A movement among
 those near a receipt or a proof read, as that document's page shows them, says so under its description, here and in
 an entry's money under *Pessoas*: *Parece com:* and a link to each such document's section of the bank, a candidate
-again, never called its payment here. When the period goes past the last day imported it says so, with a link to everything
-imported. The page
+again, never called its payment here. A movement you said paid a document says instead, as a fact, *Pago:*, or
+*Recebido:* for money that came in, and a link to each document of its payment; such a movement and such a document
+are no longer said to look like anything. When the period goes past the last day imported it says so, with a link to
+everything imported. The page
 *Documentos* lists every document read or tried, in the order of the messages that brought them, and each opens
 beside what the model read from it, with the messages that brought it and the item proposed from it; who sent a message
 is named, never by their id, and links to their page under *Pessoas*. A receipt or a proof of payment read with its
@@ -201,10 +204,11 @@ recorded as a proposal confirmed by you, in one transaction, the same form sent 
 person's page saying *Registrada.* with a link to that decision, where it can be undone: the question then waits in
 *A conferir*. The page
 *Obras*, at `/obras`, lists the jobs the payments, the obligations and the items recorded name, each with how many
-receipts were recorded for it and their total, and opens the page of each: the receipts confirmed for it, the most
-recent first, with their total and a link to each document, and how many items read for it still wait in *A conferir*;
-with `--business` it shows above them what that business received and paid for the job, and without it says how to see
-that. Confirming an item in *A conferir* puts it in its job, linked from there as *Ver na obra*, and undoing it takes it
+receipts were recorded for it and their total, and opens the page of each: what the business received and paid for the
+job, as the business `--business` names sees it or, by default, as the business's own side, the side the payments said
+from a document's page name, once anything of the job is recorded for that side; then the receipts confirmed for it, the most recent first, with their total, what of them
+the business paid, who paid each when a payment names its document, and a link to each document; and how many items
+read for it still wait in *A conferir*. Confirming an item in *A conferir* puts it in its job, linked from there as *Ver na obra*, and undoing it takes it
 out. No address holds a name, a job's name, an identifier or an id, since addresses end up in the browser's history: a
 proposal, an entry of *Pessoas* and a job are named in their address by a code, the first 32 hexadecimal characters of
 the SHA-256 of its id, its key or its name, worked out each time and kept nowhere; an address that held a name before

@@ -203,7 +203,8 @@ tr.link:focus-within td { background: var(--accent-soft); }
 
 /**
  * A document's page: the file beside its reading, the excerpts quoted, the bank's movements near it, each with a muted
- * line of how far it is under its description, the messages and the proposal.
+ * line of how far it is under its description, the messages and the proposal; and, wherever a movement or a receipt is
+ * listed, the line of what it pays or who paid it, a fact in the text's colour with the check mark in the accent's.
  */
 function documents(): string {
   return `
@@ -248,6 +249,8 @@ function documents(): string {
 .near .note { margin-top: 8px; }
 span.near { display: block; margin-top: 2px; font-size: 12px; color: var(--ink-2); }
 span.near .tag { height: 18px; margin-left: 4px; }
+span.paid { display: block; margin-top: 2px; font-size: 12px; color: var(--ink); }
+span.paid .ic { width: 14px; height: 14px; margin-right: 4px; vertical-align: -3px; color: var(--accent); }
 .pay-note { display: block; margin-top: 6px; font-size: 12px; color: var(--ink-2); white-space: normal; }
 .pay-note a { font-weight: 500; }
 form.pay { margin-top: 8px; }
@@ -345,8 +348,9 @@ tfoot tr:last-child td { border-bottom: 0; }
 
 /**
  * The jobs: in the list, a job's line under its name, muted; on a job's page, the section of the receipts under its own
- * heading, its figure in the first column of the figures' grid, the line of what waits and the table ruled as the
- * money page's, a link to each document of an item kept on one line.
+ * heading, its figure in the first column of the figures' grid with what the business paid of them under its count, in
+ * the text's colour, the line of what waits and the table ruled as the money page's, a link to each document of an item
+ * kept on one line.
  */
 function jobs(): string {
   return `
@@ -356,6 +360,7 @@ function jobs(): string {
 h1 + .job-items { margin-top: 0; }
 .section-title { font-size: 18px; line-height: 1.3; }
 .job-items .figure { margin: 4px 0 2px; }
+.paid-count { margin-top: 2px; font-size: 13px; color: var(--ink); }
 .job-items .line { margin: 0; }
 table.items td.desc, table.items td.who { overflow-wrap: anywhere; }
 table.items td.docs a { white-space: nowrap; }

@@ -1,10 +1,13 @@
 import type { Movement } from "../../src/core/bank.ts";
+import type { Item } from "../../src/core/ledger.ts";
 import { centavos } from "../../src/core/money.ts";
 import type { Proposal } from "../../src/core/proposals.ts";
 import type { Records } from "../../src/store/rows.ts";
+import { paid } from "../../src/web/payment.ts";
+import { ledgerOf } from "../core/support.ts";
 import { bankOf, invented } from "./money-support.ts";
 import { depotTax, street } from "./registration-support.ts";
-import { codeOf, contents } from "./support.ts";
+import { codeOf, contents, proposedItem } from "./support.ts";
 
 // Paying the invented depot's receipt for the gravel, of R$ 480,00 on 14 January 2026, from its page, on the invented
 // street, beside a bank of invented movements near it. Every name, number, id and amount here is invented.
@@ -50,3 +53,26 @@ export const depotQuestion: Proposal = {
   changes: [{ kind: "record-person", person: { id: "person:deposito", name: "Depósito", identifiers: [depotTax] } }],
   decisions: [],
 };
+
+/**
+ * The street with the kitchen's gravel recorded as an item, from its receipt, before `items`, and its receipt paid by
+ * the movement `transaction` of `movements`, as the owner says it from the receipt's page, at an invented instant.
+ */
+export function paidStreet(
+  transaction = "pix-depot",
+  items: readonly Item[] = [],
+  movements: readonly Movement[] = nearBank(),
+): Records {
+  const records = payable(movements, { ledger: ledgerOf([], [], [], [proposedItem(contents.gravel), ...items]) });
+  const asked = {
+    hash: contents.gravel,
+    movement: movementOf(transaction),
+    id: "pedido-1",
+    at: "2026-12-10T17:05:00.000Z",
+  };
+  const outcome = paid(records, asked);
+  if (!outcome.ok) {
+    throw new Error(`not paid: ${outcome.refusal.reason}`);
+  }
+  return outcome.value;
+}

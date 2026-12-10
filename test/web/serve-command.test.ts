@@ -92,6 +92,20 @@ function get(url: string): Promise<{ readonly status: number; readonly body: Buf
   });
 }
 
+describe("accept-job-own-side: npm run serve says nothing of --business, named or not", () => {
+  it("prints, with no business named, only where the database is, that it is a dry run, and where it serves", async () => {
+    const folder = dataFolder();
+    const run = await started(["--dry-run", "--port", "0"], { WORK_LEDGER_DATA: folder, HOME: root });
+
+    expect(run.output.trim().split("\n")).toEqual([
+      `Database: ${join(folder, "work-ledger.db")}`,
+      `Attachments: ${join(folder, "attachments")}`,
+      "Dry run: the database of the folder WORK_LEDGER_DATA names, never the real one.",
+      `work-ledger serves the kept database at ${run.url ?? ""}`,
+    ]);
+  });
+});
+
 describe("accept-serve-kept-database: npm run serve serves the database kept in the data folder, on the loopback address only", () => {
   it("serves the data folder's database and its kept files, with the business named, until interrupted", async () => {
     const folder = dataFolder();
@@ -100,7 +114,7 @@ describe("accept-serve-kept-database: npm run serve serves the database kept in 
 
     expect(url).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/$/);
     expect(run.output).toContain(`Database: ${join(folder, "work-ledger.db")}`);
-    expect(run.output).not.toContain("No --business");
+    expect(run.output).not.toContain("--business");
     expect((await get(`${url}documentos`)).body.toString("utf8")).toContain(
       `<a href="/documentos/${photoHash()}">Recibo</a>`,
     );
@@ -119,7 +133,6 @@ describe("accept-serve-kept-database: npm run serve serves the database kept in 
     const run = await started(["--dry-run", "--port", "0"], { WORK_LEDGER_DATA: folder, HOME: root });
 
     expect(run.output).toContain("Dry run: the database of the folder WORK_LEDGER_DATA names, never the real one.");
-    expect(run.output).toContain("No --business named: a job's page leaves out what was received and paid.");
     expect((await get(`${run.url ?? ""}documentos/${photoHash()}`)).body.toString("utf8")).toContain(
       `<img src="/arquivos/${photoHash()}" alt="O documento">`,
     );

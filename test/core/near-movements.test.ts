@@ -2,7 +2,9 @@ import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { type Bank, emptyBank, type ImportRequest, type Movement, recordImport } from "../../src/core/bank.ts";
 import { daysBetween, jobTimeZone } from "../../src/core/days.ts";
+import { movementDay, movementPayments } from "../../src/core/document-payments.ts";
 import type { ReadingRecord } from "../../src/core/kept-readings.ts";
+import { type BankEvidence, emptyLedger, type Ledger, ownSide, type Payment } from "../../src/core/ledger.ts";
 import { centavos } from "../../src/core/money.ts";
 import { moneyMoved } from "../../src/core/money-moved.ts";
 import { type Candidate, nearDays, nearDocuments, nearMovements } from "../../src/core/near-movements.ts";
@@ -378,7 +380,8 @@ const documentNumber = (n: number, changes: Partial<Draft> = {}) => document(cha
 
 const dated = (day: string) => ({ date: { state: "read", value: day, excerpt: day } }) as const;
 
-const documentsNear = (bank: Bank, readings: readonly ReadingRecord[]) => nearDocuments(bank, readings, jobTimeZone);
+const documentsNear = (bank: Bank, readings: readonly ReadingRecord[], ledger: Ledger = emptyLedger) =>
+  nearDocuments(bank, ledger, readings, jobTimeZone);
 
 describe("accept-near-documents: a movement has the documents it is near", () => {
   it("gives a movement every document read that has it among its movements, in the order the readings are kept, each with its date", () => {
@@ -431,7 +434,7 @@ describe("accept-near-documents: a movement has the documents it is near", () =>
     const bank = bankOf([moved("late", 25, { date: "2026-01-25T02:30:00.000Z" })]);
 
     expect(documentsNear(bank, [document()])({ source: "saldo", transaction: "late" })).toHaveLength(1);
-    expect(nearDocuments(bank, [document()], "UTC")({ source: "saldo", transaction: "late" })).toEqual([]);
+    expect(nearDocuments(bank, emptyLedger, [document()], "UTC")({ source: "saldo", transaction: "late" })).toEqual([]);
   });
 });
 
@@ -483,6 +486,239 @@ describe("accept-near-documents: properties of the documents near a movement", (
           }
         }
         expect(documents({ source: "saldo", transaction: "not-kept" })).toEqual([]);
+      }),
+    );
+  });
+});
+
+/** A payment of R$ 2.020,00 from the business's own side under `id`, naming `documents`, unless `fields` say. */
+const payment = (id: string, documents: readonly string[] = [], fields: Partial<Payment> = {}): Payment => ({
+  id,
+  payer: ownSide,
+  receiver: "person:deposito",
+  amount: centavos(2_020_00),
+  job: undefined,
+  origin: "bank",
+  documents,
+  ...fields,
+});
+
+/** A link of the payment `paying` to the movement `transaction` of Saldo, under `id`. */
+const link = (id: string, paying: string, transaction: string): BankEvidence => ({
+  id,
+  payment: paying,
+  source: "saldo",
+  transaction,
+});
+
+/** A ledger of `payments` and their `links`, in order, and nothing else. */
+const ledgerWith = (payments: readonly Payment[], links: readonly BankEvidence[] = []): Ledger => ({
+  ...emptyLedger,
+  payments,
+  bankEvidence: links,
+});
+
+const saldo = (transaction: string) => ({ source: "saldo", transaction }) as const;
+
+describe("accept-movement-pays: what a movement pays, as one lookup for all the rows of a page", () => {
+  it("gives the payment whose current evidence the movement is, with its documents in its order, each with its reading when kept and its date when read", () => {
+    const first = documentNumber(1);
+    const failed: ReadingRecord = {
+      hash: "f".repeat(64),
+      state: "unsupported",
+      problem: "unsupported-document",
+      at: "x",
+    };
+    const undated = documentNumber(3, { date: absent });
+    const notKept = "e".repeat(64);
+    const paying = payment("paid", [undated.hash, first.hash, notKept, failed.hash]);
+    const ledger = ledgerWith([payment("other", [first.hash]), paying], [link("l", "paid", "t")]);
+
+    expect(movementPayments(ledger, [first, failed, undated])(saldo("t"))).toEqual({
+      payment: paying,
+      documents: [
+        { hash: undated.hash, record: undated, date: undefined },
+        { hash: first.hash, record: first, date: "2026-01-21" },
+        { hash: notKept, record: undefined, date: undefined },
+        { hash: failed.hash, record: failed, date: undefined },
+      ],
+    });
+  });
+
+  it("gives a payment that names no document with none", () => {
+    const ledger = ledgerWith([payment("paid")], [link("l", "paid", "t")]);
+
+    expect(movementPayments(ledger, [document()])(saldo("t"))).toEqual({ payment: payment("paid"), documents: [] });
+  });
+
+  it("gives nothing for a movement that is no payment's evidence, one whose link was replaced, or of another source", () => {
+    const ledger = ledgerWith(
+      [payment("paid", [hash]), payment("unlinked", [hash])],
+      [link("earlier", "paid", "replaced"), link("now", "paid", "current")],
+    );
+    const pays = movementPayments(ledger, [document()]);
+    const elsewhere = "elsewhere" as string as Movement["source"];
+
+    expect(pays(saldo("current"))?.payment.id).toBe("paid");
+    expect(pays(saldo("replaced"))).toBeUndefined();
+    expect(pays(saldo("other"))).toBeUndefined();
+    expect(pays({ source: elsewhere, transaction: "current" })).toBeUndefined();
+    expect(movementPayments(emptyLedger, [document()])(saldo("current"))).toBeUndefined();
+  });
+
+  it("tells the day of a payment's movement in the zone given, as the bank keeps it, gone from the bank or not", () => {
+    const late = moved("late", 25, { date: "2026-01-25T02:30:00.000Z" });
+    const first = bankOf([late, moved("gone", 21)]);
+    const bank = accepted(recordImport(first, reading("again", [late], { from: "2026-01-01", to: "2026-01-31" })));
+
+    expect(movementDay(bank, saldo("late"), jobTimeZone)).toBe("2026-01-24");
+    expect(movementDay(bank, saldo("late"), "UTC")).toBe("2026-01-25");
+    expect(movementDay(bank, saldo("gone"), jobTimeZone)).toBe("2026-01-21");
+    expect(movementDay(bank, saldo("not-kept"), jobTimeZone)).toBeUndefined();
+    expect(movementDay(bank, undefined, jobTimeZone)).toBeUndefined();
+  });
+});
+
+describe("accept-movement-pays: the likeness gives way to the fact", () => {
+  it("leaves a movement that is a payment's current evidence near no document, and the others as they were", () => {
+    const bank = bankOf([moved("paying", 21), moved("free", 22)]);
+    const other = documentNumber(2);
+    const ledger = ledgerWith([payment("paid", [hash])], [link("l", "paid", "paying")]);
+    const documents = documentsNear(bank, [other], ledger);
+
+    expect(documents(saldo("paying"))).toEqual([]);
+    expect(documents(saldo("free"))).toEqual([{ record: other, date: "2026-01-21" }]);
+  });
+
+  it("leaves a document a payment names near no movement, whether or not the payment has a movement", () => {
+    const bank = bankOf([moved("a", 21), moved("b", 22)]);
+    const named = documentNumber(1);
+    const free = documentNumber(2);
+    const ledger = ledgerWith([payment("statement", [named.hash], { origin: "statement" })]);
+    const documents = documentsNear(bank, [named, free], ledger);
+
+    expect(documents(saldo("a"))).toEqual([{ record: free, date: "2026-01-21" }]);
+    expect(documents(saldo("b"))).toEqual([{ record: free, date: "2026-01-21" }]);
+  });
+
+  it("makes a movement whose link was replaced near its documents again", () => {
+    const bank = bankOf([moved("replaced", 21), moved("current", 22)]);
+    const free = documentNumber(2);
+    const ledger = ledgerWith(
+      [payment("paid", [hash])],
+      [link("earlier", "paid", "replaced"), link("now", "paid", "current")],
+    );
+    const documents = documentsNear(bank, [free], ledger);
+
+    expect(documents(saldo("replaced"))).toEqual([{ record: free, date: "2026-01-21" }]);
+    expect(documents(saldo("current"))).toEqual([]);
+  });
+
+  it("still offers, among a document's own movements, one that pays another document", () => {
+    const bank = bankOf([moved("paying", 21)]);
+    const ledger = ledgerWith([payment("paid", [documentNumber(1).hash])], [link("l", "paid", "paying")]);
+
+    expect(transactionsOf(near(bank, documentNumber(2))?.candidates)).toEqual(["paying"]);
+    expect(documentsNear(bank, [documentNumber(2)], ledger)(saldo("paying"))).toEqual([]);
+  });
+});
+
+/**
+ * Payments of the documents numbered 0 to 5, some of them linked to one of the movements `t0` to `t13`, each movement
+ * the current evidence of one payment at most, some of the links having replaced an earlier one.
+ */
+const someLedger = fc
+  .array(
+    fc.record({
+      documents: fc.uniqueArray(fc.integer({ min: 0, max: 5 }), { maxLength: 2 }),
+      movement: fc.option(fc.integer({ min: 0, max: 13 }), { nil: undefined }),
+      earlier: fc.option(fc.integer({ min: 0, max: 13 }), { nil: undefined }),
+    }),
+    { maxLength: 4 },
+  )
+  .map((links) => {
+    const taken = new Set<number>();
+    const payments = links.map(({ documents }, index) =>
+      payment(
+        `p${index}`,
+        documents.map((each) => documentNumber(each).hash),
+      ),
+    );
+    const evidence = links.flatMap(({ movement, earlier }, index) => {
+      if (movement === undefined || taken.has(movement)) {
+        return [];
+      }
+      taken.add(movement);
+      const current = link(`now${index}`, `p${index}`, `t${movement}`);
+      return earlier === undefined ? [current] : [link(`before${index}`, `p${index}`, `t${earlier}`), current];
+    });
+    return ledgerWith(payments, evidence);
+  });
+
+/** Whether `ledger` holds a payment whose last link is to the movement `transaction` and that names the document `named`. */
+const holds = (ledger: Ledger, transaction: string, named: string) =>
+  ledger.payments.some(
+    ({ id, documents }) =>
+      ledger.bankEvidence.filter((each) => each.payment === id).at(-1)?.transaction === transaction &&
+      documents.includes(named),
+  );
+
+describe("accept-movement-pays: properties of what a movement pays", () => {
+  it("shows a movement as paying a document if and only if a payment has the movement as its current evidence and names the document", () => {
+    fc.assert(
+      fc.property(someMovements, someDocuments, someLedger, (movements, readings, ledger) => {
+        const pays = movementPayments(ledger, readings);
+        const hashes = Array.from({ length: 6 }, (_, index) => documentNumber(index).hash);
+        for (const transaction of [...movements.map((each) => each.transaction), "not-kept"]) {
+          for (const named of hashes) {
+            const shown = pays(saldo(transaction))?.documents.some((each) => each.hash === named) ?? false;
+
+            expect(shown).toBe(holds(ledger, transaction, named));
+          }
+        }
+      }),
+    );
+  });
+
+  it("never shows a movement and a document so linked as a likeness, from either side", () => {
+    fc.assert(
+      fc.property(someMovements, someDocuments, someLedger, (movements, readings, ledger) => {
+        const bank = bankOf(movements);
+        const documents = documentsNear(bank, readings, ledger);
+        const linked = moneyMoved(bank, undefined, jobTimeZone).rows.flatMap(({ movement }) =>
+          readings
+            .filter((record) => holds(ledger, movement.transaction, record.hash))
+            .map((record) => ({ movement, record })),
+        );
+        for (const { movement, record } of linked) {
+          expect(documents(movement)).toEqual([]);
+          for (const { movement: any } of moneyMoved(bank, undefined, jobTimeZone).rows) {
+            expect(documents(any).map((each) => each.record)).not.toContain(record);
+          }
+        }
+      }),
+    );
+  });
+
+  it("leaves a movement no payment's current evidence near exactly the documents near it that no payment names", () => {
+    fc.assert(
+      fc.property(someMovements, someDocuments, someLedger, (movements, readings, ledger) => {
+        const bank = bankOf(movements);
+        const documents = documentsNear(bank, readings, ledger);
+        const pays = movementPayments(ledger, readings);
+        const named = new Set(ledger.payments.flatMap((each) => each.documents));
+        for (const { movement } of moneyMoved(bank, undefined, jobTimeZone).rows) {
+          const expected =
+            pays(movement) === undefined
+              ? readings.filter(
+                  (record) =>
+                    !named.has(record.hash) &&
+                    near(bank, record)?.candidates.some(({ row }) => row.movement.transaction === movement.transaction),
+                )
+              : [];
+
+          expect(documents(movement).map(({ record }) => record)).toEqual(expected);
+        }
       }),
     );
   });

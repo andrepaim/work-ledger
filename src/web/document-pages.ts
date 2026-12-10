@@ -1,13 +1,15 @@
 import { appearancesOf } from "../core/appearances.ts";
+import type { Movement } from "../core/bank.ts";
 import type { Message, MessageObservation } from "../core/conversation.ts";
 import { dayIn, jobTimeZone } from "../core/days.ts";
+import { type MovementPayment, movementPayments } from "../core/document-payments.ts";
 import type { DocumentType } from "../core/document-type.ts";
 import { entryHolding } from "../core/entries.ts";
 import { everyone } from "../core/everyone.ts";
 import type { FailedProblem, ReadingRecord, UnsupportedProblem } from "../core/kept-readings.ts";
 import type { Item } from "../core/ledger.ts";
 import { centavos, sum } from "../core/money.ts";
-import type { NearDocuments } from "../core/near-movements.ts";
+import { type NearDocuments, nearDocuments } from "../core/near-movements.ts";
 import type { Proposal, ProposalState } from "../core/proposals.ts";
 import { arithmeticOf, type DocumentKind, type Field, type Reading } from "../core/reading.ts";
 import type { Records } from "../store/rows.ts";
@@ -356,11 +358,25 @@ function remarksView(remarks: readonly string[], heading: "h2" | "h4"): string {
 }
 
 /**
- * The line under a movement's description in the money page's table, wherever it lists the movement, of the documents
- * `near` says it is near, in their order: `Parece com:` and, for each, what it is as the list of documents says it and
- * its date, linking to its section of the bank's movements; never called the payment. Nothing for a movement near none.
+ * The line under a movement's description in the money page's table, wherever it lists the movement, of `records`:
+ * what it pays, when it is the current evidence of a payment (`movementPayments`, `paidLine`); else the documents it is
+ * near (`nearDocuments`, in São Paulo), which leave out what a payment settles.
  */
-export function nearDocumentsLine(near: NearDocuments): Aside {
+export function movementLine(records: Records): Aside {
+  const pays = movementPayments(records.ledger, records.readings);
+  const near = nearDocumentsLine(nearDocuments(records.bank, records.ledger, records.readings, jobTimeZone));
+  return (row) => {
+    const paying = pays(row.movement);
+    return paying === undefined ? near(row) : paidLine(paying, row.movement);
+  };
+}
+
+/**
+ * The line of the documents `near` says a movement is near, in their order: `Parece com:` and, for each, what it is as
+ * the list of documents says it and its date, linking to its section of the bank's movements; never called the
+ * payment. Nothing for a movement near none.
+ */
+function nearDocumentsLine(near: NearDocuments): Aside {
   return ({ movement }) => {
     const links = near(movement).map(
       ({ record, date }) =>
@@ -368,6 +384,25 @@ export function nearDocumentsLine(near: NearDocuments): Aside {
     );
     return links.length === 0 ? "" : `<span class="near">Parece com: ${links.join(", ")}</span>`;
   };
+}
+
+/**
+ * The line of what `movement` pays, a fact, with the check mark: `Pago:`, or `Recebido:` for money that came in, and
+ * each document of the payment, in its order, as the line of likeness names it, linking to its section of the bank's
+ * movements; a document whose reading is not kept said `Documento`, linking nowhere; for a payment of no document,
+ * `Pagamento registrado.` alone.
+ */
+function paidLine({ documents }: MovementPayment, movement: Movement): string {
+  const named = documents.map(({ hash, record, date }) =>
+    record === undefined
+      ? "Documento"
+      : `<a href="${documentPath(hash)}#${nearPlace}">${labelOf(record)}${date === undefined ? "" : ` de ${day(date)}`}</a>`,
+  );
+  const words =
+    named.length === 0
+      ? "Pagamento registrado."
+      : `${movement.direction === "out" ? "Pago" : "Recebido"}: ${named.join(", ")}`;
+  return `<span class="paid">${icon("done")}${words}</span>`;
 }
 
 /** Every message that brought the document: who sent it and when, its words or its caption, and whether it is gone. */

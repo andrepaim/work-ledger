@@ -1,6 +1,9 @@
 import type { Bank, Movement } from "./bank.ts";
 import { dayAfter, daysBetween, type Period } from "./days.ts";
+import { documentPayment } from "./document-payments.ts";
+import { currentLinkTo } from "./evidence.ts";
 import type { ReadingRecord } from "./kept-readings.ts";
+import type { Ledger } from "./ledger.ts";
 import type { Centavos } from "./money.ts";
 import { bankReach, type MoneyRow, moneyMoved } from "./money-moved.ts";
 import { nameKey } from "./people.ts";
@@ -9,7 +12,8 @@ import { inside } from "./who-is-who.ts";
 
 // The bank's movements that may be what a document read says was paid, for the owner to look at: candidates, never
 // called the payment; and, the other way round, the documents a movement may be the payment of, worked out from the
-// first so that the two never disagree. Nothing is linked or decided here.
+// first so that the two never disagree, leaving out what a payment the ledger holds already settles. Nothing is linked
+// or decided here.
 
 /** How many days before and after a document's date a movement of its total is looked for. */
 export const nearDays = 3;
@@ -95,16 +99,25 @@ export type NearDocuments = (movement: Pick<Movement, "source" | "transaction">)
 
 /**
  * The documents near each movement of `bank`, for a page to ask of each of its rows: a movement's documents are exactly
- * those of `readings` among whose candidates (`nearMovements`, in `zone`) it is, in the order of `readings`. A movement
+ * those of `readings` among whose candidates (`nearMovements`, in `zone`) it is, in the order of `readings`, but that
+ * the likeness gives way to the fact: a document a payment of `ledger` names (`documentPayment`) is near no movement,
+ * and a movement that is the current evidence of a payment of `ledger` (`currentLinkTo`) is near no document. A movement
  * no document is near, or that the bank does not bring, has none.
  */
-export function nearDocuments(bank: Bank, readings: readonly ReadingRecord[], zone: string): NearDocuments {
+export function nearDocuments(
+  bank: Bank,
+  ledger: Ledger,
+  readings: readonly ReadingRecord[],
+  zone: string,
+): NearDocuments {
   const pairs = readings.flatMap((record) => {
-    const near = nearMovements(bank, record, zone);
+    const near = documentPayment(ledger, record.hash) === undefined ? nearMovements(bank, record, zone) : undefined;
     if (near === undefined) {
       return [];
     }
-    return near.candidates.map(({ row }) => ({ movement: keyOf(row.movement), document: { record, date: near.date } }));
+    return near.candidates
+      .filter(({ row }) => currentLinkTo(ledger, row.movement) === undefined)
+      .map(({ row }) => ({ movement: keyOf(row.movement), document: { record, date: near.date } }));
   });
   return (movement) => {
     const key = keyOf(movement);

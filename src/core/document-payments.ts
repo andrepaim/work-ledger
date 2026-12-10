@@ -1,4 +1,7 @@
-import { bankEvidenceOf, type Key } from "./evidence.ts";
+import type { Bank } from "./bank.ts";
+import { dayIn } from "./days.ts";
+import { bankEvidenceOf, currentLinkTo, type Key, observationOf } from "./evidence.ts";
+import type { ReadingRecord } from "./kept-readings.ts";
 import { type BankEvidence, type Ledger, ownSide, type Payment } from "./ledger.ts";
 import type { Person } from "./people.ts";
 import type { Proposal } from "./proposals.ts";
@@ -80,6 +83,53 @@ export type DocumentPayment = { readonly payment: Payment; readonly evidence: Ba
 export function documentPayment(ledger: Ledger, hash: string): DocumentPayment | undefined {
   const payment = ledger.payments.find(({ documents }) => documents.includes(hash));
   return payment === undefined ? undefined : { payment, evidence: bankEvidenceOf(ledger, payment.id).at(-1) };
+}
+
+/**
+ * The day in `zone` of the movement `evidence` names, as `bank` keeps it, whether or not the bank still brings it; none
+ * when there is no evidence or the bank keeps no such movement.
+ */
+export function movementDay(bank: Bank, evidence: Key | undefined, zone: string): string | undefined {
+  const kept = evidence === undefined ? undefined : observationOf(bank, evidence);
+  return kept === undefined ? undefined : dayIn(kept.movement.date, zone);
+}
+
+/**
+ * A document a payment names, by the SHA-256 of its content, with the record of its reading when one is kept and the
+ * date read from it when it was read.
+ */
+export type PaidDocument = {
+  readonly hash: string;
+  readonly record: ReadingRecord | undefined;
+  readonly date: string | undefined;
+};
+
+/** What a movement pays: the payment it is the current evidence of, and that payment's documents, in its order. */
+export type MovementPayment = { readonly payment: Payment; readonly documents: readonly PaidDocument[] };
+
+/** What each movement, named by its source and its transaction, pays, if it pays anything. */
+export type MovementPayments = (movement: Key) => MovementPayment | undefined;
+
+/**
+ * What each movement pays, for a page to ask of each of its rows: the payment of `ledger` whose current bank evidence
+ * the movement is (`currentLinkTo`), with each of its documents in its order, its record among `readings` when kept.
+ * A movement that is no payment's current evidence, an earlier one replaced among them, pays nothing.
+ */
+export function movementPayments(ledger: Ledger, readings: readonly ReadingRecord[]): MovementPayments {
+  return (movement) => {
+    const link = currentLinkTo(ledger, movement);
+    const payment = link === undefined ? undefined : ledger.payments.find(({ id }) => id === link.payment);
+    return payment === undefined
+      ? undefined
+      : { payment, documents: payment.documents.map((hash) => paidDocument(readings, hash)) };
+  };
+}
+
+/** The document `hash` with its record among `readings`, when kept, and the date read from it, when read. */
+function paidDocument(readings: readonly ReadingRecord[], hash: string): PaidDocument {
+  const record = readings.find((each) => each.hash === hash);
+  const date = record?.state === "read" ? record.reading.date : undefined;
+  return { hash, record, date: date?.state === "read" ? date.value : undefined };
 }
 
 /**

@@ -1,14 +1,15 @@
 import { jobTimeZone } from "../core/days.ts";
 import { type DocumentType, documentTypeOf } from "../core/document-type.ts";
-import { nearDocuments } from "../core/near-movements.ts";
+import { jobReceipts } from "../core/job-receipts.ts";
+import { ownSide } from "../core/ledger.ts";
 import type { Outcome } from "../core/outcome.ts";
 import type { Proposal } from "../core/proposals.ts";
-import { jobItems, jobs, jobTotals } from "../core/totals.ts";
+import { jobs, jobTotals, recordedFor } from "../core/totals.ts";
 import { waitingByKind, waitingItemsFor } from "../core/waiting.ts";
 import type { Records } from "../store/rows.ts";
 import { coded } from "./address-code.ts";
 import { type BankShown, bankSection, paidOf } from "./document-bank.ts";
-import { documentPage, documentsPage, nearDocumentsLine, sendersOf } from "./document-pages.ts";
+import { documentPage, documentsPage, movementLine, sendersOf } from "./document-pages.ts";
 import { documentsOf } from "./documents.ts";
 import { type FontName, type Fonts, fontFaces, fontPath } from "./fonts.ts";
 import type { FormKeys } from "./form-fields.ts";
@@ -47,10 +48,10 @@ export type Response =
 export type FileReader = (hash: string) => Promise<Outcome<Uint8Array, unknown>>;
 
 /**
- * What the application shows: the business whose view of the money a job's page shows, when one is named, the kept
- * files, the fonts, without which no font is found, the day it is in the job's time zone, `YYYY-MM-DD`, on which the
- * periods the owner picks end, and what a form of the page carries: the secret of this run and a new id for the
- * decision it sends.
+ * What the application shows: the business whose view of the money a job's page shows, when one is named, else the
+ * business's own side's; the kept files; the fonts, without which no font is found; the day it is in the job's time
+ * zone, `YYYY-MM-DD`, on which the periods the owner picks end; and what a form of the page carries: the secret of
+ * this run and a new id for the decision it sends.
  */
 export type View = {
   readonly business: string | undefined;
@@ -97,8 +98,7 @@ export async function respond(records: Records, view: View, request: Request): P
     return page(frame, jobsPage(records.ledger));
   }
   if (path === "/dinheiro") {
-    const near = nearDocumentsLine(nearDocuments(records.bank, records.readings, jobTimeZone));
-    return page(frame, moneyPage(records.bank, moneyQueryOf(request.query, view.today), near));
+    return page(frame, moneyPage(records.bank, moneyQueryOf(request.query, view.today), movementLine(records)));
   }
   if (path === "/documentos") {
     return page(frame, documentsPage(documentsOf(records), sendersOf(records)));
@@ -222,8 +222,9 @@ async function shownFile(file: FileReader, hash: string) {
 
 /**
  * The page of the job whose code `path` gives after `/obras/`, the first of the ledger's jobs in their order with that
- * code: with what the business received and paid when one is named, the items recorded for it, and how many proposals
- * of an item of it wait; not found when no job has it.
+ * code: with what the business received and paid, as the business named sees it or, when none is, as the business's
+ * own side does (`ownSide`), only when something of the job is recorded for that side (`recordedFor`); the items
+ * recorded for it with who paid them; and how many proposals of an item of it wait; not found when no job has it.
  */
 function jobAnswer(records: Records, view: View, frame: Frame, path: string): Response {
   const code = after(path, "/obras/");
@@ -231,12 +232,13 @@ function jobAnswer(records: Records, view: View, frame: Frame, path: string): Re
   if (job === undefined) {
     return notFound(frame);
   }
-  const { business } = view;
+  const side = view.business ?? ownSide;
   return page(
     frame,
     jobPage(job, {
-      totals: business === undefined ? undefined : jobTotals(records.ledger, business, job),
-      items: jobItems(records.ledger, job),
+      totals: recordedFor(records.ledger, side, job) ? jobTotals(records.ledger, side, job) : undefined,
+      receipts: jobReceipts(records.ledger, records.bank, job, jobTimeZone),
+      people: records.people,
       waiting: waitingItemsFor(records.proposals, job),
     }),
   );

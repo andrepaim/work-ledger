@@ -304,7 +304,8 @@ moved in the period, and *A receber* and *A pagar* show what was open at its end
   foot row with the totals in and out. A row opens the drawer. Until a movement is linked to what it pays, a movement
   of the same amount as a receipt or a proof, near its date, says so in a quiet line under its description, *Parece
   com*, linking to the document: a likeness, never called a payment. The owner makes the link on the document's page
-  (*É este o pagamento*); showing a linked movement as paid in this table is the next step.
+  (*É este o pagamento*), and from then on the movement says *Pago:* with the document, as a fact, here and wherever
+  the table is shown.
 - **A receber.** Grouped by person, with aging columns: *Chegou, a conferir*, *Vencido*, *Próximos 7 dias*, *Depois*, *Total*. Each person row
   expands to its open parts. A foot row with totals.
 - **A pagar.** The same, mirrored, in `--pay`.

@@ -17,14 +17,13 @@ import {
 } from "../core/entries.ts";
 import { everyone, type Someone } from "../core/everyone.ts";
 import type { Centavos } from "../core/money.ts";
-import { nearDocuments } from "../core/near-movements.ts";
 import type { Identifier } from "../core/people.ts";
 import { longestName } from "../core/reading.ts";
 import { recordingOf } from "../core/register.ts";
 import { type Waiting, waitingQuestions } from "../core/review.ts";
 import type { Records } from "../store/rows.ts";
 import { documentPath } from "./document-bank.ts";
-import { labelOf, nearDocumentsLine } from "./document-pages.ts";
+import { labelOf, movementLine } from "./document-pages.ts";
 import { documentsOf } from "./documents.ts";
 import { type FormKeys, requestFields } from "./form-fields.ts";
 import { formatDay } from "./format.ts";
@@ -299,8 +298,9 @@ function appearing(entry: Someone): string {
 
 /**
  * The money at the bank, when the entry appears there at all: the period control, then for the period what came in
- * and went out, counting only what counts, and the movements as the money page's table, each with the documents it is
- * near under its description, or that there are none; for Outro with no days yet, how to choose them.
+ * and went out, counting only what counts, and the movements as the money page's table, each with what it pays or the
+ * documents it is near under its description (`movementLine`), or that there are none; for Outro with no days yet, how
+ * to choose them.
  */
 function moneyPart(records: Records, entry: Someone, query: PeriodQuery): string {
   if (moneyWith(records.bank, entry, undefined, jobTimeZone).rows.length === 0) {
@@ -314,8 +314,7 @@ function moneyPart(records: Records, entry: Someone, query: PeriodQuery): string
     return `<section class="person-part">${head}${chooseDays}</section>`;
   }
   const money = moneyWith(records.bank, entry, shown.kind === "days" ? shown.period : undefined, jobTimeZone);
-  const near = nearDocumentsLine(nearDocuments(records.bank, records.readings, jobTimeZone));
-  const listed = money.rows.length === 0 ? noMovement : movementsTable(money.rows, "tudo", near);
+  const listed = money.rows.length === 0 ? noMovement : movementsTable(money.rows, "tudo", movementLine(records));
   return `<section class="person-part">${head}${figures(figuresOf(money), "h3")}${listed}</section>`;
 }
 

@@ -206,7 +206,7 @@ function detail(
   const rest =
     decision === undefined
       ? `${proposal.state === "pending" ? `<p class="later">${later}</p>` : ""}` +
-        `${detailWords(question, documentsOf(records), records.bank)}${bar(proposal, question, review.filter, keys)}`
+        `${detailWords(question, documentsOf(records), records.bank, records.ledger)}${bar(proposal, question, review.filter, keys)}`
       : `<p class="decided-line">Já decidida: ${howDecided(decision)}</p>` +
         `${seenInJob(records, proposal, question, (link) => `<p class="to-job-line">${link}</p>`)}` +
         `${seenInDocument(question)}${undoPart(records, proposal, question, review.filter, keys)}`;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Item } from "../../src/core/ledger.ts";
+import { type Item, type Obligation, ownSide, type Payment } from "../../src/core/ledger.ts";
 import { type Command, decide, type Proposal } from "../../src/core/proposals.ts";
 import { demoBusiness, friday as demoFriday } from "../../src/demo/friday.ts";
 import { emptyRecords, type Records } from "../../src/store/rows.ts";
@@ -7,6 +7,7 @@ import { respond } from "../../src/web/respond.ts";
 import { stylesheet } from "../../src/web/stylesheet.ts";
 import { hashOf } from "../core/conversation-support.ts";
 import { bought, ledgerOf, owed, paid, reais } from "../core/support.ts";
+import { paidStreet } from "./payment-support.ts";
 import { amountOf, codeOf, contents, friday, holding, itemProposal, keys, mainOf, proposedItem } from "./support.ts";
 
 // The jobs' pages over invented records: the invented Friday's documents, items recorded for an invented job, and
@@ -106,9 +107,27 @@ const waitingLine = (said: string) =>
 const section = (inside: string) =>
   `<section class="job-items"><h2 class="section-title">Recibos registrados</h2>${inside}</section>`;
 
-const withoutBusiness =
-  '<p class="after">Para ver o que foi recebido e pago nesta obra, abra a aplicação com --business e o nome do ' +
-  "negócio.</p>";
+/** One figure of the business's view of a job: its title, its amount, and what comes after it in its sheet. */
+const money = (title: string, value: string, after: string) =>
+  `<section class="sheet"><h2>${title}</h2><p class="figure">${amountOf(value)}</p>${after}</section>`;
+
+/**
+ * The business's view of a job, its three figures side by side and the line under them: what it received, what it paid
+ * to suppliers and the team, each with its parts and the note of the costs, and the advances to recover.
+ */
+const view = (received: string, receivedParts: string, paidOut: string, paidParts: string, costs: string) =>
+  '<div class="figures">' +
+  money("Recebido", received, `<dl class="parts">${receivedParts}</dl>`) +
+  money("Pago a fornecedores e equipe", paidOut, `<dl class="parts">${paidParts}</dl><p class="note">${costs}</p>`) +
+  money(
+    "Adiantamentos a recuperar",
+    "R$ 0,00",
+    '<p class="note">Material que você pagou e ainda não foi reembolsado.</p>',
+  ) +
+  '</div><p class="after">Recebido e pago aparecem lado a lado e não são somados em um resultado.</p>';
+
+/** The business's own view of a job of which it received and paid nothing. */
+const nothingMoved = view("R$ 0,00", "", "R$ 0,00", "", "Cobertura dos custos ainda não informada.");
 
 const back = '<a class="back" href="/obras">Obras</a>';
 
@@ -172,7 +191,7 @@ describe("accept-job-items: a job's page shows the items recorded for it", () =>
           `${figure("R$ 3.210,00", "3 recibos")}${waitingLine("3 recibos lidos desta obra esperam sua decisão.")}` +
             kitchenTable,
         ) +
-        `${withoutBusiness}</main>`,
+        "</main>",
     );
   });
 
@@ -235,7 +254,7 @@ describe("accept-job-items: a job's page shows the items recorded for it", () =>
     expect(await mainAt(jobAt("garagem"), records)).toBe(
       `<main id="conteudo">${back}<h1>garagem</h1>` +
         section('<p class="sheet empty">Nenhum recibo registrado nesta obra ainda.</p>') +
-        `${withoutBusiness}</main>`,
+        "</main>",
     );
   });
 
@@ -332,13 +351,16 @@ describe("accept-job-waiting-items: a job's page says how many items read for it
   });
 });
 
-describe("accept-job-without-business: a job's page with no business named", () => {
-  it("shows the receipts and says, at the end, how to see what was received and paid", async () => {
-    const main = await mainAt(jobAt("cozinha"), kitchen());
+describe("accept-job-without-business: a job's page says nothing of --business, with a business named or not", () => {
+  it("shows with no business named the figures, when something is recorded for the own side, then the receipts, and ends there", async () => {
+    const main = await mainAt(jobAt("cozinha"), gravelPaidBeside());
 
-    expect(main).toMatch(/^<main id="conteudo"><a class="back" href="\/obras">Obras<\/a><h1>cozinha<\/h1><section /);
-    expect(main).toMatch(new RegExp(`</section>${withoutBusiness}</main>$`));
-    expect(main).not.toMatch(/Recebido|Pago a fornecedores|Adiantamentos|class="parts"/);
+    expect(main).toMatch(
+      /^<main id="conteudo"><a class="back" href="\/obras">Obras<\/a><h1>cozinha<\/h1><div class="figures">/,
+    );
+    expect(main).toMatch(/<\/table><\/div><\/section><\/main>$/);
+    expect(main).not.toMatch(/--business|Para ver o que foi recebido/);
+    expect(await mainAt(jobAt("cozinha"), kitchen())).not.toMatch(/--business|Para ver o que foi recebido/);
   });
 
   it("shows with a business named what was received and paid, as before, then the receipts, and nothing of --business", async () => {
@@ -488,5 +510,212 @@ describe("accept-item-seen-in-job: the link to the job is drawn as the line and 
     expect(sheet).toContain("\n.done-line .to-job { color: #fff; font-weight: 600; }");
     expect(sheet).toContain("\n.q-detail .undo, .q-detail .undo-none, .q-detail .to-job-line { margin: -16px 0 0; }");
     expect(sheet).toContain("\n.to-job-line { font-size: 14px; font-weight: 500; }");
+  });
+});
+
+/** The kitchen's sand, recorded from its own receipt, which nothing says was paid. */
+const sandItem = () => proposedItem(contents.sand, { id: "item:sand", amount: reais(320), description: "Areia média" });
+
+/** The street with the gravel paid by the PIX to the depot of 15 January, as the owner said it, beside `items`. */
+const gravelPaidBeside = (items: readonly Item[] = [sandItem()]) => paidStreet("pix-depot", items);
+
+/** The line under an item's description that says who paid it, its words `inside`. */
+const paidBy = (inside: string) => `<span class="paid">${inside}</span>`;
+
+/** The words that say who paid an item, as a link to the payment on the receipt's page. */
+const toGravel = (words: string) => `<a href="/documentos/${contents.gravel}#no-banco">${words}</a>`;
+
+describe("accept-job-own-side: a job's page shows the money as the business's own side sees it, unless a business is named", () => {
+  it("counts under Pago a fornecedores e equipe, with no business named, a payment the owner said from a receipt's page", async () => {
+    const main = await mainAt(jobAt("cozinha"), gravelPaidBeside());
+
+    expect(main).toContain(
+      `<main id="conteudo">${back}<h1>cozinha</h1>` +
+        view(
+          "R$ 0,00",
+          "",
+          "R$ 480,00",
+          `<div><dt>A identificar</dt><dd>${amountOf("R$ 480,00")}</dd></div>`,
+          "Custos registrados até agora.",
+        ),
+    );
+  });
+
+  it("counts under Recebido one the owner said came in for a receipt", async () => {
+    const main = await mainAt(jobAt("cozinha"), paidStreet("from-market"));
+
+    expect(main).toContain(
+      view(
+        "R$ 480,00",
+        `<div><dt>A identificar</dt><dd>${amountOf("R$ 480,00")}</dd></div>`,
+        "R$ 0,00",
+        "",
+        "Cobertura dos custos ainda não informada.",
+      ),
+    );
+  });
+
+  it("still shows the job as the business named sees it: nothing, when nothing is recorded for it, though the own side paid", async () => {
+    expect(await mainAt(jobAt("cozinha"), gravelPaidBeside(), "contractor")).toContain(
+      '<h1>cozinha</h1><section class="job-items">',
+    );
+  });
+
+  it("shows no figure, not even a zero, while nothing of the job is recorded for the side viewed, and starts at the receipts", async () => {
+    const elsewhere: Records = {
+      ...kitchen(),
+      ledger: ledgerOf(
+        [paid("other-job", 100, { payer: ownSide, job: "banheiro" }), paid("others", 100, { job: "cozinha" })],
+        [owed("owed", 100, { job: "cozinha" })],
+        [],
+        kitchen().ledger.items,
+      ),
+    };
+
+    for (const records of [kitchen(), elsewhere]) {
+      const main = await mainAt(jobAt("cozinha"), records);
+
+      expect(main).toMatch(
+        /^<main id="conteudo"><a class="back" href="\/obras">Obras<\/a><h1>cozinha<\/h1><section class="job-items">/,
+      );
+      expect(main).not.toMatch(/R\$ <\/span>0,00|Recebido|Pago a fornecedores|Adiantamentos/);
+    }
+  });
+
+  it("shows all three, zeros included, once one payment or one obligation of the job names the side viewed", async () => {
+    const own = (fields: Partial<Payment>) => ({
+      ...kitchen(),
+      ledger: ledgerOf([paid("p", 100, { job: "cozinha", ...fields })], [], [], kitchen().ledger.items),
+    });
+    const owing = (fields: Partial<Obligation>) => ({
+      ...kitchen(),
+      ledger: ledgerOf([], [owed("o", 100, { job: "cozinha", ...fields })], [], kitchen().ledger.items),
+    });
+
+    expect(await mainAt(jobAt("cozinha"), own({ payer: ownSide }))).toContain(
+      view(
+        "R$ 0,00",
+        "",
+        "R$ 100,00",
+        `<div><dt>A identificar</dt><dd>${amountOf("R$ 100,00")}</dd></div>`,
+        "Custos registrados até agora.",
+      ),
+    );
+    for (const records of [own({ receiver: ownSide }), owing({ debtor: ownSide }), owing({ creditor: ownSide })]) {
+      expect(await mainAt(jobAt("cozinha"), records)).toContain(`<h1>cozinha</h1><div class="figures">`);
+    }
+    expect(await mainAt(jobAt("cozinha"), owing({ creditor: ownSide }))).toContain(
+      `<h1>cozinha</h1>${nothingMoved}<section class="job-items">`,
+    );
+    expect(await mainAt(jobAt("cozinha"), own({ payer: "contractor", receiver: "client" }), "contractor")).toContain(
+      `<h1>cozinha</h1><div class="figures">`,
+    );
+  });
+});
+
+describe("accept-job-paid-receipts: a job's receipts say who paid them, and the business's paid figure", () => {
+  it("says under a receipt the business paid, linking to the payment on its document's page, that it did and on which day", async () => {
+    const main = await mainAt(jobAt("cozinha"), gravelPaidBeside());
+
+    expect(main).toContain(
+      `<td class="desc" role="cell">Brita 2 m³${paidBy(toGravel("Pago por você em 15/01/2026"))}</td>`,
+    );
+    expect(main).toContain('<td class="desc" role="cell">Areia média</td>');
+  });
+
+  it("names a payer recorded as a person, linking to their page, and says only that it was paid when the payer is no one recorded", async () => {
+    const market = await mainAt(jobAt("cozinha"), paidStreet("from-market"));
+    const records = gravelPaidBeside([]);
+    const payment = records.ledger.payments[0] as Payment;
+    const gone = { ...records, ledger: { ...records.ledger, payments: [{ ...payment, payer: "person:gone" }] } };
+    const marketPage = `/pessoas/${codeOf(`p:person:${JSON.stringify({ kind: "name", value: "mercado central" })}`)}`;
+
+    expect(market).toContain(
+      `Brita 2 m³${paidBy(`Pago por <a href="${marketPage}">Mercado Central</a> em 14/01/2026`)}</td>`,
+    );
+    expect(await mainAt(jobAt("cozinha"), gone)).toContain(`Brita 2 m³${paidBy(toGravel("Pago em 15/01/2026"))}</td>`);
+  });
+
+  it("leaves the day out when the payment has no movement the bank keeps", async () => {
+    const records = gravelPaidBeside([]);
+    const unlinked = { ...records, ledger: { ...records.ledger, bankEvidence: [] } };
+
+    expect(await mainAt(jobAt("cozinha"), unlinked)).toContain(`Brita 2 m³${paidBy(toGravel("Pago por você"))}</td>`);
+  });
+
+  it("draws the line as a fact, in the text's colour, small, with the check mark", async () => {
+    const sheet = stylesheet();
+
+    expect(String((await ask(jobAt("cozinha"), gravelPaidBeside())).body)).toContain(
+      '<span class="paid"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false">' +
+        '<circle cx="12" cy="12" r="8.5"/><path d="m8.2 12.3 2.7 2.7 5-5.2"/></svg><a href=',
+    );
+    expect(sheet).toContain("\nspan.paid { display: block; margin-top: 2px; font-size: 12px; color: var(--ink); }");
+    expect(sheet).toContain("\nspan.paid .ic {");
+    expect(sheet).toContain("\n.paid-count { margin-top: 2px; font-size: 13px; color: var(--ink); }");
+  });
+
+  it("says under the count what the business paid of the receipts, and how many, in the singular too", async () => {
+    const one = await mainAt(jobAt("cozinha"), gravelPaidBeside());
+
+    expect(one).toContain(
+      `<p class="count">2 recibos</p><p class="paid-count">${amountOf("R$ 480,00")} pagos por você, em 1 recibo</p>`,
+    );
+    const two = ledgerOf([], [], [], [proposedItem(contents.gravel), sandItem()]);
+    const records = gravelPaidBeside();
+    const both: Records = {
+      ...records,
+      ledger: {
+        ...records.ledger,
+        items: two.items,
+        payments: [...records.ledger.payments, paid("sand-paid", 2020, { payer: ownSide, documents: [contents.sand] })],
+      },
+    };
+    expect(await mainAt(jobAt("cozinha"), both)).toContain(
+      `<p class="count">2 recibos</p><p class="paid-count">${amountOf("R$ 800,00")} pagos por você, em 2 recibos</p>`,
+    );
+  });
+
+  it("leaves that line out when the business paid none, though someone else paid one", async () => {
+    expect(await mainAt(jobAt("cozinha"), kitchen())).not.toContain("paid-count");
+    expect(await mainAt(jobAt("cozinha"), paidStreet("from-market", [sandItem()]))).not.toContain("paid-count");
+  });
+
+  it("says the receipts do not say who paid while none has a payment, that those without one do not when some have, and nothing of it when all have", async () => {
+    const shows = "O que os recibos confirmados mostram que foi comprado para esta obra.";
+
+    expect(await mainAt(jobAt("cozinha"), kitchen())).toContain(`<p class="note">${shows} Não dizem quem pagou.</p>`);
+    expect(await mainAt(jobAt("cozinha"), paidStreet("from-market", [sandItem()]))).toContain(
+      `<p class="note">${shows} Os recibos sem pagamento ligado não dizem quem pagou.</p>`,
+    );
+    expect(await mainAt(jobAt("cozinha"), gravelPaidBeside([]))).toContain(`<p class="note">${shows}</p></div></div>`);
+  });
+
+  it("links only to the application's own pages, the document's section and the payer's page, which answer", async () => {
+    const records = paidStreet("from-market");
+    const main = await mainAt(jobAt("cozinha"), records);
+    const links = [...main.matchAll(/<span class="paid">.*?<\/span>/g)].flatMap(([line]) =>
+      [...line.matchAll(/href="([^"]+)"/g)].map((match) => match[1] ?? ""),
+    );
+
+    expect(links).toHaveLength(1);
+    for (const address of [...links, `/documentos/${contents.gravel}`]) {
+      const [path = "", query = ""] = address.split(/(?=[?#])/);
+      expect((await ask(`${path}${query.startsWith("?") ? query : ""}`, records)).status).toBe(200);
+    }
+  });
+});
+
+describe("accept-pages-show-text-as-text: who paid a receipt is shown on a job's page as text", () => {
+  it("writes the name of the person who paid as text, whatever it holds", async () => {
+    const records = paidStreet("from-market");
+    const payer = (records.ledger.payments[0] as Payment).payer;
+    const people = records.people.map((each) =>
+      each.id === payer ? { ...each, name: '<b>"Mercado" & Cia</b>' } : each,
+    );
+
+    expect(await mainAt(jobAt("cozinha"), { ...records, people })).toContain(
+      '">&lt;b&gt;&quot;Mercado&quot; &amp; Cia&lt;/b&gt;</a> em 14/01/2026</span>',
+    );
   });
 });

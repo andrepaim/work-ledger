@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { emptyBank, type Movement } from "../../src/core/bank.ts";
+import { ownSide, type Payment } from "../../src/core/ledger.ts";
 import { centavos } from "../../src/core/money.ts";
 import type { Identifier, Person } from "../../src/core/people.ts";
 import { type Change, type Command, decide, type Proposal, type ProposalState } from "../../src/core/proposals.ts";
@@ -589,6 +590,64 @@ describe("accept-question-near-bank: an item's question says, among its evidence
     expect(after.ok && afterWith.ok).toBe(true);
     expect(afterWith.ok && afterWith.value.ledger).toEqual(after.ok && after.value.ledger);
     expect(afterWith.ok && afterWith.value.proposals).toEqual(after.ok && after.value.proposals);
+  });
+});
+
+/**
+ * The queue beside two movements near the gravel's receipt, the second of 15 January, and a payment naming the receipt
+ * by `fields`, by the business's own side unless they say, linked to that movement unless `linked` is false.
+ */
+const queuePaid = (fields: Partial<Payment> = {}, linked = true): Records => {
+  const records = queueBeside([gravelPaid("a", 14), gravelPaid("b", 15), { ...gravelPaid("c", 16), direction: "in" }]);
+  const payment = paid("gravel-paid", 480, {
+    payer: ownSide,
+    receiver: "person:deposito",
+    documents: [contents.gravel],
+    ...fields,
+  });
+  const bankEvidence = linked ? [{ id: "link", payment: payment.id, source: "saldo" as const, transaction: "b" }] : [];
+  return { ...records, ledger: { ...records.ledger, payments: [payment], bankEvidence } };
+};
+
+describe("accept-question-near-bank: once a payment names the item's document, its line says the document was paid", () => {
+  const page = `/documentos/${contents.gravel}`;
+
+  it("says it was paid on the day of its movement, linking to the payment on the document's page, in place of the count", async () => {
+    expect(await nearLineOf(queuePaid())).toBe(
+      `<p class="near-line">No banco: <a href="${page}#no-banco">pago em 15/01/2026.</a></p>`,
+    );
+  });
+
+  it("says it was received when the business's own side did not pay it, and leaves the day out with no movement", async () => {
+    const received = queuePaid({ payer: "person:cliente", receiver: ownSide });
+
+    expect(await nearLineOf(received)).toBe(
+      `<p class="near-line">No banco: <a href="${page}#no-banco">recebido em 15/01/2026.</a></p>`,
+    );
+    expect(await nearLineOf(queuePaid({}, false))).toBe(
+      `<p class="near-line">No banco: <a href="${page}#no-banco">pago.</a></p>`,
+    );
+  });
+
+  it("says it whatever the bank has near the date, and only of a payment naming that document", async () => {
+    const elsewhere = queuePaid({ documents: [contents.sand] });
+
+    expect(await nearLineOf(queuePaid())).not.toContain("movimento");
+    expect(await nearLineOf({ ...queuePaid(), bank: bankOf([], { from: "2026-01-01", to: "2026-01-31" }) })).toBe(
+      `<p class="near-line">No banco: <a href="${page}#no-banco">pago.</a></p>`,
+    );
+    expect(await nearLineOf(elsewhere)).toBe(
+      `<p class="near-line">No banco: <a href="${page}#no-banco">3 movimentos do mesmo valor perto da data.</a></p>`,
+    );
+  });
+
+  it("changes nothing else of the question", async () => {
+    const rest = async (records: Records) =>
+      (await detailAt(at(proposals.gravel.id), records)).replace(/<p class="near-line">.*?<\/p>/, "");
+    const unpaid = { ...queuePaid(), ledger: queue().ledger };
+
+    expect(await rest(queuePaid())).toBe(await rest(unpaid));
+    expect(await listAt(at(proposals.gravel.id), queuePaid())).toBe(await listAt(at(proposals.gravel.id), unpaid));
   });
 });
 

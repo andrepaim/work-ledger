@@ -7,11 +7,12 @@ import { readFonts } from "./fonts.ts";
 import { folderOrExit, print } from "./model-access.ts";
 
 // Serves the database kept in the data folder, and the files kept beside it, on the loopback address only: the
-// documents read, each beside what was read from it, and the jobs, each with the receipts recorded for it and, with a
-// business named, what that business received and paid for it. It reads the fonts the pages use once, from their packages, and changes nothing but the decisions
-// taken on A conferir from its own pages; it reads nothing else, and reaches neither wacli nor OpenAI.
+// documents read, each beside what was read from it, and the jobs, each with what the business received and paid for
+// it and the receipts recorded for it. It reads the fonts the pages use once, from their packages, and changes nothing
+// but what the owner decides or says from its own pages; it reads nothing else, and reaches neither wacli nor OpenAI.
 // Usage: node bin/serve.ts [--business <name>] [--port <n>] [--dry-run]
-//   --business   the business whose view of a job's money its page shows; without it a job's page shows its receipts only
+//   --business   the business whose view of a job's money its page shows, named in the rail; without it a job's page
+//                shows the money as the business's own side, which the payments said from a document's page name
 //   --port       the port on 127.0.0.1, by default 4320; 0 takes any free one
 //   --dry-run    serves the database of the folder WORK_LEDGER_DATA names, the one `npm run import -- --dry-run`
 //                filled, never the real data folder.
@@ -47,9 +48,6 @@ print(`Database: ${database}`);
 print(`Attachments: ${attachments}`);
 if (options.dryRun) {
   print("Dry run: the database of the folder WORK_LEDGER_DATA names, never the real one.");
-}
-if (options.business === undefined) {
-  print("No --business named: a job's page leaves out what was received and paid.");
 }
 
 const running = await serve(store, {
