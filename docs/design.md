@@ -823,9 +823,10 @@ unchanged.
 - *A first real run.* On 10 December 2026 the command imported eight weeks of the owner's bank, in counts only: 443
   rows read, 239 movements kept and 204 rows left out as pending; a second run of the same period kept nothing new.
   With the bank kept beside the conversation and its 46 documents read, 80 appearances make 70 entries of `everyone`,
-  7 of them joining the same party seen in more than one place. Nearly half the rows being pending is to be looked
-  into before the money screens: if they are card purchases not yet billed, a business that pays suppliers by card
-  needs them shown, as what is still to leave the account.
+  7 of them joining the same party seen in more than one place. The 204 rows left out are all purchases on credit
+  cards that Saldo still marks as pending, while 39 card rows were posted and kept: a business that pays suppliers by
+  card needs its card purchases shown, as what is still to leave the account, and the payment of a card's bill not
+  counted on top of them. How cards enter the model is an open decision, to settle before the money screens.
 
 **The documents read, on screen, as built.** Slice 13a shows what the runs keep, read-only: a person opens the
 application on the kept database and sees every document read, each beside what the model read from it. Deciding a
