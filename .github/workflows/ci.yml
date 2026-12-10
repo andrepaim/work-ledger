@@ -58,8 +58,12 @@ jobs:
             files: "src/extraction/*.ts"
           - part: store
             files: "src/store/**/*.ts"
+          - part: web requests
+            files: "src/web/server.ts,src/web/respond.ts,src/web/decision.ts,src/web/review-page.ts,src/web/review-questions.ts,src/web/review-query.ts"
+          - part: web
+            files: "src/web/**/*.ts,!src/web/server.ts,!src/web/respond.ts,!src/web/decision.ts,!src/web/review-page.ts,!src/web/review-questions.ts,!src/web/review-query.ts"
           - part: rest
-            files: "src/**/*.ts,scripts/acceptance.ts,!src/core/**/*.ts,!src/connectors/**/*.ts,!src/extraction/**/*.ts,!src/store/**/*.ts"
+            files: "src/**/*.ts,scripts/acceptance.ts,!src/core/**/*.ts,!src/connectors/**/*.ts,!src/extraction/**/*.ts,!src/store/**/*.ts,!src/web/**/*.ts"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
