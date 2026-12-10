@@ -159,12 +159,14 @@ function conversationsOf(...reads: readonly Parameters<typeof chatReading>[2][])
 }
 
 describe("accept-home-is-today: / is Hoje, with today in words and the period in its address", () => {
-  it("answers at /, titled Hoje, with Hoje marked as the current screen and the jobs at /obras", async () => {
+  it("answers at /, titled Hoje, with Hoje marked as the current screen, A conferir after it and the jobs at /obras", async () => {
     const page = await wholePage("");
 
     expect(page).toContain("<title>Hoje · Work Ledger</title>");
     expect(page).toMatch(/<a href="\/" aria-current="page">.*Hoje<\/a>/);
-    expect(page).toMatch(/<ul class="nav"><li><a href="\/" [^>]*>.*Hoje<\/a><\/li><li><a href="\/obras">.*Obras<\/a>/);
+    expect(page).toMatch(
+      /<ul class="nav"><li><a href="\/" [^>]*>.*Hoje<\/a><\/li><li><a href="\/conferir">.*A conferir<\/a><\/li><li><a href="\/obras">.*Obras<\/a>/,
+    );
     expect(mainOf(page)).toMatch(/^<main id="conteudo"><div class="head has-period"><div class="title"><h1>Hoje<\/h1>/);
   });
 
@@ -391,7 +393,7 @@ describe("accept-home-money: Hoje's figures are the money page's, each a link to
 });
 
 describe("accept-home-waiting: A conferir counts what waits by kind", () => {
-  it("says how many decisions wait, then one row per kind that has any, in order, the items linking to the documents", async () => {
+  it("says how many decisions wait, linking to A conferir, then one row per kind that has any, in order, each linking to A conferir listing it", async () => {
     const { item, people, relink, other } = proposalsOfEachKind();
     const pending = proposalsOfEachKind("pending");
     const proposals = [
@@ -407,11 +409,11 @@ describe("accept-home-waiting: A conferir counts what waits by kind", () => {
 
     expect(waitingOf(page)).toBe(
       '<section class="sheet panel" aria-labelledby="a-conferir"><div class="sheet-head"><h2 id="a-conferir">' +
-        'A conferir</h2></div><p class="lead-line">7 decisões esperam por você.</p><ul class="kinds">' +
-        '<li><a href="/documentos"><span>Itens lidos de recibos</span><span class="n">2</span></a></li>' +
-        '<li><span>Quem é quem</span><span class="n">2</span></li>' +
-        '<li><span>Pagamentos a religar ao banco</span><span class="n">1</span></li>' +
-        '<li><span>Outras</span><span class="n">2</span></li></ul></section>',
+        'A conferir</h2><a href="/conferir">Ver todas</a></div><p class="lead-line">7 decisões esperam por você.</p>' +
+        '<ul class="kinds"><li><a href="/conferir?tipo=itens"><span>Itens lidos de recibos</span><span class="n">2</span>' +
+        '</a></li><li><a href="/conferir?tipo=pessoas"><span>Quem é quem</span><span class="n">2</span></a></li>' +
+        '<li><a href="/conferir?tipo=religar"><span>Pagamentos a religar ao banco</span><span class="n">1</span></a></li>' +
+        '<li><a href="/conferir?tipo=outras"><span>Outras</span><span class="n">2</span></a></li></ul></section>',
     );
   });
 
@@ -420,18 +422,20 @@ describe("accept-home-waiting: A conferir counts what waits by kind", () => {
     const page = await homeAt("", { ...recordsWith(week()), proposals: [people("p1")] });
 
     expect(waitingOf(page)).toContain(
-      '<p class="lead-line">1 decisão espera por você.</p><ul class="kinds"><li><span>Quem é quem</span>' +
-        '<span class="n">1</span></li></ul>',
+      '<p class="lead-line">1 decisão espera por você.</p><ul class="kinds"><li><a href="/conferir?tipo=pessoas">' +
+        '<span>Quem é quem</span><span class="n">1</span></a></li></ul>',
     );
   });
 
-  it("marks the row of the items with a mark that it opens", async () => {
-    const { item } = proposalsOfEachKind();
-
-    expect(await wholePage("", { ...recordsWith(week()), proposals: [item("i1")] })).toContain(
+  it("marks each row with a mark that it opens", async () => {
+    const { item, other } = proposalsOfEachKind();
+    const page = await wholePage("", { ...recordsWith(week()), proposals: [item("i1"), other("o1")] });
+    const opens =
       '<span class="n">1</span><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false">' +
-        '<path d="m9 6 6 6-6 6"/></svg></a></li>',
-    );
+      '<path d="m9 6 6 6-6 6"/></svg></a></li>';
+
+    expect(page).toContain(`<span>Itens lidos de recibos</span>${opens}`);
+    expect(page).toContain(`<span>Outras</span>${opens}`);
   });
 
   it("does not count a decided proposal, and says there is nothing to check when none waits, with a quiet check mark", async () => {

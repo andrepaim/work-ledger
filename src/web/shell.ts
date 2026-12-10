@@ -1,7 +1,8 @@
 import { escapeHtml, type Icon, icon } from "./markup.ts";
 
 // The frame every page sits in: a rail with the product's name, the business, the navigation and the promise that
-// nothing is sent or paid from here; below 900 px, a bar at the top, the promise at the foot. No script.
+// nothing is sent or paid from here; below 900 px, a bar at the top, the promise at the foot. No script. The shell is told
+// what to show; it reads no record.
 
 type Item = { readonly screen: string; readonly label: string; readonly path: string; readonly icon: Icon };
 
@@ -13,6 +14,7 @@ function navigation() {
   return {
     main: [
       { screen: "home", label: "Hoje", path: "/", icon: "home" },
+      { screen: "review", label: "A conferir", path: "/conferir", icon: "review" },
       { screen: "jobs", label: "Obras", path: "/obras", icon: "jobs" },
       { screen: "money", label: "Dinheiro", path: "/dinheiro", icon: "money" },
     ],
@@ -29,12 +31,17 @@ export type Screen = Navigation[keyof Navigation][number]["screen"];
 export type Page = { readonly title: string; readonly screen: Screen | undefined; readonly content: string };
 
 /**
- * `page` as a whole document, inside the shell: the navigation marks the screen it belongs to, and the rail names
- * `business`, when one is named, as text.
+ * What the shell shows around every page: the business, when one is named, and how many decisions wait for the owner.
  */
-export function shell(page: Page, business: string | undefined): string {
+export type Frame = { readonly business: string | undefined; readonly waiting: number };
+
+/**
+ * `page` as a whole document, inside the shell: the navigation marks the screen it belongs to and gives A conferir the
+ * count of what waits, when anything does, and the rail names the business, when one is named, as text.
+ */
+export function shell(page: Page, { business, waiting }: Frame): string {
   const { main, bottom } = navigation();
-  const items = (group: readonly Item[]) => group.reduce((list, item) => list + itemOf(item, page.screen), "");
+  const items = (group: readonly Item[]) => group.reduce((list, item) => list + itemOf(item, page.screen, waiting), "");
   return (
     `<!doctype html>\n<html lang="pt-BR"><head><meta charset="utf-8">` +
     `<meta name="viewport" content="width=device-width, initial-scale=1">` +
@@ -54,7 +61,15 @@ function businessOf(business: string | undefined): string {
   return business === undefined ? "" : `<p class="business">${escapeHtml(business)}</p>`;
 }
 
-function itemOf(item: Item, current: Screen | undefined): string {
+/**
+ * A screen of the navigation, marked when it is the current one; A conferir with the count of what waits in a pill,
+ * read aloud after a pause, and none at zero.
+ */
+function itemOf(item: Item, current: Screen | undefined, waiting: number): string {
   const marked = item.screen === current ? ' aria-current="page"' : "";
-  return `<li><a href="${item.path}"${marked}>${icon(item.icon)}${item.label}</a></li>`;
+  const count =
+    item.screen === "review" && waiting > 0
+      ? `<span class="count"><span class="sr-only">, </span>${waiting}</span>`
+      : "";
+  return `<li><a href="${item.path}"${marked}>${icon(item.icon)}${item.label}${count}</a></li>`;
 }

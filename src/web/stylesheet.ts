@@ -5,7 +5,10 @@ import { fontFaces, fontPath } from "./fonts.ts";
 
 /** The stylesheet: the tokens, a rule for each font the application knows, then the pages' rules. */
 export function stylesheet(): string {
-  return `${tokens()}${fontRules()}${base()}${shell()}${surfaces()}${documents()}${money()}${home()}${narrow()}`;
+  return (
+    `${tokens()}${fontRules()}${base()}${shell()}${surfaces()}${documents()}${money()}${home()}${review()}` +
+    `${narrow()}`
+  );
 }
 
 /** An `@font-face` rule for each font, at the address the application serves it, shown at once in a fallback. */
@@ -115,6 +118,10 @@ nav[aria-label="Principal"] { flex: 1 1 auto; display: flex; flex-direction: col
 .nav a:hover { background: var(--paper); }
 .nav a[aria-current="page"] { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
 .nav a[aria-current="page"] .ic { color: var(--accent); }
+.nav .count {
+  margin-left: auto; min-width: 24px; height: 22px; padding: 0 7px; border-radius: 999px; display: inline-grid;
+  place-items: center; background: var(--ask-soft); color: var(--ask); font: 500 12px/1 var(--font-num);
+}
 .nav.bottom { margin-top: auto; padding-top: 16px; }
 .nav.bottom::before { content: ""; height: 1px; margin: 0 12px 14px; background: var(--rule); }
 .promise {
@@ -279,6 +286,8 @@ function money(): string {
 }
 .chips a:hover { border-color: var(--rule-strong); }
 .chips a[aria-current="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+.chips .n { margin-left: 6px; font: 500 12px var(--font-num); color: var(--ink-2); }
+.chips a[aria-current="true"] .n { color: var(--accent); }
 .sheet.table { position: relative; }
 table.money { min-width: 900px; }
 table.money td { overflow-wrap: break-word; }
@@ -384,6 +393,93 @@ function home(): string {
 `;
 }
 
+/**
+ * A conferir: the title with the count of what waits; the queue, one sheet of two panes, the list of 380 px at the left
+ * and the detail filling the rest, and below 1100 px one column, the detail first; a row of the list with the icon of its
+ * kind, its question cut at two lines and its muted line, the one in the detail marked with the accent's edge and soft
+ * fill; in the detail the question, then each part under its label, the "from → to" strip and the evidence.
+ */
+function review(): string {
+  return `
+.review-title .n { margin-left: 12px; font: 500 18px var(--font-num); color: var(--ink-2); }
+.queue {
+  display: grid; grid-template-columns: 380px minmax(0, 1fr); align-items: stretch; background: var(--sheet);
+  border: 1px solid var(--rule); border-radius: var(--r-sheet);
+}
+.q-list { grid-column: 1; grid-row: 1; min-width: 0; border-right: 1px solid var(--rule); }
+.q-list ol { margin: 0; padding: 0; list-style: none; }
+.q-list li:first-child .q-item { border-top-left-radius: var(--r-sheet); }
+.q-item {
+  position: relative; display: grid; grid-template-columns: 32px minmax(0, 1fr); gap: 12px; padding: 14px 16px 14px 20px;
+  border-bottom: 1px solid var(--rule); color: var(--ink); text-decoration: none;
+}
+.q-item:hover { background: var(--sheet-2); }
+.q-item[aria-current="true"] { background: var(--accent-soft); }
+.q-item[aria-current="true"]::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: var(--accent); }
+.q-item:focus-visible { outline-offset: -2px; }
+.kind-ic {
+  width: 32px; height: 32px; border-radius: 8px; display: grid; place-items: center; background: var(--ask-soft);
+  color: var(--ask);
+}
+.kind-ic .ic { width: 16px; height: 16px; }
+.q-text { display: grid; gap: 2px; min-width: 0; }
+.qq {
+  font-weight: 500; font-size: 14px; line-height: 1.4; overflow-wrap: anywhere; display: -webkit-box;
+  -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+.qm { font-size: 13px; color: var(--ink-2); overflow-wrap: anywhere; }
+.q-list .empty-state p { font-size: 14px; }
+.q-detail { grid-column: 2; grid-row: 1; min-width: 0; display: grid; gap: 28px; align-content: start; padding: 24px 32px 32px; }
+.q-detail .question { font-size: 22px; line-height: 1.3; overflow-wrap: anywhere; }
+.q-section { display: grid; gap: 12px; min-width: 0; }
+.q-section > .label { margin: 0 0 -2px; font-size: 12px; font-weight: 600; line-height: 1.4; color: var(--ink-2); }
+.q-section .fields { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px 24px; }
+.q-section .sheet h4 { margin: 0 0 12px; font-size: 12px; font-weight: 600; line-height: 1.4; color: var(--ink-2); }
+.q-section .sheet.table > h4 { padding: 16px 24px 0; }
+.q-section .sheet.table > h4 + table th { border-top: 1px solid var(--rule); }
+.decided-line { color: var(--ink-2); }
+.strip { display: grid; grid-template-columns: minmax(0, 1fr) 40px minmax(0, 1.15fr); gap: 12px; align-items: center; }
+.strip .arrow { display: grid; place-items: center; color: var(--ink-2); }
+.strip .from, .strip .to { display: grid; gap: 8px; min-width: 0; }
+.ev-card {
+  display: grid; grid-template-columns: 32px minmax(0, 1fr); gap: 10px; align-items: center; min-height: 56px;
+  padding: 10px 12px; background: var(--sheet); border: 1px solid var(--rule); border-radius: var(--r-ctl);
+  color: var(--ink); font-size: 14px; text-decoration: none;
+}
+a.ev-card:hover { border-color: var(--rule-strong); background: var(--sheet-2); }
+.ev-ic {
+  width: 32px; height: 32px; border-radius: 6px; display: grid; place-items: center; background: var(--sheet-2);
+  color: var(--ink-2);
+}
+.ev-ic .ic { width: 16px; height: 16px; }
+.ev-text { display: grid; min-width: 0; overflow-wrap: anywhere; }
+.ev-card .t { font-weight: 500; line-height: 1.35; }
+.ev-card .m, .to-line .m, .strip p.m { font-size: 13px; line-height: 1.4; color: var(--ink-2); }
+.to-line {
+  display: grid; gap: 2px; padding: 10px 14px; border-radius: var(--r-ctl); background: var(--accent-soft);
+  border: 1px solid color-mix(in srgb, var(--accent) 25%, var(--accent-soft)); font-size: 14px; line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.ids { margin: 4px 0 0; padding-left: 18px; }
+.changes { margin: 0; padding-left: 22px; display: grid; gap: 6px; }
+.facts { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; }
+.facts li {
+  display: grid; gap: 2px; padding: 10px 14px; border: 1px solid var(--rule); border-radius: var(--r-ctl);
+  background: var(--sheet-2); font-size: 14px; overflow-wrap: anywhere;
+}
+.facts strong { font-size: 12px; font-weight: 600; color: var(--ink-2); }
+.q-section .missing { color: var(--ink-2); }
+.open { font-size: 14px; font-weight: 500; }
+@media (max-width: 1099px) {
+  .queue { grid-template-columns: minmax(0, 1fr); }
+  .q-detail { grid-column: 1; grid-row: 1; }
+  .q-list { grid-column: 1; grid-row: 2; border-right: 0; border-top: 1px solid var(--rule); }
+  .q-list li:first-child .q-item { border-top-left-radius: 0; }
+  .q-list li:last-child .q-item { border-bottom: 0; border-radius: 0 0 var(--r-sheet) var(--r-sheet); }
+}
+`;
+}
+
 /** Below 900 px the rail is a bar at the top and the promise goes to the foot; on a phone, less padding. */
 function narrow(): string {
   return `
@@ -408,7 +504,7 @@ function narrow(): string {
   .rail { padding: 4px 8px; }
   .product { display: none; }
   .brand { flex: 0 1 auto; min-width: 0; max-width: 30%; }
-  nav[aria-label="Principal"] { flex: 1 0 auto; padding: 4px 0; }
+  nav[aria-label="Principal"] { flex: 1 1 auto; padding: 4px 0; }
   .nav a { gap: 6px; padding: 0 8px; }
   .nav.bottom a { gap: 0; font-size: 0; }
   main { padding: 16px; }
@@ -452,6 +548,10 @@ function narrow(): string {
   .figure-link { padding: 16px; }
   .sheet-head, .lead-line { padding-left: 16px; padding-right: 16px; }
   .kinds li { padding: 0 16px; }
+  .q-detail { gap: 24px; padding: 16px; }
+  .q-item { padding: 12px 16px; }
+  .strip { grid-template-columns: minmax(0, 1fr); }
+  .strip .arrow { transform: rotate(90deg); height: 24px; }
   .kinds li > a { margin: 0 -16px; padding: 0 16px; }
   .sources li > a, .sources li > div, .latest li { padding: 12px 16px; }
   .empty-state { padding: 16px; }

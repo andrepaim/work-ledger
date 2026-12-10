@@ -1,5 +1,6 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
+import type { Proposal } from "../../src/core/proposals.ts";
 import { friday as demoFriday } from "../../src/demo/friday.ts";
 import type { Records } from "../../src/store/rows.ts";
 import type { Fonts } from "../../src/web/fonts.ts";
@@ -29,7 +30,31 @@ const inventedFonts = (): Fonts =>
     ]),
   ) as Fonts;
 
-const everything = (): Records => ({ ...friday(), ledger: demoFriday.ledger, bank: week() });
+/** A who-is-who proposal asking whether the bank's client and the depot of the documents are one person. */
+const whoIsWho: Proposal = {
+  id: "who-is-who:invented",
+  state: "suggested",
+  version: 1,
+  changes: [
+    {
+      kind: "record-person",
+      person: {
+        id: "person:cliente",
+        name: "Cliente Inventado",
+        identifiers: [
+          { kind: "name", value: "cliente inventado" },
+          { kind: "tax-number", value: "00000000000000" },
+        ],
+      },
+    },
+  ],
+  decisions: [],
+};
+
+const everything = (): Records => {
+  const records = friday();
+  return { ...records, ledger: demoFriday.ledger, bank: week(), proposals: [...records.proposals, whoIsWho] };
+};
 
 const fridayFiles = () =>
   holding({ [contents.gravel]: png, [contents.quote]: pdf, [contents.proof]: gif, [contents.late]: jpeg });
@@ -63,7 +88,9 @@ async function everyPage(): Promise<ReadonlyMap<string, string>> {
     if (!pages.has(path)) {
       const body = String((await get(path)).body);
       pages.set(path, body);
-      waiting.push(...addressesIn(body).filter((each) => /^\/(obras|documentos|dinheiro)|^\/(\?|$)/.test(each)));
+      waiting.push(
+        ...addressesIn(body).filter((each) => /^\/(obras|documentos|dinheiro|conferir)|^\/(\?|$)/.test(each)),
+      );
     }
   }
   return pages;
@@ -91,7 +118,15 @@ describe("accept-nothing-from-outside: a page asks no other machine for anything
     const pages = await everyPage();
 
     expect([...pages.keys()]).toEqual(
-      expect.arrayContaining(["/", "/?periodo=outro", "/obras", "/obras/Reforma%20da%20cozinha"]),
+      expect.arrayContaining([
+        "/",
+        "/?periodo=outro",
+        "/obras",
+        "/obras/Reforma%20da%20cozinha",
+        "/conferir",
+        "/conferir?tipo=pessoas",
+        `/conferir/${encodeURIComponent(whoIsWho.id)}`,
+      ]),
     );
     for (const [path, page] of pages) {
       for (const address of addressesIn(page)) {

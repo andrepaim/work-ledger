@@ -524,7 +524,7 @@ The prototype is one page that keeps everything in memory. The product is the lo
   rule 6).
 - **Undo.** In the engine a decided proposal stays decided and keeps its history. *Desfazer* in the product is
   therefore a new decision that reverses the last one and is kept in the history, offered only while nothing else
-  rests on what it reverses. Its design is part of slice 3.
+  rests on what it reverses. Its design is part of slice 2.
 - **Real content is text.** Names, messages and what was read from documents are shown as text, escaped, as the
   documents screen already does.
 
@@ -535,8 +535,8 @@ Each line is one or more slices of [design.md](design.md), section 8, built and 
 | # | Delivers | Needs from the engine |
 |---|---|---|
 | 1 | The shell and the visual system; then *Dinheiro* with *Movimentos*, and *Hoje*, read-only | The period's movements from the bank kept; the proposals waiting, counted; how far each source reaches |
-| 2 | *Pessoas* and one person; finding by name and amount in the field | `everyone`; the timeline of a person from what is kept |
-| 3 | *A conferir*, with the first decisions: an item from a receipt, who is who, a document's kind | The first write over the web; undo as a reversing decision |
+| 2 | *A conferir*, read-only and then with the first decisions: an item from a receipt, who is who, a document's kind. Moved before *Pessoas* on 10 December 2026: the kept data holds no recorded person, and people come to exist by deciding these | The first write over the web; undo as a reversing decision |
+| 3 | *Pessoas* and one person; finding by name and amount in the field | `everyone`; the timeline of a person from what is kept |
 | 4 | Payments explained: a proof and a bank movement as one payment, and what it pays | A payment from a bank movement; matching, proposed |
 | 5 | Agreements read from the chat: *Combinados*, shapes *Único* and *Em etapas* | Reading messages; the agreement and its parts |
 | 6 | More shapes: *Mensal* first, then *Conta*; *Pacote* and *Rateio* after | Parts that become owed by the calendar or by use |

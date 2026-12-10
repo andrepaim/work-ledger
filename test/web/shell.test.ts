@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
+import type { Proposal, ProposalState } from "../../src/core/proposals.ts";
 import { friday as demoFriday } from "../../src/demo/friday.ts";
 import { emptyRecords, type Records } from "../../src/store/rows.ts";
 import { respond, type View } from "../../src/web/respond.ts";
@@ -29,6 +30,7 @@ const get = (address: string, records: Records = everything(), ...business: [str
 const iconOf = (strokes: string) =>
   `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false">${strokes}</svg>`;
 const homeIcon = iconOf('<path d="M4 10.5 12 4l8 6.5V19a1 1 0 0 1-1 1h-4.5v-5.5h-5V20H5a1 1 0 0 1-1-1z"/>');
+const reviewIcon = iconOf('<path d="M4 6h10M4 12h7M4 18h7"/><path d="m14 16 2.5 2.5L21 13"/>');
 const jobsIcon = iconOf(
   '<rect x="5" y="3.5" width="14" height="17" rx="2"/><path d="M9 3.5V5h6V3.5M8.5 10h7M8.5 13.5h7M8.5 17h4"/>',
 );
@@ -43,13 +45,18 @@ const lockIcon = iconOf(
   '<rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/>',
 );
 
-type Screen = "Hoje" | "Obras" | "Dinheiro" | "Documentos" | undefined;
+type Screen = "Hoje" | "A conferir" | "Obras" | "Dinheiro" | "Documentos" | undefined;
 
-/** The navigation as every page carries it, `current` marked as the page's screen. */
-function navigationOf(current: Screen): string {
+/**
+ * The navigation as every page carries it, `current` marked as the page's screen, A conferir with the count of what
+ * waits, `waiting`, in its pill when anything does.
+ */
+function navigationOf(current: Screen, waiting = 1): string {
   const marked = (screen: Screen) => (screen === current ? ' aria-current="page"' : "");
+  const count = waiting === 0 ? "" : `<span class="count"><span class="sr-only">, </span>${waiting}</span>`;
   return (
     `<nav aria-label="Principal"><ul class="nav"><li><a href="/"${marked("Hoje")}>${homeIcon}Hoje</a></li>` +
+    `<li><a href="/conferir"${marked("A conferir")}>${reviewIcon}A conferir${count}</a></li>` +
     `<li><a href="/obras"${marked("Obras")}>${jobsIcon}Obras</a></li>` +
     `<li><a href="/dinheiro"${marked("Dinheiro")}>${moneyIcon}Dinheiro</a></li></ul>` +
     `<ul class="nav bottom"><li><a href="/documentos"${marked("Documentos")}>${documentsIcon}Documentos</a></li>` +
@@ -64,6 +71,9 @@ function screenOf(path: string): Screen {
   if (path === "/" || path.startsWith("/?")) {
     return "Hoje";
   }
+  if (path === "/conferir" || path.startsWith("/conferir?") || path.startsWith("/conferir/")) {
+    return "A conferir";
+  }
   if (path === "/obras" || path.startsWith("/obras/")) {
     return "Obras";
   }
@@ -77,7 +87,7 @@ function screenOf(path: string): Screen {
 function pageLinksIn(page: string): readonly string[] {
   return [...page.matchAll(/ href="(\/[^"]*)"/g)]
     .map((match) => String(match[1]).replaceAll("&amp;", "&"))
-    .filter((path) => /^\/(\?|$)|^\/(obras|documentos)(\/|$)|^\/dinheiro(\?|$)/.test(path));
+    .filter((path) => /^\/(\?|$)|^\/(obras|documentos|conferir)(\/|$)|^\/(dinheiro|conferir)(\?|$)/.test(path));
 }
 
 /** Every page reached from the home page by following the links of the pages, each once, with its body. */
@@ -94,8 +104,11 @@ async function crawl(records: Records): Promise<ReadonlyMap<string, string>> {
   return pages;
 }
 
-/** Checks that `page` carries the shell, with `screen` marked as its own and the rail naming `business`. */
-function expectShell(page: string, screen: Screen, business: string | undefined): void {
+/**
+ * Checks that `page` carries the shell, with `screen` marked as its own, the rail naming `business` and A conferir
+ * counting `waiting`.
+ */
+function expectShell(page: string, screen: Screen, business: string | undefined, waiting = 1): void {
   expect(page).toMatch(/^<!doctype html>\n<html lang="pt-BR"><head>/);
   expect(page).toMatch(/<title>[^<]* · Work Ledger<\/title>/);
   expect(page).toContain(
@@ -103,14 +116,25 @@ function expectShell(page: string, screen: Screen, business: string | undefined)
   );
   expect(page).toContain(
     '<header class="rail"><div class="brand"><p class="product"><a href="/">Work Ledger</a></p>' +
-      `${business === undefined ? "" : `<p class="business">${business}</p>`}</div>${navigationOf(screen)}</header>` +
+      `${business === undefined ? "" : `<p class="business">${business}</p>`}</div>${navigationOf(screen, waiting)}` +
+      "</header>" +
       '<main id="conteudo">',
   );
   expect(page.split('aria-current="page"').length - 1).toBe(screen === undefined ? 0 : 1);
   expect(page).toMatch(new RegExp(`</main>${promise}</body></html>\\n$`));
 }
 
-const unknown = ["/nada", "/obras/banheiro", "/documentos/nada", "/arquivos/nada", "/letras/nada.woff2", "/obras/"];
+const unknown = [
+  "/nada",
+  "/obras/banheiro",
+  "/documentos/nada",
+  "/arquivos/nada",
+  "/letras/nada.woff2",
+  "/obras/",
+  "/conferir/nada",
+  "/conferir/",
+  "/conferir/%E0%A4%A",
+];
 
 describe("accept-shell-on-every-page: every page carries the navigation, marks its own screen, says nothing is sent or paid, and lets one skip to its content", () => {
   it("reaches every page there is from the home page, following its links", async () => {
@@ -126,6 +150,10 @@ describe("accept-shell-on-every-page: every page carries the navigation, marks i
         ...[contents.gravel, contents.sand, contents.quote, contents.proof, contents.late].map(
           (hash) => `/documentos/${hash}`,
         ),
+        "/conferir",
+        "/conferir?tipo=itens",
+        `/conferir/item-proposal%3A${contents.gravel}`,
+        `/conferir/item-proposal%3A${contents.gravel}?tipo=itens`,
         "/dinheiro",
         ...["dia", "semana", "15dias", "mes", "total", "outro"].flatMap((period) =>
           ["", "&filtro=entradas", "&filtro=saidas", "&filtro=suas-contas", "&filtro=cartao"].map(
@@ -160,7 +188,15 @@ describe("accept-shell-on-every-page: every page carries the navigation, marks i
   );
 
   it("leaves the business out of the rail when none is named, and the pages are still in the shell", async () => {
-    for (const path of ["/", "/obras", "/dinheiro", "/documentos", `/documentos/${contents.gravel}`, "/nada"]) {
+    for (const path of [
+      "/",
+      "/conferir",
+      "/obras",
+      "/dinheiro",
+      "/documentos",
+      `/documentos/${contents.gravel}`,
+      "/nada",
+    ]) {
       const page = String((await get(path, everything(), undefined)).body);
 
       expectShell(page, screenOf(path), undefined);
@@ -172,6 +208,8 @@ describe("accept-shell-on-every-page: every page carries the navigation, marks i
     const titleOf = async (path: string) => /<title>(.*)<\/title>/.exec(String((await get(path)).body))?.[1];
 
     expect(await titleOf("/")).toBe("Hoje · Work Ledger");
+    expect(await titleOf("/conferir?tipo=pessoas")).toBe("A conferir · Work Ledger");
+    expect(await titleOf(`/conferir/item-proposal%3A${contents.gravel}`)).toBe("A conferir · Work Ledger");
     expect(await titleOf("/?periodo=outro")).toBe("Hoje · Work Ledger");
     expect(await titleOf("/obras")).toBe("Obras · Work Ledger");
     expect(await titleOf("/obras/Reforma%20da%20cozinha")).toBe("Reforma da cozinha · Work Ledger");
@@ -213,6 +251,32 @@ describe("accept-shell-on-every-page: every page carries the navigation, marks i
       }),
     );
   });
+});
+
+describe("accept-review-queue: the navigation counts on every page what waits for a decision, with no pill at zero", () => {
+  /** The records of `everything`, with the proposal of the gravel's item in `state` and `more` suggested beside it. */
+  const waitingAs = (state: ProposalState, more: number): Records => {
+    const [gravel] = everything().proposals as [Proposal];
+    const others = Array.from({ length: more }, (_, index) => ({ ...gravel, id: `other-${index}` }));
+    return { ...everything(), proposals: [{ ...gravel, state }, ...others] };
+  };
+
+  it.each<[ProposalState, number, number]>([
+    ["confirmed", 0, 0],
+    ["rejected", 0, 0],
+    ["corrected", 0, 0],
+    ["pending", 0, 1],
+    ["suggested", 11, 12],
+  ])(
+    "gives A conferir, with the gravel's proposal %s and %i more waiting, the count %i on every page",
+    async (state, more, waiting) => {
+      const records = waitingAs(state, more);
+      for (const [path, page] of await crawl(records)) {
+        expectShell(page, screenOf(path), "Empreiteiro", waiting);
+      }
+      expectShell(String((await get("/nada", records)).body), undefined, "Empreiteiro", waiting);
+    },
+  );
 });
 
 describe("the visual system: the stylesheet keeps the rules the pages rely on", () => {
@@ -368,7 +432,7 @@ describe("the visual system: the stylesheet keeps the rules the pages rely on", 
     expect(phone).toContain("\n  .rail { padding: 4px 8px; }");
     expect(phone).toContain("\n  .product { display: none; }");
     expect(phone).toContain("\n  .brand { flex: 0 1 auto; min-width: 0; max-width: 30%; }");
-    expect(phone).toContain('\n  nav[aria-label="Principal"] { flex: 1 0 auto; padding: 4px 0; }');
+    expect(phone).toContain('\n  nav[aria-label="Principal"] { flex: 1 1 auto; padding: 4px 0; }');
     expect(phone).toContain("\n  .nav a { gap: 6px; padding: 0 8px; }");
     expect(phone).toContain("\n  .nav.bottom a { gap: 0; font-size: 0; }");
     expect(`${narrow}${rules.replace(phone, "")}`).not.toMatch(/\.product \{ display: none/);

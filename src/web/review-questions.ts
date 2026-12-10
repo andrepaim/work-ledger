@@ -1,0 +1,344 @@
+import type { Appearance } from "../core/appearances.ts";
+import { dayIn, jobTimeZone } from "../core/days.ts";
+import type { Item } from "../core/ledger.ts";
+import type { Identifier } from "../core/people.ts";
+import type { Change } from "../core/proposals.ts";
+import type { Question } from "../core/review.ts";
+import type { WaitingKind } from "../core/waiting.ts";
+import { documentPath, labelOf, readView } from "./document-pages.ts";
+import type { KeptDocument } from "./documents.ts";
+import { formatDay, formatReais } from "./format.ts";
+import { amount, escapeHtml, type Icon, icon } from "./markup.ts";
+
+// What each proposal of A conferir says, in the owner's words: its question, the muted line under it in the list, why
+// it is asked, what confirming would record and the evidence. Every text from the records, a job, a description, a name
+// or what was read, goes through `escapeHtml` and is only ever the content of an element; the only addresses written
+// are those of the documents' pages, by the hash of their content. A chat sender's id is never shown.
+
+/** The icon of each kind of decision, in the list. */
+export const kindIcons: Readonly<Record<WaitingKind, Icon>> = {
+  items: "documents",
+  people: "person",
+  relinks: "link",
+  others: "review",
+};
+
+/** Each kind of change, in words, when a proposal has no screen of its own. */
+const changeWords: Readonly<Record<Change["kind"], string>> = {
+  "record-item": "Registrar um item comprado para uma obra",
+  "record-payment": "Registrar um pagamento",
+  "record-obligation": "Registrar um valor a pagar ou a receber",
+  allocate: "Ligar um pagamento a um valor a pagar ou a receber",
+  "assign-job": "Ligar um pagamento a uma obra",
+  withdraw: "Desfazer a ligação de um pagamento",
+  refund: "Registrar uma devolução de um pagamento",
+  "link-bank-evidence": "Ligar um pagamento a um movimento do banco",
+  "relink-bank-evidence": "Religar um pagamento a outro movimento do banco",
+  "record-person": "Registrar uma pessoa",
+  "add-identifier": "Dar a uma pessoa mais um nome ou número",
+  "remove-identifier": "Tirar de uma pessoa um nome ou número",
+  "rename-person": "Mudar o nome de uma pessoa",
+};
+
+/** Where an appearance is, as a card says it and as the muted line says it. */
+const places: Readonly<Record<Appearance["in"], readonly [title: string, line: string, mark: Icon]>> = {
+  chat: ["Na conversa", "na conversa", "chat"],
+  bank: ["No banco", "no banco", "bank"],
+  documents: ["Nos documentos", "nos documentos", "documents"],
+};
+
+/** The question a proposal asks, as text: the heading of the detail and the first line of its row. */
+export function questionWords(question: Question): string {
+  switch (question.as) {
+    case "item":
+      return `Registrar este recibo de ${reais(question.item.amount)} em ${escapeHtml(question.item.job)}?`;
+    case "new-person": {
+      const { appearances, person } = question;
+      const names = distinct(appearances.flatMap((appearance) => appearance.names.slice(0, 1)));
+      if (names.length === 2) {
+        return `${names.map(escapeHtml).join(" e ")} são a mesma pessoa?`;
+      }
+      return appearances.length > 1
+        ? `Estes ${appearances.length} registros são da mesma pessoa, ${escapeHtml(person.name)}?`
+        : `Registrar ${escapeHtml(person.name)} como uma pessoa?`;
+    }
+    case "identifiers": {
+      const shown = question.appearances.flatMap((appearance) => appearance.names)[0];
+      const who = shown === undefined ? shownAs(question.identifiers[0]) : escapeHtml(shown);
+      return `${who} é ${escapeHtml(question.recorded?.name ?? question.person)}?`;
+    }
+    case "changes":
+      return question.kind === "relinks" ? "Religar um pagamento ao banco?" : `Uma proposta com ${changes(question)}`;
+  }
+}
+
+/**
+ * The muted line under a question in the list: for an item, its supplier and its day, each when known, or else what it
+ * is; for who is who, where the appearances are; for the rest, how many changes.
+ */
+export function mutedWords(question: Question): string {
+  switch (question.as) {
+    case "item": {
+      const { supplierName, day, description } = question.item;
+      const known = [supplierName, day === undefined ? undefined : formatDay(day)].filter((each) => each !== undefined);
+      return escapeHtml(known.length === 0 ? description : known.join(" · "));
+    }
+    case "new-person":
+    case "identifiers": {
+      const where = distinct(question.appearances.map((appearance) => places[appearance.in][1]));
+      return where.length === 0 ? "em nenhum registro guardado" : where.join(" · ");
+    }
+    case "changes":
+      return changes(question);
+  }
+}
+
+/**
+ * The detail of a proposal that waits, under its question: why it is asked, what confirming would record and the
+ * evidence, each a section headed by its label; `documents` are the documents kept, in which an item's file is found.
+ */
+export function detailWords(question: Question, documents: readonly KeptDocument[]): string {
+  switch (question.as) {
+    case "item": {
+      const document = documents.find(({ record }) => record.hash === question.file);
+      return (
+        section("Por que estou perguntando", `<p>${why.item}</p>`) +
+        section("A proposta", strip(documentCard(document), itemLine(question.item))) +
+        section("As evidências", readingOf(document))
+      );
+    }
+    case "new-person":
+    case "identifiers": {
+      const lead =
+        question.as === "new-person"
+          ? `Uma pessoa: ${escapeHtml(question.person.name)}`
+          : `${escapeHtml(question.recorded?.name ?? question.person)} passa a ter também:`;
+      const held = question.identifiers.map((identifier) => `<li>${identifierWords(identifier)}</li>`);
+      return (
+        section("Por que estou perguntando", `<p>${why.people}</p>`) +
+        section(
+          "A proposta",
+          strip(
+            appearanceCards(question.appearances),
+            `<div class="to-line"><span>${lead}</span><ul class="ids">${held.join("")}</ul></div>`,
+          ),
+        ) +
+        section("As evidências", appearanceFacts(question.appearances, documents))
+      );
+    }
+    case "changes": {
+      const listed = question.changes.map((change) => `<li>${changeWords[change.kind]}</li>`);
+      return (
+        section("Por que estou perguntando", `<p>${why.changes}</p>`) +
+        section("A proposta", `<ol class="changes">${listed.join("")}</ol>`)
+      );
+    }
+  }
+}
+
+/** Why each form of question is asked. */
+const why = {
+  item: "Este valor foi lido de um recibo recebido na conversa. Nada foi registrado ainda.",
+  people:
+    "Os nomes são parecidos ou apareceram juntos num documento. Nomes sozinhos não provam quem é quem: por isso a " +
+    "pergunta.",
+  changes: "Esta proposta ainda não tem uma tela própria.",
+} as const;
+
+/** A part of the detail: its label, as a heading under the question, then its content. */
+function section(label: string, content: string): string {
+  return `<section class="q-section"><h3 class="label">${label}</h3>${content}</section>`;
+}
+
+/** The "from → to" strip: the evidence at the left, an arrow, and at the right what confirming would record. */
+function strip(from: string, to: string): string {
+  return (
+    `<div class="strip"><div class="from">${from}</div><span class="arrow">${icon("arrow")}</span>` +
+    `<div class="to">${to}</div></div>`
+  );
+}
+
+/** An amount as text, the `R$` and its number kept together. */
+function reais(value: Item["amount"]): string {
+  return formatReais(value).replace(" ", " ");
+}
+
+/** How many changes a proposal holds, in words. */
+function changes({ changes: held }: { readonly changes: readonly Change[] }): string {
+  return held.length === 1 ? "1 mudança" : `${held.length} mudanças`;
+}
+
+/**
+ * The card of an item's document, a link to its page: what it is, and when it was read its total, its receiver and its
+ * day, each when read; or, when the document is not kept any more, a card that links nowhere.
+ */
+function documentCard(document: KeptDocument | undefined): string {
+  if (document === undefined) {
+    return card("documents", "Documento", ["leitura não guardada"]);
+  }
+  const { record } = document;
+  const reading = record.state === "read" ? record.reading : undefined;
+  const more = [
+    reading?.receiver.name.state === "read" ? escapeHtml(reading.receiver.name.value) : undefined,
+    reading?.date.state === "read" ? escapeHtml(formatDay(reading.date.value)) : undefined,
+  ].filter((each) => each !== undefined);
+  return card("documents", titleOf(document), more.length === 0 ? [] : [more.join(", ")], documentPath(record.hash));
+}
+
+/** What a document is and, when its total was read, the total. */
+function titleOf({ record }: KeptDocument): string {
+  const total = record.state === "read" && record.reading.total.state === "read" ? record.reading.total : undefined;
+  return total === undefined ? labelOf(record) : `${labelOf(record)}, ${amount(total.value)}`;
+}
+
+/** A small card of evidence: its icon, its title and its lines; a link when it has an address. */
+function card(mark: Icon, title: string, lines: readonly string[], address?: string): string {
+  const inside =
+    `<span class="ev-ic">${icon(mark)}</span><span class="ev-text"><span class="t">${title}</span>` +
+    `${lines.map((line) => `<span class="m">${line}</span>`).join("")}</span>`;
+  return address === undefined
+    ? `<div class="ev-card">${inside}</div>`
+    : `<a class="ev-card" href="${address}">${inside}</a>`;
+}
+
+/** What confirming an item would record: the item, its amount and job, then what it is, its supplier and its day. */
+function itemLine({ amount: value, job, description, supplierName, day }: Item): string {
+  const known = [supplierName, day === undefined ? undefined : formatDay(day)];
+  const more = known.filter((each) => each !== undefined).map(escapeHtml);
+  return (
+    `<div class="to-line"><span>Um item de ${amount(value)} em ${escapeHtml(job)}</span>` +
+    `<span class="m">${escapeHtml(description)}</span>` +
+    `${more.length === 0 ? "" : `<span class="m">${more.join(" · ")}</span>`}</div>`
+  );
+}
+
+/**
+ * What was read of an item's document, as its page shows it, and a link to that page; or, when its reading is not
+ * kept any more or was not read, that it is not, with the link while the page is there.
+ */
+function readingOf(document: KeptDocument | undefined): string {
+  const missing = '<p class="missing">A leitura deste documento não está mais guardada.</p>';
+  if (document === undefined) {
+    return missing;
+  }
+  const { record } = document;
+  const open = `<p class="open"><a href="${documentPath(record.hash)}">Abrir o documento</a></p>`;
+  return `${record.state === "read" ? readView(record, "h4") : missing}${open}`;
+}
+
+/** An identifier as the question names someone by it: a name's key or a tax number as it is, a chat sender in words. */
+function shownAs(identifier: Identifier): string {
+  return identifier.kind === "chat-sender" ? "Quem escreve na conversa" : escapeHtml(identifier.value);
+}
+
+/** An identifier in words, never a chat sender's id. */
+function identifierWords(identifier: Identifier): string {
+  switch (identifier.kind) {
+    case "name":
+      return `nome «${escapeHtml(identifier.value)}»`;
+    case "tax-number":
+      return `CPF ou CNPJ ${escapeHtml(identifier.value)}`;
+    case "chat-sender":
+      return "quem escreve na conversa";
+  }
+}
+
+/** A card for each appearance: where it is, the names it was written as, and its numbers; or that there is none. */
+function appearanceCards(appearances: readonly Appearance[]): string {
+  if (appearances.length === 0) {
+    return '<p class="m">Nada do que foi importado traz estes nomes ou números.</p>';
+  }
+  return appearances
+    .map((appearance) => {
+      const [title, , mark] = places[appearance.in];
+      const names = appearance.names.length === 0 ? "Sem nome" : appearance.names.map(escapeHtml).join(", ");
+      return card(mark, title, [names, numbersOf(appearance)]);
+    })
+    .join("");
+}
+
+/**
+ * The numbers of an appearance, in words, leaving out a side that is zero: the messages; the movements, with what came
+ * in and what went out; the documents, with how many have them as receiver and as payer, or, with only one side, which.
+ */
+function numbersOf(appearance: Appearance): string {
+  switch (appearance.in) {
+    case "chat":
+      return counted(appearance.messages, "mensagem", "mensagens");
+    case "bank": {
+      const sides = [
+        ["entrou", appearance.cameIn],
+        ["saiu", appearance.wentOut],
+      ] as const;
+      const moved = sides.filter(([, value]) => value > 0).map(([word, value]) => `${word} ${amount(value)}`);
+      const count = counted(appearance.movements, "movimento", "movimentos");
+      return moved.length === 0 ? count : `${count}: ${moved.join(", ")}`;
+    }
+    case "documents": {
+      const sides = [
+        ["como recebedor", appearance.asReceiver],
+        ["como pagador", appearance.asPayer],
+      ] as const;
+      const held = sides.filter(([, times]) => times > 0);
+      const count = counted(appearance.files.length, "documento", "documentos");
+      const [only, other] = held;
+      if (only === undefined) {
+        return count;
+      }
+      return other === undefined
+        ? `${count}, ${only[0]}`
+        : `${count}: ${held.map(([word, times]) => `${times} ${word}`).join(", ")}`;
+    }
+  }
+}
+
+/**
+ * The evidence of each appearance: where it is and the first name it is shown by, when it has one, then its first and
+ * last days in São Paulo, and for the bank the texts it was written as; for the documents, a link to the page of each
+ * document kept.
+ */
+function appearanceFacts(appearances: readonly Appearance[], documents: readonly KeptDocument[]): string {
+  if (appearances.length === 0) {
+    return '<p class="m">Nenhuma evidência guardada.</p>';
+  }
+  const facts = appearances.map((appearance) => {
+    const lines = (() => {
+      switch (appearance.in) {
+        case "chat":
+          return [days(appearance.first, appearance.last)];
+        case "bank":
+          return [
+            days(appearance.first, appearance.last),
+            `Escrito como ${appearance.names.map((each) => `«${escapeHtml(each)}»`).join(", ")}`,
+          ];
+        case "documents": {
+          const kept = documents.filter(({ record }) => appearance.files.includes(record.hash));
+          return kept.length === 0
+            ? ["Os documentos não estão mais guardados."]
+            : kept.map((each) => `<a href="${documentPath(each.record.hash)}">${titleOf(each)}</a>`);
+        }
+      }
+    })();
+    const [shown] = appearance.names;
+    const where =
+      `<span class="where"><strong>${places[appearance.in][0]}</strong>` +
+      `${shown === undefined ? "" : `, como ${escapeHtml(shown)}`}</span>`;
+    return `<li>${where}${lines.map((line) => `<span>${line}</span>`).join("")}</li>`;
+  });
+  return `<ul class="facts">${facts.join("")}</ul>`;
+}
+
+/** The first and last days of two instants in São Paulo: one day, or from one to the other. */
+function days(first: string, last: string): string {
+  const [from, to] = [first, last].map((instant) => formatDay(dayIn(instant, jobTimeZone)));
+  return from === to ? `Em ${from}` : `De ${from} a ${to}`;
+}
+
+/** A count with the word that agrees with it. */
+function counted(count: number, one: string, many: string): string {
+  return `${count} ${count === 1 ? one : many}`;
+}
+
+function distinct(values: readonly string[]): readonly string[] {
+  return values.filter((value, index) => values.indexOf(value) === index);
+}

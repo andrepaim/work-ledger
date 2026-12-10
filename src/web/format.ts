@@ -1,4 +1,4 @@
-import { dayIn, dayOfWeek, jobTimeZone, type Period } from "../core/days.ts";
+import { dayIn, dayOfWeek, isDay, jobTimeZone, type Period, timeOf } from "../core/days.ts";
 import type { Centavos } from "../core/money.ts";
 
 /** An amount as it is written in Brazil: `R$ 5.800,00`. */
@@ -54,6 +54,20 @@ export function formatDayInWords(day: string): string {
  */
 export function formatInstant(instant: string): string {
   return `${formatDay(dayIn(instant, jobTimeZone))} às ${formatTime(instant)}`;
+}
+
+/**
+ * The instant `instant` names, written at UTC as `2026-01-10T11:58:41.000Z`, when `timeOf` reads it and both that form
+ * and its day in São Paulo fall within the years 0000 to 9999; else `undefined`, since a page can write no other day.
+ */
+export function writtenAtUtc(instant: string): string | undefined {
+  const time = timeOf(instant);
+  if (time === undefined) {
+    return undefined;
+  }
+  // Out of those years `toISOString` writes the year with a sign and six digits, and the form is no longer 24 long.
+  const written = new Date(time.seconds * 1000).toISOString();
+  return written.length === 24 && isDay(dayIn(written, jobTimeZone)) ? written : undefined;
 }
 
 /** The time of an instant as a source or the clock writes it, in the job's time zone: `12:05`. */

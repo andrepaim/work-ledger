@@ -48,7 +48,8 @@ export function documentPage(document: KeptDocument, file: ShownFile, neighbours
   };
 }
 
-function documentPath(hash: string): string {
+/** The address of the page of the document whose content is `hash`, escaped for an attribute. */
+export function documentPath(hash: string): string {
   return escapeHtml(`/documentos/${hash}`);
 }
 
@@ -93,7 +94,7 @@ function row({ record, messages: [first], proposal }: KeptDocument): string {
 }
 
 /** What a document is, in a word or two: its kind as read, or what became of reading it. */
-function labelOf(record: ReadingRecord): string {
+export function labelOf(record: ReadingRecord): string {
   switch (record.state) {
     case "failed":
       return "Leitura falhou";
@@ -198,11 +199,7 @@ function fileView(hash: string, file: ShownFile): string {
 function readingView(record: ReadingRecord): string {
   switch (record.state) {
     case "read":
-      return (
-        `<section class="sheet"><h2>O que foi lido</h2>${fieldsView(record.reading)}` +
-        `<p class="note">Lido pelo modelo ${escapeHtml(record.model)} em ${formatInstant(record.at)}.</p></section>` +
-        `${linesView(record.reading)}${remarksView(record.reading.remarks)}`
-      );
+      return readView(record, "h2");
     case "failed": {
       const field = record.field === undefined ? "" : `, no campo <code>${escapeHtml(record.field)}</code>`;
       return (
@@ -218,6 +215,22 @@ function readingView(record: ReadingRecord): string {
         `${unsupportedWords(record.problem)}.</p><p class="note">Visto em ${formatInstant(record.at)}.</p></section>`
       );
   }
+}
+
+/** A file that was read, with what reading it gave. */
+export type ReadRecord = Extract<ReadingRecord, { readonly state: "read" }>;
+
+/**
+ * What reading a file gave, each part a sheet with its heading at the level `heading` names, so that it fits under the
+ * headings of the page that shows it: the fields, with the model that read them and when, the lines and the remarks.
+ */
+export function readView(record: ReadRecord, heading: "h2" | "h4"): string {
+  const { reading } = record;
+  return (
+    `<section class="sheet"><${heading}>O que foi lido</${heading}>${fieldsView(reading)}` +
+    `<p class="note">Lido pelo modelo ${escapeHtml(record.model)} em ${formatInstant(record.at)}.</p></section>` +
+    `${linesView(reading, heading)}${remarksView(reading.remarks, heading)}`
+  );
 }
 
 function failedWords(problem: FailedProblem): string {
@@ -264,9 +277,10 @@ function fieldsView(reading: Reading): string {
 }
 
 /** The lines as a ruled table, each with its amount and excerpt, and whether they add up to the total. */
-function linesView(reading: Reading): string {
+function linesView(reading: Reading, heading: "h2" | "h4"): string {
+  const title = `<${heading}>Linhas</${heading}>`;
   if (reading.items.length === 0) {
-    return '<section class="sheet"><h2>Linhas</h2><p>Nenhuma linha lida.</p></section>';
+    return `<section class="sheet">${title}<p>Nenhuma linha lida.</p></section>`;
   }
   const rows = reading.items.map(
     (line) =>
@@ -274,7 +288,7 @@ function linesView(reading: Reading): string {
       `<td class="num">${amount(line.amount)}</td></tr>`,
   );
   return (
-    '<section class="sheet table"><h2>Linhas</h2><table><thead><tr><th>Descrição</th><th class="num">Valor</th></tr>' +
+    `<section class="sheet table">${title}<table><thead><tr><th>Descrição</th><th class="num">Valor</th></tr>` +
     `</thead><tbody>${rows.join("")}</tbody></table><p class="note">${sumWords(reading)}</p></section>`
   );
 }
@@ -299,12 +313,12 @@ function sumWords(reading: Reading): string {
   }
 }
 
-function remarksView(remarks: readonly string[]): string {
+function remarksView(remarks: readonly string[], heading: "h2" | "h4"): string {
   const listed =
     remarks.length === 0
       ? "<p>Nenhuma observação.</p>"
       : `<ul class="remarks">${remarks.map((remark) => `<li class="excerpt">${escapeHtml(remark)}</li>`).join("")}</ul>`;
-  return `<section class="sheet"><h2>Observações</h2>${listed}</section>`;
+  return `<section class="sheet"><${heading}>Observações</${heading}>${listed}</section>`;
 }
 
 /** Every message that brought the document: who sent it and when, its words or its caption, and whether it is gone. */

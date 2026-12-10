@@ -1,0 +1,106 @@
+import type { Appearance } from "./appearances.ts";
+import { itemProposalId } from "./item-proposals.ts";
+import type { Item } from "./ledger.ts";
+import { type Identifier, type People, type Person, sameIdentifier } from "./people.ts";
+import type { Change, Proposal } from "./proposals.ts";
+import { type WaitingKind, waitingKindOf, waits } from "./waiting.ts";
+
+// What a proposal asks the owner, worked out from the records it needs, for the queue A conferir to say it in words.
+
+/**
+ * What a proposal asks, by the kind of decision it is (`waitingKindOf`):
+ *
+ * - an item from a receipt: the proposal's one change records an item, and the file is the content its id names, which
+ *   the item's evidence holds too;
+ * - a new person, for who is who: the proposal's one change records a person, whose identifiers are the ones proposed;
+ * - identifiers for someone: every change gives one identifier to the same person, recorded or not any more, the
+ *   identifiers in the order of the changes;
+ * - and for every other proposal, of whatever kind, its changes, in order.
+ *
+ * The appearances of who is who are those, in the order of the list given, that carry any identifier proposed.
+ */
+export type Question =
+  | { readonly kind: "items"; readonly as: "item"; readonly item: Item; readonly file: string }
+  | {
+      readonly kind: "people";
+      readonly as: "new-person";
+      readonly person: Person;
+      readonly identifiers: readonly Identifier[];
+      readonly appearances: readonly Appearance[];
+    }
+  | {
+      readonly kind: "people";
+      readonly as: "identifiers";
+      readonly person: string;
+      readonly recorded: Person | undefined;
+      readonly identifiers: readonly [Identifier, ...Identifier[]];
+      readonly appearances: readonly Appearance[];
+    }
+  | { readonly kind: WaitingKind; readonly as: "changes"; readonly changes: readonly Change[] };
+
+/** A proposal that waits, with what it asks. */
+export type Waiting = { readonly proposal: Proposal; readonly question: Question };
+
+/** How a proposal was decided: its state, and the instant of its last decision, when it holds one. */
+export type Decision = { readonly state: "confirmed" | "corrected" | "rejected"; readonly at: string | undefined };
+
+/**
+ * What `proposal` asks, given the people recorded and `appearances`, the list `appearancesOf` gives. It decides
+ * nothing, and is the same whether the proposal waits or was decided.
+ */
+export function questionOf(proposal: Proposal, people: People, appearances: readonly Appearance[]): Question {
+  const { changes } = proposal;
+  const [first, ...rest] = changes;
+  const carrying = (identifiers: readonly Identifier[]) =>
+    appearances.filter((appearance) =>
+      appearance.identifiers.some((each) => identifiers.some((proposed) => sameIdentifier(each, proposed))),
+    );
+  if (first?.kind === "record-item" && rest.length === 0) {
+    const file = first.item.evidence.find((hash) => itemProposalId(hash) === proposal.id);
+    if (file !== undefined) {
+      return { kind: "items", as: "item", item: first.item, file };
+    }
+  }
+  if (first?.kind === "record-person" && rest.length === 0) {
+    const { person } = first;
+    return {
+      kind: "people",
+      as: "new-person",
+      person,
+      identifiers: person.identifiers,
+      appearances: carrying(person.identifiers),
+    };
+  }
+  if (first?.kind === "add-identifier") {
+    const given = rest.flatMap((change) =>
+      change.kind === "add-identifier" && change.person === first.person ? [change.identifier] : [],
+    );
+    if (given.length === rest.length) {
+      const identifiers = [first.identifier, ...given] as const;
+      return {
+        kind: "people",
+        as: "identifiers",
+        person: first.person,
+        recorded: people.find((each) => each.id === first.person),
+        identifiers,
+        appearances: carrying(identifiers),
+      };
+    }
+  }
+  return { kind: waitingKindOf(proposal), as: "changes", changes };
+}
+
+/** The proposals of `proposals` that wait for a decision, in the order they are kept, each with what it asks. */
+export function waitingQuestions(
+  proposals: readonly Proposal[],
+  people: People,
+  appearances: readonly Appearance[],
+): readonly Waiting[] {
+  return proposals.filter(waits).map((proposal) => ({ proposal, question: questionOf(proposal, people, appearances) }));
+}
+
+/** How `proposal` was decided; nothing while it waits, suggested or left pending. */
+export function decisionOf(proposal: Proposal): Decision | undefined {
+  const { state, decisions } = proposal;
+  return state === "suggested" || state === "pending" ? undefined : { state, at: decisions.at(-1)?.at };
+}

@@ -1,6 +1,7 @@
 import { type DocumentType, documentTypeOf } from "../core/document-type.ts";
 import type { Outcome } from "../core/outcome.ts";
 import { jobs, jobTotals } from "../core/totals.ts";
+import { waitingByKind } from "../core/waiting.ts";
 import type { Records } from "../store/rows.ts";
 import { documentPage, documentsPage } from "./document-pages.ts";
 import { documentsOf } from "./documents.ts";
@@ -10,7 +11,9 @@ import { moneyPage } from "./money-page.ts";
 import { moneyQueryOf } from "./money-query.ts";
 import { jobsPage, notFoundPage, summaryPage } from "./pages.ts";
 import { periodQueryOf } from "./period-query.ts";
-import { type Page, shell } from "./shell.ts";
+import { reviewPage } from "./review-page.ts";
+import { reviewFilterOf } from "./review-query.ts";
+import { type Frame, type Page, shell } from "./shell.ts";
 import { stylesheet } from "./stylesheet.ts";
 
 /** A request: its method, its path and its query, `?periodo=mes` or empty, as the address writes them. */
@@ -47,48 +50,56 @@ export async function respond(records: Records, view: View, request: Request): P
     return { status: 405, type: "text/plain; charset=utf-8", body: "Método não permitido." };
   }
   const { path } = request;
+  const frame: Frame = { business: view.business, waiting: waitingByKind(records.proposals).total };
   if (path === "/estilo.css") {
     return { status: 200, type: "text/css; charset=utf-8", body: stylesheet() };
   }
   const font = fontFaces().find(({ name }) => fontPath(name) === path);
   if (font !== undefined) {
-    return fontAnswer(view, font.name);
+    return fontAnswer(view, frame, font.name);
   }
   if (path === "/") {
-    return page(view, homePage(records, periodQueryOf(request.query, view.today), view.today));
+    return page(frame, homePage(records, periodQueryOf(request.query, view.today), view.today));
+  }
+  if (path === "/conferir") {
+    return page(frame, reviewPage(records, reviewFilterOf(request.query), undefined));
+  }
+  const reviewed = after(path, "/conferir/");
+  if (reviewed !== undefined) {
+    return reviewAnswer(records, frame, reviewed, request.query);
   }
   if (path === "/obras") {
-    return page(view, jobsPage(view.business === undefined ? undefined : jobs(records.ledger)));
+    return page(frame, jobsPage(view.business === undefined ? undefined : jobs(records.ledger)));
   }
   if (path === "/dinheiro") {
-    return page(view, moneyPage(records.bank, moneyQueryOf(request.query, view.today)));
+    return page(frame, moneyPage(records.bank, moneyQueryOf(request.query, view.today)));
   }
   if (path === "/documentos") {
-    return page(view, documentsPage(documentsOf(records)));
+    return page(frame, documentsPage(documentsOf(records)));
   }
   const document = after(path, "/documentos/");
   if (document !== undefined) {
-    return documentAnswer(records, view, document);
+    return documentAnswer(records, view, frame, document);
   }
   const file = after(path, "/arquivos/");
   if (file !== undefined) {
-    return fileAnswer(records, view, file);
+    return fileAnswer(records, view, frame, file);
   }
-  return summaryAnswer(records, view, path);
+  return summaryAnswer(records, view, frame, path);
 }
 
 /** `content` as a page of the application, in its shell. */
-function page(view: View, content: Page): Response {
-  return { status: 200, type: html, body: shell(content, view.business) };
+function page(frame: Frame, content: Page): Response {
+  return { status: 200, type: html, body: shell(content, frame) };
 }
 
-function notFound(view: View): Response {
-  return { status: 404, type: html, body: shell(notFoundPage(), view.business) };
+function notFound(frame: Frame): Response {
+  return { status: 404, type: html, body: shell(notFoundPage(), frame) };
 }
 
 /** The bytes of the font `name`, as the application was given them; none when it was given no font. */
-function fontAnswer(view: View, name: FontName): Response {
-  return view.fonts === undefined ? notFound(view) : { status: 200, type: "font/woff2", body: view.fonts[name] };
+function fontAnswer(view: View, frame: Frame, name: FontName): Response {
+  return view.fonts === undefined ? notFound(frame) : { status: 200, type: "font/woff2", body: view.fonts[name] };
 }
 
 /** What follows `prefix` in `path`, if the path starts with it. */
@@ -96,28 +107,38 @@ function after(path: string, prefix: string): string | undefined {
   return path.startsWith(prefix) ? path.slice(prefix.length) : undefined;
 }
 
+/**
+ * A conferir showing the proposal whose id `encoded` writes through `encodeURIComponent`, listing what `query` asks; not
+ * found when it names no proposal, or cannot be decoded.
+ */
+function reviewAnswer(records: Records, frame: Frame, encoded: string, query: string): Response {
+  const id = decoded(encoded);
+  const proposal = records.proposals.find((each) => each.id === id);
+  return proposal === undefined ? notFound(frame) : page(frame, reviewPage(records, reviewFilterOf(query), proposal));
+}
+
 /** The page of the document whose content is `hash`, between the documents before and after it in the list. */
-async function documentAnswer(records: Records, view: View, hash: string): Promise<Response> {
+async function documentAnswer(records: Records, view: View, frame: Frame, hash: string): Promise<Response> {
   const documents = documentsOf(records);
   const index = documents.findIndex(({ record }) => record.hash === hash);
   const document = documents[index];
   if (document === undefined) {
-    return notFound(view);
+    return notFound(frame);
   }
   const neighbours = { previous: documents[index - 1]?.record.hash, next: documents[index + 1]?.record.hash };
-  return page(view, documentPage(document, await shownFile(view.file, document.record.hash), neighbours));
+  return page(frame, documentPage(document, await shownFile(view.file, document.record.hash), neighbours));
 }
 
 /**
  * The bytes of the kept file whose content is `hash`, as the type its content shows: only for a content the records
  * hold as fetched, so nothing else is ever asked for, and only a PNG, a JPEG or a PDF.
  */
-async function fileAnswer(records: Records, view: View, hash: string): Promise<Response> {
+async function fileAnswer(records: Records, view: View, frame: Frame, hash: string): Promise<Response> {
   if (!records.conversations.attachments.some((each) => each.state === "fetched" && each.hash === hash)) {
-    return notFound(view);
+    return notFound(frame);
   }
   const shown = await shownFile(view.file, hash);
-  return shown.state === "shown" ? { status: 200, type: shown.type, body: shown.bytes } : notFound(view);
+  return shown.state === "shown" ? { status: 200, type: shown.type, body: shown.bytes } : notFound(frame);
 }
 
 /** The kept file whose content is `hash`, with the type its content shows; or why it cannot be shown. */
@@ -133,23 +154,20 @@ async function shownFile(file: FileReader, hash: string) {
 }
 
 /** The summary of the job `path` names, when a business is named whose view it shows and the job is one. */
-function summaryAnswer(records: Records, view: View, path: string): Response {
-  const job = jobIn(path);
+function summaryAnswer(records: Records, view: View, frame: Frame, path: string): Response {
+  const encoded = after(path, "/obras/");
+  const job = encoded === undefined ? undefined : decoded(encoded);
   const { business } = view;
   if (business === undefined || job === undefined || !jobs(records.ledger).includes(job)) {
-    return notFound(view);
+    return notFound(frame);
   }
-  return page(view, summaryPage(job, jobTotals(records.ledger, business, job)));
+  return page(frame, summaryPage(job, jobTotals(records.ledger, business, job)));
 }
 
-/** The job a summary address names, if the address is one. */
-function jobIn(path: string): string | undefined {
-  const job = after(path, "/obras/");
-  if (job === undefined) {
-    return undefined;
-  }
+/** The text a part of an address writes through `encodeURIComponent`, when it can be decoded. */
+function decoded(encoded: string): string | undefined {
   try {
-    return decodeURIComponent(job);
+    return decodeURIComponent(encoded);
   } catch {
     return undefined;
   }

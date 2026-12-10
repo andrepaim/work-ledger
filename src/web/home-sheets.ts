@@ -1,25 +1,26 @@
 import type { Bank } from "../core/bank.ts";
 import { conversationsReach } from "../core/conversation.ts";
-import { dayIn, isDay, jobTimeZone, timeOf } from "../core/days.ts";
+import { dayIn, jobTimeZone } from "../core/days.ts";
 import { readingCounts } from "../core/kept-readings.ts";
 import { bankReach, moneyMoved } from "../core/money-moved.ts";
 import { type WaitingKind, waitingByKind } from "../core/waiting.ts";
 import type { Records } from "../store/rows.ts";
-import { formatDay, formatInstant } from "./format.ts";
+import { formatDay, formatInstant, writtenAtUtc } from "./format.ts";
 import { bankBadge, escapeHtml, type Icon, icon, signedAmount } from "./markup.ts";
 import { counts } from "./money-period.ts";
 import { periodAddress } from "./money-query.ts";
+import { reviewAddress } from "./review-query.ts";
 
 // The sheets of Hoje that do not depend on the period: what waits for a decision, how far each source reaches, and the
 // latest movements. Every text from the data, a counterparty or a description, goes through `escapeHtml` and is only
 // ever the content of an element; every address is one the application writes.
 
-/** How each kind of decision that waits is named, and where it is seen, when it is. */
-const kindRows: readonly (readonly [WaitingKind, string, string | undefined])[] = [
-  ["items", "Itens lidos de recibos", "/documentos"],
-  ["people", "Quem é quem", undefined],
-  ["relinks", "Pagamentos a religar ao banco", undefined],
-  ["others", "Outras", undefined],
+/** How each kind of decision that waits is named. */
+const kindRows: readonly (readonly [WaitingKind, string])[] = [
+  ["items", "Itens lidos de recibos"],
+  ["people", "Quem é quem"],
+  ["relinks", "Pagamentos a religar ao banco"],
+  ["others", "Outras"],
 ];
 
 /** The address of the money page on everything imported. */
@@ -34,8 +35,8 @@ function sheet(id: string, title: string, more: string, body: string): string {
 }
 
 /**
- * The decisions that wait: how many, then how many of each kind that has any, in the order of the kinds, the items
- * read from receipts linking to the documents; or, when none waits, that there is nothing to check.
+ * The decisions that wait: how many, with a link to A conferir, then how many of each kind that has any, in the order of
+ * the kinds, each linking to A conferir listing that kind; or, when none waits, that there is nothing to check.
  */
 export function waitingSheet(records: Records): string {
   const waiting = waitingByKind(records.proposals);
@@ -50,14 +51,15 @@ export function waitingSheet(records: Records): string {
   const lead = waiting.total === 1 ? "1 decisão espera por você." : `${waiting.total} decisões esperam por você.`;
   const rows = kindRows
     .filter(([kind]) => waiting[kind] > 0)
-    .map(([kind, label, path]) => {
-      const inside = `<span>${label}</span><span class="n">${waiting[kind]}</span>`;
-      return path === undefined ? `<li>${inside}</li>` : `<li><a href="${path}">${inside}${icon("right")}</a></li>`;
-    });
+    .map(
+      ([kind, label]) =>
+        `<li><a href="${reviewAddress(kind)}"><span>${label}</span><span class="n">${waiting[kind]}</span>` +
+        `${icon("right")}</a></li>`,
+    );
   return sheet(
     "a-conferir",
     "A conferir",
-    "",
+    `<a href="${reviewAddress(undefined)}">Ver todas</a>`,
     `<p class="lead-line">${lead}</p><ul class="kinds">${rows.join("")}</ul>`,
   );
 }
@@ -90,20 +92,6 @@ function bankSource(bank: Bank): string {
   const written = availableUpTo === undefined ? undefined : writtenAtUtc(availableUpTo);
   const more = written === undefined ? undefined : `dados disponíveis até ${formatInstant(written)}`;
   return source("bank", "Banco", `importado até ${formatDay(importedTo)}`, more, everything());
-}
-
-/**
- * The instant `instant` names, written at UTC as `2026-01-10T11:58:41.000Z`, when `timeOf` reads it and both that form
- * and its day in São Paulo fall within the years 0000 to 9999; else `undefined`, since a page can write no other day.
- */
-function writtenAtUtc(instant: string): string | undefined {
-  const time = timeOf(instant);
-  if (time === undefined) {
-    return undefined;
-  }
-  // Out of those years `toISOString` writes the year with a sign and six digits, and the form is no longer 24 long.
-  const written = new Date(time.seconds * 1000).toISOString();
-  return written.length === 24 && isDay(dayIn(written, jobTimeZone)) ? written : undefined;
 }
 
 /**

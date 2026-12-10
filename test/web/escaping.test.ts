@@ -1,6 +1,7 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import type { Message } from "../../src/core/conversation.ts";
+import type { Change, Proposal } from "../../src/core/proposals.ts";
 import type { Records } from "../../src/store/rows.ts";
 import { respond } from "../../src/web/respond.ts";
 import { fetchedFile } from "../core/conversation-support.ts";
@@ -56,11 +57,17 @@ type Texts = {
   readonly description: string;
   readonly supplierName: string;
   readonly supplierTaxNumber: string;
+  readonly personName: string;
+  readonly personId: string;
+  readonly identifier: string;
 };
 
 /**
  * Records whose texts are `texts`: the gravel's photo, read and proposed, sent by a named sender with words and
- * forwarded by one known only by number with a caption; and the sand's photo, whose reading failed at a field.
+ * forwarded by one known only by number with a caption; and the sand's photo, whose reading failed at a field. Who is
+ * who asks whether the receiver and the one known by number are a new person, whether someone recorded is the receiver,
+ * and whether someone not recorded holds a name and a number no record carries: those begin with `<`, which no key of a
+ * name holds, and the tax numbers read are digits, so what each question carries is the same whatever the texts.
  */
 function recordsHolding(texts: Texts): Records {
   const said = <const Value>(value: Value, excerpt: string) => ({ state: "read", value, excerpt }) as const;
@@ -93,7 +100,7 @@ function recordsHolding(texts: Texts): Records {
     supplierName: texts.supplierName,
     supplierTaxNumber: texts.supplierTaxNumber,
   });
-  return recordsOf({
+  const records = recordsOf({
     observations: [kept(named), kept(numbered), kept(sand)],
     attachments: [
       fetchedFile(named, contents.gravel),
@@ -106,12 +113,52 @@ function recordsHolding(texts: Texts): Records {
     ],
     proposals: [itemProposal(item)],
   });
+  const odd = [name(`<${texts.identifier}`), { kind: "tax-number", value: `<${texts.identifier}` } as const];
+  const receiverTax = { kind: "tax-number", value: "00000000000" } as const;
+  const numberedSender = { kind: "chat-sender", source: "wacli", value: texts.sender } as const;
+  return {
+    ...records,
+    people: [{ id: "person:recorded", name: texts.personName, identifiers: [name("ninguem")] }],
+    proposals: [
+      ...records.proposals,
+      proposalOf("who-is-who:new", [
+        {
+          kind: "record-person",
+          person: { id: "x", name: texts.personName, identifiers: [receiverTax, numberedSender] },
+        },
+      ]),
+      proposalOf("who-is-who:recorded", [
+        { kind: "add-identifier", person: "person:recorded", identifier: receiverTax },
+      ]),
+      proposalOf(
+        "who-is-who:unrecorded",
+        odd.map((identifier) => ({ kind: "add-identifier", person: texts.personId, identifier }) as const),
+      ),
+    ],
+  };
 }
 
-/** The list of documents and the page of each of the two, as served for `records`. */
+const name = (value: string) => ({ kind: "name", value }) as const;
+
+/** A proposal under `id` that waits, holding `changes`. */
+const proposalOf = (id: string, changes: readonly Change[]): Proposal => ({
+  id,
+  state: "suggested",
+  version: 1,
+  changes,
+  decisions: [],
+});
+
+/** The pages of A conferir the records of `recordsHolding` give: the queue, the gravel's item first, and who is who. */
+const reviewPaths = [
+  "/conferir",
+  ...["new", "recorded", "unrecorded"].map((id) => `/conferir/${encodeURIComponent(`who-is-who:${id}`)}`),
+];
+
+/** The list of documents, the page of each of the two, and the pages of A conferir, as served for `records`. */
 async function pagesOf(records: Records): Promise<readonly string[]> {
   const file = holding({ [contents.gravel]: png });
-  const paths = ["/documentos", `/documentos/${contents.gravel}`, `/documentos/${contents.sand}`];
+  const paths = ["/documentos", `/documentos/${contents.gravel}`, `/documentos/${contents.sand}`, ...reviewPaths];
   const answers = await Promise.all(
     paths.map((path) =>
       respond(records, { business: undefined, file, today: "2026-01-10" }, { method: "GET", path, query: "" }),
@@ -158,6 +205,9 @@ const someTexts: fc.Arbitrary<Texts> = fc.record({
   description: someText(200),
   supplierName: someText(200),
   supplierTaxNumber: someText(20),
+  personName: someText(200),
+  personId: someText(200),
+  identifier: someText(200),
 });
 
 /** Texts that are all `text`. */
@@ -185,6 +235,9 @@ function everyText(text: string): Texts {
     description: text,
     supplierName: text,
     supplierTaxNumber: text,
+    personName: text,
+    personId: text,
+    identifier: text,
   };
 }
 
@@ -212,12 +265,15 @@ describe("accept-pages-show-text-as-text: what a reading, a message or a proposa
       caption: "<a href='//elsewhere.example'>nota</a>",
       model: "invented-model-a",
       field: "items[0].<x>",
-      job: "cozinha",
-      description: "Brita",
-      supplierName: "Depósito",
+      job: "<i>cozinha</i>",
+      description: "Brita <br>",
+      supplierName: "<u>Depósito</u>",
       supplierTaxNumber: "00000000000000",
+      personName: hostile,
+      personId: "<em>sicrano</em>",
+      identifier: "<s>x</s>",
     });
-    const [list, gravelPage, sandPage] = await pagesOf(records);
+    const [list, gravelPage, sandPage, queue, newPerson, recorded, unrecorded] = await pagesOf(records);
 
     expect(list).toContain(`<td class="date">09/01/2026</td><td>${written}</td>`);
     expect(gravelPage).toContain(
@@ -233,8 +289,26 @@ describe("accept-pages-show-text-as-text: what a reading, a message or a proposa
     expect(gravelPage).toContain(`<li><p class="who"><strong>${written}</strong>, 09/01/2026 às 12:05</p>`);
     expect(gravelPage).toContain('<p class="words">&lt;a href=&#39;//elsewhere.example&#39;&gt;nota&lt;/a&gt;</p>');
     expect(sandPage).toContain("no campo <code>items[0].&lt;x&gt;</code>");
-    for (const page of [list, gravelPage, sandPage]) {
-      expect(page).not.toMatch(/<script|<b>|<img src=x|<iframe src="\/\/|<a href='/);
+    expect(queue).toContain(
+      '<h2 class="question" id="pergunta">Registrar este recibo de R$\u00a0480,00 em &lt;i&gt;cozinha&lt;/i&gt;?</h2>',
+    );
+    expect(queue).toContain('<span class="qm">&lt;u&gt;Depósito&lt;/u&gt; · 14/01/2026</span>');
+    expect(queue).toContain(
+      '<span class="m">Brita &lt;br&gt;</span><span class="m">&lt;u&gt;Depósito&lt;/u&gt; · 14/01/2026</span>',
+    );
+    expect(queue).toContain(`<span class="qq">Empreiteiro Inventado e ${written} são a mesma pessoa?</span>`);
+    expect(queue).toContain(`<span class="qq">${written} é ${written}?</span>`);
+    expect(queue).toContain('<span class="qq">&lt;&lt;s&gt;x&lt;/s&gt; é &lt;em&gt;sicrano&lt;/em&gt;?</span>');
+    expect(newPerson).toContain(`<span class="m">${written}</span><span class="m">1 documento, como recebedor</span>`);
+    expect(newPerson).toContain(`<span class="where"><strong>Nos documentos</strong>, como ${written}</span>`);
+    expect(newPerson).toContain(`<span>Uma pessoa: ${written}</span>`);
+    expect(recorded).toContain(`<span>${written} passa a ter também:</span>`);
+    expect(unrecorded).toContain(
+      '<span>&lt;em&gt;sicrano&lt;/em&gt; passa a ter também:</span><ul class="ids"><li>nome «&lt;&lt;s&gt;x&lt;/s&gt;»' +
+        "</li><li>CPF ou CNPJ &lt;&lt;s&gt;x&lt;/s&gt;</li></ul>",
+    );
+    for (const page of [list, gravelPage, sandPage, queue, newPerson, recorded, unrecorded]) {
+      expect(page).not.toMatch(/<script|<b>|<img src=x|<iframe src="\/\/|<a href='|<i>|<u>|<br>|<em>|<s>/);
     }
   });
 

@@ -151,11 +151,14 @@ folder `WORK_LEDGER_DATA` names. Only the owner can run it for real: it is not o
 `npm run serve [-- [--business <name>] [--port <n>] [--dry-run]]` shows what the runs kept, read-only, in your browser:
 it opens the database of the data folder, refusing it as `npm run import` does, and serves it at
 <http://127.0.0.1:4320/>, or on the port named, printing the address. Every page sits in the same frame: a rail, a bar at
-the top on a narrow screen, with the navigation, *Hoje*, *Obras*, *Dinheiro* and *Documentos*, the business when one is named,
-and the promise that nothing is sent or paid from there. The first page, *Hoje*, at `/`, says today's date, what came
+the top on a narrow screen, with the navigation, *Hoje*, *A conferir*, with how many decisions wait for you, *Obras*,
+*Dinheiro* and *Documentos*, the business when one is named, and the promise that nothing is sent or paid from there. The first page, *Hoje*, at `/`, says today's date, what came
 in and what went out in the period chosen in it, as *Dinheiro* says it and each a link to it, how many decisions wait
 for you and of what kind, how far the bank, the conversations and the documents were imported or read, and the five
-latest movements that count. The page *Dinheiro* lists the bank's movements kept for the
+latest movements that count. The page *A conferir*, at `/conferir`, lists every decision that waits for you as a
+question, filtered by kind with chips kept in its address, and shows one of them beside the list: why it is asked, what
+confirming would record and the evidence, what was read from a receipt or where the names and numbers of who is who
+appear. It decides nothing: there is nothing to press. The page *Dinheiro* lists the bank's movements kept for the
 period chosen in it, newest first: the day, the week, the fifteen days or the month that end today in São Paulo,
 everything imported, or two days of your choice. It says what came in and what went out, counting only what counts,
 and apart what only moved between your own accounts, such as a card's bill paid or an investment redeemed, with
@@ -207,7 +210,7 @@ npm run sign-out -- --dry-run
 
 Running the import a second time shows it picking up where the first left off, and the bank's import a second time
 shows it keeping nothing new; `npm run serve -- --dry-run` shows both on *Hoje*, at <http://127.0.0.1:4320/>, what the conversation's import kept, at
-<http://127.0.0.1:4320/documentos>, and the bank's week, at
+<http://127.0.0.1:4320/documentos>, the items it proposed, at <http://127.0.0.1:4320/conferir>, and the bank's week, at
 <http://127.0.0.1:4320/dinheiro?de=2026-01-05&ate=2026-01-11>, until Ctrl-C.
 
 ## Setting up a machine
