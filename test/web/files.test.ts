@@ -20,7 +20,11 @@ const fridayFiles = () =>
   });
 
 const fileAt = (hash: string, records: Records = friday(), file: FileReader = fridayFiles()) =>
-  respond(records, { business: undefined, file }, { method: "GET", path: `/arquivos/${hash}` });
+  respond(
+    records,
+    { business: undefined, file, today: "2026-01-10" },
+    { method: "GET", path: `/arquivos/${hash}`, query: "" },
+  );
 
 describe("accept-file-served-by-content: a file the records hold as fetched is served under its hash, as the type its content shows", () => {
   it.each([

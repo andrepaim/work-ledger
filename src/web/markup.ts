@@ -23,6 +23,19 @@ export function escapeHtml(text: string): string {
  */
 export function amount(value: Centavos): string {
   const [sign, number] = formatReais(value).split("R$ ");
+  return written(String(sign), String(number));
+}
+
+/**
+ * An amount of money that came in or went out, `value` not below zero, as `amount` writes it with the sign of its
+ * direction before it: `+` for money in, `−` (the minus sign, U+2212) for money out. The sign says the direction, never
+ * a colour alone.
+ */
+export function signedAmount(value: Centavos, direction: "in" | "out"): string {
+  return written(direction === "in" ? "+" : "\u2212", formatReais(value).slice("R$ ".length));
+}
+
+function written(sign: string, number: string): string {
   return `<span class="amt">${sign}<span class="cur">R$ </span>${number}</span>`;
 }
 
@@ -34,8 +47,16 @@ export function suggestedBadge(): string {
   );
 }
 
+/** The truth badge of what the bank's statement shows: a solid check, in the ink on a quiet fill, and the words. */
+export function bankBadge(): string {
+  return (
+    '<span class="badge bank"><svg viewBox="0 0 12 12" aria-hidden="true" focusable="false">' +
+    '<circle cx="6" cy="6" r="6"/><path d="M3.4 6.2 5.1 7.9 8.7 4.3"/></svg>No banco</span>'
+  );
+}
+
 /** The icons the pages draw, by name: inline strokes, only where they speed recognition. */
-export type Icon = "jobs" | "documents" | "left" | "right" | "lock";
+export type Icon = "jobs" | "money" | "documents" | "left" | "right" | "lock" | "clock";
 
 /** An icon, hidden from assistive technology: the words beside it say what it means. */
 export function icon(name: Icon): string {
@@ -46,6 +67,8 @@ function strokesOf(name: Icon): string {
   switch (name) {
     case "jobs":
       return '<rect x="5" y="3.5" width="14" height="17" rx="2"/><path d="M9 3.5V5h6V3.5M8.5 10h7M8.5 13.5h7M8.5 17h4"/>';
+    case "money":
+      return '<rect x="3" y="6.5" width="18" height="12" rx="2"/><path d="M3 10h18"/><path d="M16 14.5h2"/>';
     case "documents":
       return (
         '<path d="M7 3.5h7l4 4V19a1.5 1.5 0 0 1-1.5 1.5h-9.5A1.5 1.5 0 0 1 5.5 19V5A1.5 1.5 0 0 1 7 3.5z"/>' +
@@ -57,5 +80,7 @@ function strokesOf(name: Icon): string {
       return '<path d="m9 6 6 6-6 6"/>';
     case "lock":
       return '<rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/>';
+    case "clock":
+      return '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>';
   }
 }

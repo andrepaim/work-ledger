@@ -1,7 +1,7 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { centavos } from "../../src/core/money.ts";
-import { formatDay, formatInstant, formatReais } from "../../src/web/format.ts";
+import { formatDay, formatInstant, formatPeriod, formatReais, formatTime } from "../../src/web/format.ts";
 
 describe("writing an amount in reais", () => {
   it.each([
@@ -50,5 +50,27 @@ describe("writing a day and an instant", () => {
     ["2018-11-10T02:00:00Z", "10/11/2018 às 00:00"],
   ])("writes the instant %s as its day and time in São Paulo, %s", (instant, written) => {
     expect(formatInstant(instant)).toBe(written);
+  });
+});
+
+describe("writing a time and a period", () => {
+  it.each([
+    ["2026-01-09T17:40:01.051Z", "14:40"],
+    ["2026-01-10T02:59:59.999Z", "23:59"],
+    ["2026-01-10T03:00:00.000Z", "00:00"],
+    ["2026-01-10T15:05:00Z", "12:05"],
+    ["2018-11-04T02:30:00.000Z", "23:30"],
+    ["2018-11-04T03:30:00.000Z", "01:30"],
+  ])("writes the time of the instant %s in São Paulo, %s", (instant, written) => {
+    expect(formatTime(instant)).toBe(written);
+  });
+
+  it.each([
+    [{ from: "2026-12-01", to: "2026-12-10" }, "01/12 a 10/12/2026"],
+    [{ from: "2025-12-27", to: "2026-01-10" }, "27/12/2025 a 10/01/2026"],
+    [{ from: "2026-12-10", to: "2026-12-10" }, "10/12/2026"],
+    [{ from: "2026-01-05", to: "2026-01-11" }, "05/01 a 11/01/2026"],
+  ])("writes the period %o as %s", (period, written) => {
+    expect(formatPeriod(period)).toBe(written);
   });
 });

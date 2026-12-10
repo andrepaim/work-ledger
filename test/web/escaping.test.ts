@@ -5,6 +5,7 @@ import type { Records } from "../../src/store/rows.ts";
 import { respond } from "../../src/web/respond.ts";
 import { fetchedFile } from "../core/conversation-support.ts";
 import { failedFile, readFile } from "../core/reading-support.ts";
+import { bankOf, invented, recordsWith } from "./money-support.ts";
 import {
   contents,
   forwarded,
@@ -112,7 +113,9 @@ async function pagesOf(records: Records): Promise<readonly string[]> {
   const file = holding({ [contents.gravel]: png });
   const paths = ["/documentos", `/documentos/${contents.gravel}`, `/documentos/${contents.sand}`];
   const answers = await Promise.all(
-    paths.map((path) => respond(records, { business: undefined, file }, { method: "GET", path })),
+    paths.map((path) =>
+      respond(records, { business: undefined, file, today: "2026-01-10" }, { method: "GET", path, query: "" }),
+    ),
   );
   return answers.map(({ body }) => String(body));
 }
@@ -245,6 +248,69 @@ describe("accept-pages-show-text-as-text: what a reading, a message or a proposa
         expect(pages.map(tagsOf)).toEqual(neutral.map(tagsOf));
         for (const text of Object.values(texts)) {
           expect(pages.some((page) => page.includes(asText(text)))).toBe(true);
+        }
+      }),
+    );
+  });
+});
+
+/** Every text the money page shows from a bank movement. */
+type BankTexts = { readonly counterparty: string; readonly description: string; readonly bankDescription: string };
+
+/**
+ * The money page of the invented week's period, under each filter that lists it, of one movement on a card, between the
+ * owner's accounts, whose texts are `texts`.
+ */
+async function moneyPagesOf(texts: BankTexts): Promise<readonly string[]> {
+  const records = recordsWith(
+    bankOf([invented("t", { ...texts, accountKind: "card", classification: "internal_transfer" })]),
+  );
+  const queries = ["", "&filtro=suas-contas", "&filtro=cartao"].map(
+    (filter) => `?de=2026-01-05&ate=2026-01-11${filter}`,
+  );
+  const answers = await Promise.all(
+    queries.map((query) =>
+      respond(
+        records,
+        { business: undefined, file: holding({}), today: "2026-01-10" },
+        { method: "GET", path: "/dinheiro", query },
+      ),
+    ),
+  );
+  return answers.map(({ body }) => String(body));
+}
+
+describe("accept-pages-show-text-as-text: what a bank movement holds is shown on the money page as text, never as markup", () => {
+  it("shows markup in a counterparty and in the descriptions as the text it is", async () => {
+    const [page = ""] = await moneyPagesOf({
+      counterparty: hostile,
+      description: '"><iframe src="//elsewhere.example">',
+      bankDescription: "<img src=x onerror=alert(1)>",
+    });
+
+    expect(page).toContain(
+      `<td class="who" role="cell">${written}</td><td class="desc" role="cell">&quot;&gt;&lt;iframe ` +
+        "src=&quot;//elsewhere.example&quot;&gt;" +
+        '<span class="bank-text">&lt;img src=x onerror=alert(1)&gt;</span></td>',
+    );
+    expect(page).not.toMatch(/<script|<img src=x|<iframe src="\/\//);
+  });
+
+  it("shows any text of a movement as itself, only in the content of an element, leaving the page's markup as it is", async () => {
+    const neutral = await moneyPagesOf({ counterparty: "x", description: "y", bankDescription: "z" });
+    const texts = fc
+      .record({ counterparty: someText(200), description: someText(200), bankDescription: someText(200) })
+      .filter(({ description, bankDescription }) => description !== bankDescription);
+
+    await fc.assert(
+      fc.asyncProperty(texts, async (bankTexts) => {
+        const pages = await moneyPagesOf(bankTexts);
+
+        expect(pages.map(tagsOf)).toEqual(neutral.map(tagsOf));
+        for (const page of pages) {
+          for (const text of Object.values(bankTexts)) {
+            expect(page).toContain(`>${asText(text)}<`);
+          }
         }
       }),
     );

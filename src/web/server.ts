@@ -1,5 +1,6 @@
 import { createServer, type IncomingMessage } from "node:http";
 import type { AddressInfo } from "node:net";
+import { dayIn, jobTimeZone } from "../core/days.ts";
 import { refused } from "../core/outcome.ts";
 import type { Store } from "../store/store.ts";
 import type { Fonts } from "./fonts.ts";
@@ -13,14 +14,16 @@ export type Running = {
 
 /**
  * What `serve` serves: the business whose view a job's summary shows, when one is named; the port; how to read a kept
- * file by its hash, without which no file is found; and the fonts, read once by the program that starts it, without
- * which no font is found and the pages show the fonts of the system.
+ * file by its hash, without which no file is found; the fonts, read once by the program that starts it, without
+ * which no font is found and the pages show the fonts of the system; and the clock, read once for each request, by
+ * default the machine's.
  */
 export type ServeOptions = {
   readonly business?: string | undefined;
   readonly port: number;
   readonly file?: FileReader;
   readonly fonts?: Fonts;
+  readonly now?: () => Date;
 };
 
 const plain = "text/plain; charset=utf-8";
@@ -52,9 +55,10 @@ export function serve(store: Store, options: ServeOptions): Promise<Running> {
 /**
  * The headers of an answer. Every one tells the browser not to guess its type or send a referrer, and closes the
  * connection; none but a font may be kept, and a font, which never changes under its name, for a day. A page or another
- * text may load nothing but the application's own stylesheet, fonts and images, and its PDF in a frame. A kept file is
- * a PNG, a JPEG or a PDF, which runs no script of the page, and carries no content security policy: one that sandboxes
- * it keeps Chrome from showing a PDF at all.
+ * text may load nothing but the application's own stylesheet, fonts and images, and its PDF in a frame, and may send a
+ * form only to the application, as the money page sends the days of its period. A kept file is a PNG, a JPEG or a
+ * PDF, which runs no script of the page, and carries no content security policy: one that sandboxes it keeps Chrome
+ * from showing a PDF at all.
  */
 function headersOf(answer: Response): Readonly<Record<string, string>> {
   const always = {
@@ -69,7 +73,7 @@ function headersOf(answer: Response): Readonly<Record<string, string>> {
         ...always,
         "content-security-policy":
           "default-src 'none'; style-src 'self'; font-src 'self'; img-src 'self'; frame-src 'self'; " +
-          "base-uri 'none'; form-action 'none'",
+          "base-uri 'none'; form-action 'self'",
       }
     : always;
 }
@@ -89,13 +93,15 @@ async function answerTo(
     return { status: 403, type: plain, body: "Endereço não permitido." };
   }
   try {
-    const { pathname } = new URL(String(request.url), "http://localhost");
+    const { pathname, search } = new URL(String(request.url), "http://localhost");
+    const now = options.now ?? (() => new Date());
     const view = {
       business: options.business,
       file: options.file ?? (async () => refused(undefined)),
       fonts: options.fonts,
+      today: dayIn(now().toISOString(), jobTimeZone),
     };
-    return await respond(store.read(), view, { method: String(request.method), path: pathname });
+    return await respond(store.read(), view, { method: String(request.method), path: pathname, query: search });
   } catch {
     return { status: 500, type: plain, body: "Erro interno." };
   }

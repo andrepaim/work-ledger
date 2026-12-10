@@ -8,10 +8,11 @@ import { amountOf, mainOf } from "./support.ts";
 const noFile = async () => ({ ok: false, refusal: "no files here" }) as const;
 
 const get = (path: string, records: Records = friday, business = demoBusiness) =>
-  respond(records, { business, file: noFile }, { method: "GET", path });
+  respond(records, { business, file: noFile, today: "2026-01-10" }, { method: "GET", path, query: "" });
 
 /** The answer to a GET of `path` of the invented Friday when no business is named. */
-const unnamed = (path: string) => respond(friday, { business: undefined, file: noFile }, { method: "GET", path });
+const unnamed = (path: string) =>
+  respond(friday, { business: undefined, file: noFile, today: "2026-01-10" }, { method: "GET", path, query: "" });
 
 const of = (ledger: Records["ledger"]): Records => ({ ...emptyRecords, ledger });
 
@@ -196,7 +197,13 @@ describe("requests the application does not serve", () => {
   });
 
   it("answers 405 for anything but a GET", async () => {
-    expect(await respond(friday, { business: demoBusiness, file: noFile }, { method: "POST", path: "/" })).toEqual({
+    expect(
+      await respond(
+        friday,
+        { business: demoBusiness, file: noFile, today: "2026-01-10" },
+        { method: "POST", path: "/", query: "" },
+      ),
+    ).toEqual({
       status: 405,
       type: "text/plain; charset=utf-8",
       body: "Método não permitido.",

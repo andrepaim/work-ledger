@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
 import { keptFile } from "../../src/connectors/kept-files.ts";
 import { recordAttachment, recordConversationImport } from "../../src/core/conversation.ts";
+import { dayIn, jobTimeZone } from "../../src/core/days.ts";
 import { recordReading } from "../../src/core/kept-readings.ts";
 import { type Payment, recordPayment } from "../../src/core/ledger.ts";
 import { demoBusiness, friday } from "../../src/demo/friday.ts";
@@ -17,6 +18,7 @@ import { readFile } from "../core/reading-support.ts";
 import { accepted, reais } from "../core/support.ts";
 import { invented } from "../intake/dry-run.ts";
 import { temporaryFolder } from "../temp.ts";
+import { week } from "./money-support.ts";
 import { amountOf, gravel, quote, readingOf } from "./support.ts";
 
 // The databases here are in memory, and the kept files in a folder made for these tests: all hold invented data only,
@@ -54,10 +56,13 @@ function ask(url: string, options: { readonly method?: string; readonly host?: s
   });
 }
 
-/** The content security policy of every page and every other text the application answers with. */
+/**
+ * The content security policy of every page and every other text the application answers with: it loads only the
+ * application's own, and sends a form only to it.
+ */
 const policy =
   "default-src 'none'; style-src 'self'; font-src 'self'; img-src 'self'; frame-src 'self'; base-uri 'none'; " +
-  "form-action 'none'";
+  "form-action 'self'";
 
 const open: { store: Store; running: Running }[] = [];
 
@@ -170,6 +175,58 @@ describe("accept-local-only: the application answers only on this machine, to re
       headers: { "content-type": "text/plain; charset=utf-8" },
       body: "Erro interno.",
     });
+  });
+});
+
+/** The application serving the invented Friday with the invented week at the bank, reading the clock `now` if given. */
+async function servingTheWeek(now?: () => Date): Promise<Running> {
+  const store = openStore(":memory:");
+  store.change(() => ({ ok: true, value: { ...friday, bank: week() } }));
+  return serving(store, now === undefined ? {} : { now });
+}
+
+/** The range the money page at `url` shows, as its header writes it. */
+const rangeAt = async (url: string) => /<p class="range">([^<]*)<\/p>/.exec((await ask(url)).body)?.[1];
+
+describe("accept-money-period-in-address: the server reads the period and the filter from the address, and today from its clock", () => {
+  it("ends the presets on the day in São Paulo of the instant the clock it is given says", async () => {
+    const running = await servingTheWeek(() => new Date("2026-01-10T02:30:00.000Z"));
+
+    expect(await rangeAt(`${running.url}dinheiro?periodo=dia`)).toBe("09/01/2026");
+    expect(await rangeAt(`${running.url}dinheiro?periodo=semana&filtro=saidas`)).toBe("05/01 a 09/01/2026");
+    expect((await ask(`${running.url}dinheiro?periodo=dia&filtro=saidas`)).body).toContain(
+      '<p class="count">1 movimento</p>',
+    );
+  });
+
+  it("reads the clock again for each request", async () => {
+    const instants = ["2026-01-10T02:59:59.999Z", "2026-01-10T03:00:00.000Z"];
+    const running = await servingTheWeek(() => new Date(instants.shift() ?? "2026-02-01T12:00:00.000Z"));
+
+    expect(await rangeAt(`${running.url}dinheiro?periodo=dia`)).toBe("09/01/2026");
+    expect(await rangeAt(`${running.url}dinheiro?periodo=dia`)).toBe("10/01/2026");
+  });
+
+  it("reads the machine's clock when it is given none", async () => {
+    const running = await servingTheWeek();
+    const day = () => {
+      const [year, month, date] = dayIn(new Date().toISOString(), jobTimeZone).split("-");
+      return `${date}/${month}/${year}`;
+    };
+    const before = day();
+    const range = await rangeAt(`${running.url}dinheiro?periodo=dia`);
+
+    expect([before, day()]).toContain(range);
+  });
+
+  it("passes the query of the address to the page, and a page under the same path with none", async () => {
+    const running = await servingTheWeek(() => new Date("2026-01-10T12:00:00.000Z"));
+
+    expect((await ask(`${running.url}dinheiro?periodo=total&filtro=cartao`)).body).toContain(
+      '<p class="range all">tudo o que foi importado</p>',
+    );
+    expect(await rangeAt(`${running.url}dinheiro`)).toBe("01/01 a 10/01/2026");
+    expect(await rangeAt(`${running.url}dinheiro?`)).toBe("01/01 a 10/01/2026");
   });
 });
 

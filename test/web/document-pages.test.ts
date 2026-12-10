@@ -40,14 +40,26 @@ const fridayFiles = () =>
  * checked to be a page that answers 200.
  */
 async function pageAt(path: string, records: Records = friday(), file: FileReader = fridayFiles()): Promise<string> {
-  const answer = await respond(records, { business: undefined, file }, { method: "GET", path });
+  const answer = await respond(
+    records,
+    { business: undefined, file, today: "2026-01-10" },
+    { method: "GET", path, query: "" },
+  );
   expect(answer).toMatchObject({ status: 200, type: "text/html; charset=utf-8" });
   return mainOf(String(answer.body));
 }
 
 /** The whole page at `path` of the invented Friday. */
 async function wholePageAt(path: string): Promise<string> {
-  return String((await respond(friday(), { business: undefined, file: fridayFiles() }, { method: "GET", path })).body);
+  return String(
+    (
+      await respond(
+        friday(),
+        { business: undefined, file: fridayFiles(), today: "2026-01-10" },
+        { method: "GET", path, query: "" },
+      )
+    ).body,
+  );
 }
 
 const reais = amountOf;
@@ -193,8 +205,8 @@ describe("accept-documents-listed: the documents page lists every file read or t
     expect(await wholePageAt("/")).toMatch(link);
     const named = await respond(
       friday(),
-      { business: "contractor", file: fridayFiles() },
-      { method: "GET", path: "/" },
+      { business: "contractor", file: fridayFiles(), today: "2026-01-10" },
+      { method: "GET", path: "/", query: "" },
     );
     expect(named.body).toMatch(link);
   });
@@ -285,8 +297,8 @@ describe("accept-document-beside-reading: a document's page shows the document b
   it("keeps the line breaks of an excerpt and of a message's words with the stylesheet, not with markup", async () => {
     const sheet = await respond(
       friday(),
-      { business: undefined, file: fridayFiles() },
-      { method: "GET", path: "/estilo.css" },
+      { business: undefined, file: fridayFiles(), today: "2026-01-10" },
+      { method: "GET", path: "/estilo.css", query: "" },
     );
 
     expect(sheet.body).toMatch(/\n\.excerpt \{[^}]*white-space: pre-wrap;/);
@@ -516,8 +528,8 @@ describe("accept-document-beside-reading: a document's page shows the document b
     const file = fridayFiles();
     const answer = await respond(
       friday(),
-      { business: undefined, file },
-      { method: "GET", path: `/documentos/${hash}` },
+      { business: undefined, file, today: "2026-01-10" },
+      { method: "GET", path: `/documentos/${hash}`, query: "" },
     );
 
     expect(answer).toMatchObject({ status: 404, type: "text/html; charset=utf-8" });

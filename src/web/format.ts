@@ -1,4 +1,4 @@
-import { dayIn, jobTimeZone } from "../core/days.ts";
+import { dayIn, jobTimeZone, type Period } from "../core/days.ts";
 import type { Centavos } from "../core/money.ts";
 
 /** An amount as it is written in Brazil: `R$ 5.800,00`. */
@@ -18,6 +18,23 @@ export function formatDay(day: string): string {
  * time in the job's time zone: `09/01/2026 às 12:05`.
  */
 export function formatInstant(instant: string): string {
+  return `${formatDay(dayIn(instant, jobTimeZone))} às ${formatTime(instant)}`;
+}
+
+/** The time of an instant as a source or the clock writes it, in the job's time zone: `12:05`. */
+export function formatTime(instant: string): string {
   const time = new Intl.DateTimeFormat("pt-BR", { timeZone: jobTimeZone, hour: "2-digit", minute: "2-digit" });
-  return `${formatDay(dayIn(instant, jobTimeZone))} às ${time.format(new Date(instant))}`;
+  return time.format(new Date(instant));
+}
+
+/**
+ * A period of real days as it is written in Brazil: `01/12 a 10/12/2026`, with the first day's year too when the two
+ * years differ, and a period of one day as that day alone.
+ */
+export function formatPeriod({ from, to }: Period): string {
+  if (from === to) {
+    return formatDay(to);
+  }
+  const first = from.slice(0, 4) === to.slice(0, 4) ? formatDay(from).slice(0, 5) : formatDay(from);
+  return `${first} a ${formatDay(to)}`;
 }

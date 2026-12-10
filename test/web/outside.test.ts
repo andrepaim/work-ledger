@@ -4,10 +4,12 @@ import { friday as demoFriday } from "../../src/demo/friday.ts";
 import type { Records } from "../../src/store/rows.ts";
 import type { Fonts } from "../../src/web/fonts.ts";
 import { type Response, respond } from "../../src/web/respond.ts";
+import { week } from "./money-support.ts";
 import { contents, friday, gif, holding, jpeg, pdf, png } from "./support.ts";
 
-// The records, files and fonts here are invented: the demonstration's ledger with the invented Friday's documents, a
-// few bytes that start as a PNG, a JPEG, a PDF or a GIF, and five runs of bytes standing for the fonts.
+// The records, files and fonts here are invented: the demonstration's ledger with the invented Friday's documents and
+// the invented week at the bank, a few bytes that start as a PNG, a JPEG, a PDF or a GIF, and five runs of bytes
+// standing for the fonts.
 
 /** The name of each font the stylesheet uses, with its family and weight, as the stylesheet must give them. */
 const faces = [
@@ -27,34 +29,44 @@ const inventedFonts = (): Fonts =>
     ]),
   ) as Fonts;
 
-const everything = (): Records => ({ ...friday(), ledger: demoFriday.ledger });
+const everything = (): Records => ({ ...friday(), ledger: demoFriday.ledger, bank: week() });
 
 const fridayFiles = () =>
   holding({ [contents.gravel]: png, [contents.quote]: pdf, [contents.proof]: gif, [contents.late]: jpeg });
 
-/** The answer to a GET of `path`, the application given the files and, unless `fonts` says otherwise, the fonts. */
-function get(path: string, ...fonts: [Fonts | undefined] | []): Promise<Response> {
+/**
+ * The answer to a GET of `address`, a path and maybe a query, on the invented Saturday, the application given the
+ * files and, unless `fonts` says otherwise, the fonts.
+ */
+function get(address: string, ...fonts: [Fonts | undefined] | []): Promise<Response> {
   const given = fonts.length === 0 ? inventedFonts() : fonts[0];
-  return respond(everything(), { business: "Empreiteiro", file: fridayFiles(), fonts: given }, { method: "GET", path });
+  const [path = "", query = ""] = address.split(/(?=\?)/);
+  const view = { business: "Empreiteiro", file: fridayFiles(), fonts: given, today: "2026-01-10" };
+  return respond(everything(), view, { method: "GET", path, query });
 }
 
-/** Every page there is, by its address: the pages a link of a page leads to, from the home page, and one not found. */
+/**
+ * Every page there is, by its address: the pages a link of a page leads to, from the home page, from one not found and
+ * from the money page of two days, in order and not.
+ */
 async function everyPage(): Promise<ReadonlyMap<string, string>> {
   const pages = new Map<string, string>();
-  const waiting = ["/", "/nada"];
+  const waiting = ["/", "/nada", "/dinheiro?de=2026-01-05&ate=2026-01-11", "/dinheiro?de=2026-01-11&ate=2026-01-05"];
   for (let path = waiting.shift(); path !== undefined; path = waiting.shift()) {
     if (!pages.has(path)) {
       const body = String((await get(path)).body);
       pages.set(path, body);
-      waiting.push(...addressesIn(body).filter((each) => /^\/(obras\/|documentos)|^\/$/.test(each)));
+      waiting.push(...addressesIn(body).filter((each) => /^\/(obras\/|documentos|dinheiro)|^\/$/.test(each)));
     }
   }
   return pages;
 }
 
-/** Every address a page asks for or links to: each `href` and `src`. */
+/** Every address a page asks for, links to or sends a form to, its entities read back: each `href`, `src` and `action`. */
 function addressesIn(page: string): readonly string[] {
-  return [...page.matchAll(/ (?:href|src)="([^"]*)"/g)].map((match) => String(match[1]));
+  return [...page.matchAll(/ (?:href|src|action)="([^"]*)"/g)].map((match) =>
+    String(match[1]).replaceAll("&amp;", "&"),
+  );
 }
 
 /** Every address the stylesheet asks for. */

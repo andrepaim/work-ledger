@@ -150,11 +150,17 @@ folder `WORK_LEDGER_DATA` names. Only the owner can run it for real: it is not o
 `npm run serve [-- [--business <name>] [--port <n>] [--dry-run]]` shows what the runs kept, read-only, in your browser:
 it opens the database of the data folder, refusing it as `npm run import` does, and serves it at
 <http://127.0.0.1:4320/>, or on the port named, printing the address. Every page sits in the same frame: a rail, a bar at
-the top on a narrow screen, with the navigation, *Obras* and *Documentos*, the business when one is named, and the
-promise that nothing is sent or paid from there. The page *Documentos* lists every document read or tried, in the
-order of the messages that brought them, and each opens beside what the model read from it, with the messages that
-brought it and the item proposed from it. With `--business` the page *Obras* lists the jobs, each opening its summary as
-that business sees it; without it the summaries are left out. The stylesheet and its fonts, IBM Plex Sans and IBM Plex
+the top on a narrow screen, with the navigation, *Obras*, *Dinheiro* and *Documentos*, the business when one is named,
+and the promise that nothing is sent or paid from there. The page *Dinheiro* lists the bank's movements kept for the
+period chosen in it, newest first: the day, the week, the fifteen days or the month that end today in São Paulo,
+everything imported, or two days of your choice. It says what came in and what went out, counting only what counts,
+and apart what only moved between your own accounts, such as a card's bill paid or an investment redeemed, with
+filters for each; the period and the filter are in its address, so a view can be kept as a bookmark. When the period
+goes past the last day imported it says so, with a link to everything imported. The page
+*Documentos* lists every document read or tried, in the order of the messages that brought them, and each opens
+beside what the model read from it, with the messages that brought it and the item proposed from it. With
+`--business` the page *Obras* lists the jobs, each opening its summary as that business sees it; without it the
+summaries are left out. The stylesheet and its fonts, IBM Plex Sans and IBM Plex
 Mono, which it reads once at start from the packages `@fontsource/ibm-plex-sans` and `@fontsource/ibm-plex-mono`, come
 from the application itself: a page asks no other machine for anything. It reaches neither wacli nor OpenAI, and
 stops with Ctrl-C. It listens on 127.0.0.1 only, but any program of the machine can reach that address and
@@ -197,7 +203,8 @@ npm run sign-out -- --dry-run
 
 Running the import a second time shows it picking up where the first left off, and the bank's import a second time
 shows it keeping nothing new; `npm run serve -- --dry-run` shows what the conversation's import kept, at
-<http://127.0.0.1:4320/documentos>, until Ctrl-C.
+<http://127.0.0.1:4320/documentos>, and the bank's week, at
+<http://127.0.0.1:4320/dinheiro?de=2026-01-05&ate=2026-01-11>, until Ctrl-C.
 
 ## Setting up a machine
 

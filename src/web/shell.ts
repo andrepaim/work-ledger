@@ -11,7 +11,10 @@ type Item = { readonly screen: string; readonly label: string; readonly path: st
  */
 function navigation() {
   return {
-    main: [{ screen: "jobs", label: "Obras", path: "/", icon: "jobs" }],
+    main: [
+      { screen: "jobs", label: "Obras", path: "/", icon: "jobs" },
+      { screen: "money", label: "Dinheiro", path: "/dinheiro", icon: "money" },
+    ],
     bottom: [{ screen: "documents", label: "Documentos", path: "/documentos", icon: "documents" }],
   } as const satisfies Readonly<Record<"main" | "bottom", readonly Item[]>>;
 }

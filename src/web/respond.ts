@@ -5,11 +5,14 @@ import type { Records } from "../store/rows.ts";
 import { documentPage, documentsPage } from "./document-pages.ts";
 import { documentsOf } from "./documents.ts";
 import { type FontName, type Fonts, fontFaces, fontPath } from "./fonts.ts";
+import { moneyPage } from "./money-page.ts";
+import { moneyQueryOf } from "./money-query.ts";
 import { jobsPage, notFoundPage, summaryPage } from "./pages.ts";
 import { type Page, shell } from "./shell.ts";
 import { stylesheet } from "./stylesheet.ts";
 
-export type Request = { readonly method: string; readonly path: string };
+/** A request: its method, its path and its query, `?periodo=mes` or empty, as the address writes them. */
+export type Request = { readonly method: string; readonly path: string; readonly query: string };
 
 /** An answer: a page or another text, the bytes of a kept file with the type its content shows, or a font's. */
 export type Response =
@@ -23,13 +26,15 @@ export type Response =
 export type FileReader = (hash: string) => Promise<Outcome<Uint8Array, unknown>>;
 
 /**
- * What the application shows: the business whose view a job's summary is, when one is named, the kept files, and the
- * fonts, without which no font is found.
+ * What the application shows: the business whose view a job's summary is, when one is named, the kept files, the
+ * fonts, without which no font is found, and the day it is in the job's time zone, `YYYY-MM-DD`, on which the periods
+ * the owner picks end.
  */
 export type View = {
   readonly business: string | undefined;
   readonly file: FileReader;
   readonly fonts?: Fonts | undefined;
+  readonly today: string;
 };
 
 const html = "text/html; charset=utf-8";
@@ -49,6 +54,9 @@ export async function respond(records: Records, view: View, request: Request): P
   }
   if (path === "/") {
     return page(view, jobsPage(view.business === undefined ? undefined : jobs(records.ledger)));
+  }
+  if (path === "/dinheiro") {
+    return page(view, moneyPage(records.bank, moneyQueryOf(request.query, view.today)));
   }
   if (path === "/documentos") {
     return page(view, documentsPage(documentsOf(records)));

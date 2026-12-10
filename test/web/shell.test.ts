@@ -5,27 +5,34 @@ import { friday as demoFriday } from "../../src/demo/friday.ts";
 import { emptyRecords, type Records } from "../../src/store/rows.ts";
 import { respond, type View } from "../../src/web/respond.ts";
 import { ledgerOf, owed } from "../core/support.ts";
+import { week } from "./money-support.ts";
 import { contents, friday, gif, holding, jpeg, pdf, png } from "./support.ts";
 
 // The records here are invented: the demonstration's Friday, whose ledger has a job, with the invented Friday's
-// documents beside it, so that every kind of page the application has is there.
+// documents and the invented week at the bank beside it, so that every kind of page the application has is there.
 
-/** The demonstration's ledger and the documents of the invented Friday, together. */
-const everything = (): Records => ({ ...friday(), ledger: demoFriday.ledger });
+/** The demonstration's ledger, the documents of the invented Friday and the invented week at the bank, together. */
+const everything = (): Records => ({ ...friday(), ledger: demoFriday.ledger, bank: week() });
 
 const fridayFiles = () =>
   holding({ [contents.gravel]: png, [contents.quote]: pdf, [contents.proof]: gif, [contents.late]: jpeg });
 
-const viewOf = (business: string | undefined): View => ({ business, file: fridayFiles() });
+/** The view of `business`, on the invented Saturday. */
+const viewOf = (business: string | undefined): View => ({ business, file: fridayFiles(), today: "2026-01-10" });
 
-/** The answer to a GET of `path` of `records`, in the view of `business` when one is named. */
-const get = (path: string, records: Records = everything(), ...business: [string | undefined] | []) =>
-  respond(records, viewOf(business.length === 0 ? "Empreiteiro" : business[0]), { method: "GET", path });
+/** The answer to a GET of `address`, a path and maybe a query, of `records`, in the view of `business` when one is named. */
+const get = (address: string, records: Records = everything(), ...business: [string | undefined] | []) => {
+  const [path = "", query = ""] = address.split(/(?=\?)/);
+  return respond(records, viewOf(business.length === 0 ? "Empreiteiro" : business[0]), { method: "GET", path, query });
+};
 
 const iconOf = (strokes: string) =>
   `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false">${strokes}</svg>`;
 const jobsIcon = iconOf(
   '<rect x="5" y="3.5" width="14" height="17" rx="2"/><path d="M9 3.5V5h6V3.5M8.5 10h7M8.5 13.5h7M8.5 17h4"/>',
+);
+const moneyIcon = iconOf(
+  '<rect x="3" y="6.5" width="18" height="12" rx="2"/><path d="M3 10h18"/><path d="M16 14.5h2"/>',
 );
 const documentsIcon = iconOf(
   '<path d="M7 3.5h7l4 4V19a1.5 1.5 0 0 1-1.5 1.5h-9.5A1.5 1.5 0 0 1 5.5 19V5A1.5 1.5 0 0 1 7 3.5z"/>' +
@@ -35,13 +42,14 @@ const lockIcon = iconOf(
   '<rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/>',
 );
 
-type Screen = "Obras" | "Documentos" | undefined;
+type Screen = "Obras" | "Dinheiro" | "Documentos" | undefined;
 
 /** The navigation as every page carries it, `current` marked as the page's screen. */
 function navigationOf(current: Screen): string {
   const marked = (screen: Screen) => (screen === current ? ' aria-current="page"' : "");
   return (
-    `<nav aria-label="Principal"><ul class="nav"><li><a href="/"${marked("Obras")}>${jobsIcon}Obras</a></li></ul>` +
+    `<nav aria-label="Principal"><ul class="nav"><li><a href="/"${marked("Obras")}>${jobsIcon}Obras</a></li>` +
+    `<li><a href="/dinheiro"${marked("Dinheiro")}>${moneyIcon}Dinheiro</a></li></ul>` +
     `<ul class="nav bottom"><li><a href="/documentos"${marked("Documentos")}>${documentsIcon}Documentos</a></li>` +
     "</ul></nav>"
   );
@@ -54,14 +62,17 @@ function screenOf(path: string): Screen {
   if (path === "/" || path.startsWith("/obras/")) {
     return "Obras";
   }
+  if (path === "/dinheiro" || path.startsWith("/dinheiro?")) {
+    return "Dinheiro";
+  }
   return path === "/documentos" || path.startsWith("/documentos/") ? "Documentos" : undefined;
 }
 
-/** Every address of a page a page links to, in the order first found. */
+/** Every address of a page a page links to, its entities read back, in the order first found. */
 function pageLinksIn(page: string): readonly string[] {
   return [...page.matchAll(/ href="(\/[^"]*)"/g)]
-    .map((match) => String(match[1]))
-    .filter((path) => path === "/" || /^\/(obras|documentos)(\/|$)/.test(path));
+    .map((match) => String(match[1]).replaceAll("&amp;", "&"))
+    .filter((path) => path === "/" || /^\/(obras|documentos)(\/|$)|^\/dinheiro(\?|$)/.test(path));
 }
 
 /** Every page reached from the home page by following the links of the pages, each once, with its body. */
@@ -90,7 +101,7 @@ function expectShell(page: string, screen: Screen, business: string | undefined)
       `${business === undefined ? "" : `<p class="business">${business}</p>`}</div>${navigationOf(screen)}</header>` +
       '<main id="conteudo">',
   );
-  expect(page.split("aria-current").length - 1).toBe(screen === undefined ? 0 : 1);
+  expect(page.split('aria-current="page"').length - 1).toBe(screen === undefined ? 0 : 1);
   expect(page).toMatch(new RegExp(`</main>${promise}</body></html>\\n$`));
 }
 
@@ -108,6 +119,12 @@ describe("accept-shell-on-every-page: every page carries the navigation, marks i
         ...[contents.gravel, contents.sand, contents.quote, contents.proof, contents.late].map(
           (hash) => `/documentos/${hash}`,
         ),
+        "/dinheiro",
+        ...["dia", "semana", "15dias", "mes", "total", "outro"].flatMap((period) =>
+          ["", "&filtro=entradas", "&filtro=saidas", "&filtro=suas-contas", "&filtro=cartao"].map(
+            (filter) => `/dinheiro?periodo=${period}${filter}`,
+          ),
+        ),
       ].toSorted(),
     );
   });
@@ -117,6 +134,13 @@ describe("accept-shell-on-every-page: every page carries the navigation, marks i
       expectShell(page, screenOf(path), "Empreiteiro");
     }
   });
+
+  it.each(["?de=2026-01-05&ate=2026-01-11&filtro=cartao", "?de=2026-01-11&ate=2026-01-05", "?periodo=nada&x=1"])(
+    "puts the money page for %s in the shell, with Dinheiro marked as current",
+    async (query) => {
+      expectShell(String((await get(`/dinheiro${query}`)).body), "Dinheiro", "Empreiteiro");
+    },
+  );
 
   it.each(unknown)(
     "puts the page for an address it does not know, %s, in the shell, with no screen marked",
@@ -129,7 +153,7 @@ describe("accept-shell-on-every-page: every page carries the navigation, marks i
   );
 
   it("leaves the business out of the rail when none is named, and the pages are still in the shell", async () => {
-    for (const path of ["/", "/documentos", `/documentos/${contents.gravel}`, "/nada"]) {
+    for (const path of ["/", "/dinheiro", "/documentos", `/documentos/${contents.gravel}`, "/nada"]) {
       const page = String((await get(path, everything(), undefined)).body);
 
       expectShell(page, screenOf(path), undefined);
@@ -142,6 +166,7 @@ describe("accept-shell-on-every-page: every page carries the navigation, marks i
 
     expect(await titleOf("/")).toBe("Obras · Work Ledger");
     expect(await titleOf("/obras/Reforma%20da%20cozinha")).toBe("Reforma da cozinha · Work Ledger");
+    expect(await titleOf("/dinheiro?periodo=total")).toBe("Dinheiro · Work Ledger");
     expect(await titleOf("/documentos")).toBe("Documentos · Work Ledger");
     expect(await titleOf(`/documentos/${contents.sand}`)).toBe("Leitura falhou · Work Ledger");
     expect(await titleOf("/nada")).toBe("Página não encontrada · Work Ledger");
@@ -162,7 +187,7 @@ describe("accept-shell-on-every-page: every page carries the navigation, marks i
     const tagsOf = (page: string) => page.replace(/ href="\/obras\/[^"]*"/g, ' href="/obras/…"').match(/<[^>]*>/g);
     const pagesOf = async (business: string, job: string) => {
       const records = { ...emptyRecords, ledger: ledgerOf([], [owed("stage", 10, { job })]) };
-      const paths = ["/", `/obras/${encodeURIComponent(job)}`, "/documentos", "/nada"];
+      const paths = ["/", `/obras/${encodeURIComponent(job)}`, "/dinheiro", "/documentos", "/nada"];
       return Promise.all(paths.map(async (path) => String((await get(path, records, business)).body)));
     };
     const neutral = await pagesOf("x", "y");
@@ -235,6 +260,53 @@ describe("the visual system: the stylesheet keeps the rules the pages rely on", 
 
     expect(rules).toContain("\n.beside { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);");
     expect(rules).toMatch(/\n\.excerpt \{[^}]*border-left: 2px solid var\(--doc-edge\);[^}]*var\(--font-num\)/);
+  });
+
+  it("marks the current period and filter of the money page with the accent's soft fill, and draws the No banco badge in the ink on a quiet fill", async () => {
+    const rules = await sheet();
+
+    expect(rules).toContain(
+      '\n.seg a[aria-current="true"] { background: var(--accent-soft); color: var(--accent); font-weight: 600; }',
+    );
+    expect(rules).toContain(
+      '\n.chips a[aria-current="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }',
+    );
+    expect(rules).toContain(
+      "\n.badge.bank { background: var(--sheet-2); color: var(--ink); border: 1px solid var(--rule); }",
+    );
+    expect(rules).toContain("\n.badge.bank circle { fill: currentColor; stroke: none; }");
+    expect(rules).toContain("\n.muted, td.own, td.own .amt { color: var(--ink-2); }");
+  });
+
+  it("keeps the money table's columns wide above a phone, and on a phone stacks its figures and draws each row as a stack, its head out of sight but read", async () => {
+    const rules = await sheet();
+    const phone = /@media \(max-width: 600px\) \{([\s\S]*?)\n\}/.exec(rules)?.[1] ?? "";
+
+    expect(rules).toContain("\n.sheet.table { padding: 0; overflow-x: auto; }");
+    expect(rules).toContain("\ntable.money { min-width: 900px; }");
+    expect(rules).toContain("\ntable.money .word { display: none; }");
+    expect(rules).toContain(
+      "\n.figures.two { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-bottom: 16px; }",
+    );
+    expect(phone).toContain(".figures.two { grid-template-columns: minmax(0, 1fr); gap: 12px; }");
+    expect(phone).toContain("table.money, table.money tbody, table.money tfoot { display: block; min-width: 0; }");
+    expect(phone).toMatch(/table\.money thead \{[^}]*clip-path: inset\(50%\);/);
+    expect(phone).toMatch(/table\.money tbody tr \{[^}]*display: grid;/);
+    expect(phone).toContain("table.money td:empty { display: none; }");
+    expect(phone).toContain("table.money td.num { grid-area: amount; white-space: nowrap; text-align: right; }");
+    expect(phone).toContain("table.money .word { display: inline; font-weight: 400; color: var(--ink-2); }");
+  });
+
+  it("puts the money page's title beside its period control, the control, the range and the form stacked at the right, and all under the title on a phone", async () => {
+    const rules = await sheet();
+    const phone = /@media \(max-width: 600px\) \{([\s\S]*?)\n\}/.exec(rules)?.[1] ?? "";
+
+    expect(rules).toContain(
+      "\n.head.has-period { display: grid; grid-template-columns: auto auto; justify-content: space-between; align-items: start; }",
+    );
+    expect(rules).toContain("\n.period { display: grid; justify-items: end; gap: 8px; }");
+    expect(phone).toContain(".head.has-period { grid-template-columns: minmax(0, 1fr); }");
+    expect(phone).toContain(".period { justify-items: start; }");
   });
 
   it("turns the rail into a bar at the top below 900 px, its navigation scrolling sideways, the promise at the foot", async () => {
