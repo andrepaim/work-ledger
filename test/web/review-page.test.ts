@@ -589,18 +589,6 @@ describe("accept-review-who-is-who: who is who shows where the names and numbers
     }
   });
 
-  it("shows no id of a proposal, a person or an identifier as text, on any page of the queue", async () => {
-    const records = queue();
-    for (const address of ["/conferir", "/conferir?tipo=decididas", ...records.proposals.map(({ id }) => at(id))]) {
-      const text = mainOf(await bodyAt(address, records)).replace(/<[^>]*>/g, " ");
-
-      expect([address, text]).not.toEqual([
-        address,
-        expect.stringMatching(/person:|who-is-who:|item-proposal:|whatsapp/),
-      ]);
-    }
-  });
-
   it("draws each place with its icon", async () => {
     const body = await bodyAt(at(proposals.trio.id));
     const marks = [
@@ -644,6 +632,83 @@ const everyChange = (): readonly Change[] => {
     { kind: "rename-person", person: "depot", name: "Depósito Exemplo" },
   ];
 };
+
+/**
+ * The queue with Fulana holding the sender of the invented Friday, whose messages then show no name, and one more
+ * message, from a sender never recorded who shows no name either.
+ */
+const nameless = (): Records => {
+  const records = queue();
+  const { observations } = records.conversations;
+  const [first] = observations;
+  const unnamed = observations.map((each) => ({ ...each, message: { ...each.message, senderName: undefined } }));
+  const stranger =
+    first === undefined
+      ? []
+      : [
+          {
+            ...first,
+            message: {
+              ...first.message,
+              message: "3EB0STRANGER",
+              fromOwner: false,
+              sender: silentSender.value,
+              senderName: undefined,
+              attachment: undefined,
+            },
+          },
+        ];
+  return {
+    ...records,
+    conversations: { ...records.conversations, observations: [...unnamed, ...stranger] },
+    people: [{ ...fulana, identifiers: [...fulana.identifiers, sender] }],
+  };
+};
+
+/** Every page of `records` reached by following the links of the pages from the home page and from `starts`, with its body. */
+async function everyPageOf(records: Records, starts: readonly string[]): Promise<ReadonlyMap<string, string>> {
+  const pages = new Map<string, string>();
+  const waiting = ["/", ...starts];
+  for (let address = waiting.shift(); address !== undefined; address = waiting.shift()) {
+    if (!pages.has(address)) {
+      const body = await bodyAt(address, records);
+      pages.set(address, body);
+      waiting.push(
+        ...[...body.matchAll(/ href="(\/[^"]*)"/g)]
+          .map((match) => String(match[1]).replaceAll("&amp;", "&"))
+          .filter((each) => /^\/(\?|$)|^\/(conferir|pessoas|obras|documentos|dinheiro)(\/|\?|$)/.test(each)),
+      );
+    }
+  }
+  return pages;
+}
+
+describe("accept-no-raw-ids-on-screen: no page shows the id of a proposal, a person or a chat's sender, or the key of an entry, as text", () => {
+  it("shows none on any page there is, those of every proposal and of every entry of Pessoas included", async () => {
+    const records = nameless();
+    const starts = ["/conferir?tipo=decididas", ...records.proposals.map(({ id }) => at(id))];
+    const pages = await everyPageOf(records, starts);
+
+    expect([...pages.keys()].filter((address) => address.startsWith("/pessoas/")).length).toBeGreaterThan(4);
+    expect([...pages.keys()].filter((address) => address.startsWith("/documentos/")).length).toBeGreaterThan(4);
+    for (const [address, body] of pages) {
+      const text = body.replace(/<[^>]*>/g, " ");
+
+      expect([address, text]).not.toEqual([
+        address,
+        expect.stringMatching(/person:|who-is-who:|item-proposal:|relink:|whatsapp|5500000000|[pna]:\{/),
+      ]);
+    }
+  });
+
+  it("names a sender with no name by the person recorded with their id, else as one with no name", async () => {
+    const records = nameless();
+    const page = await mainAt(`/documentos/${contents.gravel}`, records);
+
+    expect(page).toContain('<strong><a class="sender" href="/pessoas/p%3Aperson%3Afulana">Fulana Exemplo</a></strong>');
+    expect(await mainAt("/pessoas", records)).toContain(">Remetente sem nome</a>");
+  });
+});
 
 describe("accept-review-other: a re-link and any other proposal list their changes in words, having no screen of their own", () => {
   it("asks to re-link a payment to the bank, and lists the change", async () => {

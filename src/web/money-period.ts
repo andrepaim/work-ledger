@@ -53,10 +53,7 @@ export function periodMoney(
   }
   const { shown } = query;
   if (shown.kind === "nothing") {
-    return {
-      shown: '<p class="sheet empty">Escolha o primeiro e o último dia do período e clique em Ver.</p>',
-      moved: undefined,
-    };
+    return { shown: chooseDays, moved: undefined };
   }
   const period = shown.kind === "days" ? shown.period : undefined;
   const moved = moneyMoved(bank, period, jobTimeZone);
@@ -67,6 +64,9 @@ export function periodMoney(
       : "";
   return { shown: `${figures(figuresOf(moved))}${ownLine(moved, query)}${beyond}`, moved };
 }
+
+/** What a page with a period says, in the place of its money, for Outro with no days yet. */
+export const chooseDays = '<p class="sheet empty">Escolha o primeiro e o último dia do período e clique em Ver.</p>';
 
 /** How many movements, in words: `nenhum movimento`, `1 movimento`, `3 movimentos`. */
 export function movements(count: number): string {
@@ -82,7 +82,7 @@ export function link(address: string, label: string): string {
 }
 
 /** What came in and what went out, counting only what counts, each with how many movements. */
-function figuresOf({ rows, counted }: MoneyMoved): readonly [Figure, Figure] {
+export function figuresOf({ rows, counted }: MoneyMoved): readonly [Figure, Figure] {
   const countOf = (filter: Figure["filter"]) => movements(rows.filter(listedBy[filter]).length);
   return [
     { label: "Entrou", value: counted.in, count: countOf("entradas"), filter: "entradas" },

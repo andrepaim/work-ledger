@@ -34,15 +34,19 @@ const whyWords: Readonly<Record<Own["why"], string>> = {
 /** The money page for `bank`, showing what `query` asks for. */
 export function moneyPage(bank: Bank, query: MoneyQuery): Page {
   const head = periodHead("Dinheiro", undefined, query, { path: "/dinheiro", kept: filterPairs(query.filter) });
-  const money = periodMoney(bank, query, figures);
+  const money = periodMoney(bank, query, (each) => figures(each, "h2"));
   const listed = money.moved === undefined ? "" : `${chips(query)}${listing(money.moved.rows, query.filter)}`;
   return { title: "Dinheiro", screen: "money", content: `${head}${notValidLine(query)}${money.shown}${listed}` };
 }
 
-/** What came in and what went out, counting only what counts, each with how many movements. */
-function figures(each: readonly Figure[]): string {
+/**
+ * What came in and what went out, counting only what counts, each with how many movements, each labelled by a heading
+ * at the level `heading` names, so that it fits under the headings of the page that shows it.
+ */
+export function figures(each: readonly Figure[], heading: "h2" | "h3"): string {
   const figure = ({ label, value, count }: Figure) =>
-    `<section class="sheet"><h2>${label}</h2><p class="figure">${amount(value)}</p><p class="count">${count}</p></section>`;
+    `<section class="sheet"><${heading}>${label}</${heading}><p class="figure">${amount(value)}</p>` +
+    `<p class="count">${count}</p></section>`;
   return `<div class="figures two">${each.map(figure).join("")}</div>`;
 }
 
@@ -55,18 +59,25 @@ function chips(query: MoneyQuery): string {
   return `<div class="chips" role="group" aria-label="Filtrar movimentos">${links.join("")}</div>`;
 }
 
-/**
- * The rows `filter` lists, in the engine's order, with the foot row; or that there are none. The table says the role of
- * each of its parts, so that it is still read as a table on a phone, where its rows are drawn stacked.
- */
+/** The rows `filter` lists, in the engine's order, as `movementsTable` draws them; or that there are none. */
 function listing(rows: readonly MoneyRow[], filter: MoneyFilter): string {
   if (rows.length === 0) {
-    return '<p class="sheet empty">Nenhum movimento neste período.</p>';
+    return noMovement;
   }
   const listed = rows.filter(listedBy[filter]);
-  if (listed.length === 0) {
-    return '<p class="sheet empty">Nenhum movimento com este filtro.</p>';
-  }
+  return listed.length === 0
+    ? '<p class="sheet empty">Nenhum movimento com este filtro.</p>'
+    : movementsTable(listed, filter);
+}
+
+/** What a page says in the place of the table when the period holds no movement. */
+export const noMovement = '<p class="sheet empty">Nenhum movimento neste período.</p>';
+
+/**
+ * Some rows, at least one, as the ruled table of movements, with the foot row of what `filter` adds up. The table says
+ * the role of each of its parts, so that it is still read as a table on a phone, where its rows are drawn stacked.
+ */
+export function movementsTable(listed: readonly MoneyRow[], filter: MoneyFilter): string {
   return (
     '<div class="sheet table"><table class="money" role="table"><thead role="rowgroup"><tr role="row">' +
     '<th role="columnheader">Data</th><th role="columnheader">Quem</th><th role="columnheader">Descrição</th>' +

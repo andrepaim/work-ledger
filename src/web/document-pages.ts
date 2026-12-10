@@ -1,14 +1,19 @@
+import { appearancesOf } from "../core/appearances.ts";
 import type { Message, MessageObservation } from "../core/conversation.ts";
 import { dayIn, jobTimeZone } from "../core/days.ts";
 import type { DocumentType } from "../core/document-type.ts";
+import { entryHolding } from "../core/entries.ts";
+import { everyone } from "../core/everyone.ts";
 import type { FailedProblem, ReadingRecord, UnsupportedProblem } from "../core/kept-readings.ts";
 import type { Item } from "../core/ledger.ts";
 import { centavos, sum } from "../core/money.ts";
 import type { Proposal, ProposalState } from "../core/proposals.ts";
 import { arithmeticOf, type DocumentKind, type Field, type Reading } from "../core/reading.ts";
+import type { Records } from "../store/rows.ts";
 import type { KeptDocument } from "./documents.ts";
 import { formatDay, formatInstant } from "./format.ts";
 import { amount, escapeHtml, icon, suggestedBadge } from "./markup.ts";
+import { entryPath } from "./people-query.ts";
 import type { Page } from "./shell.ts";
 
 // The pages of the documents read, in Portuguese. Every text that comes from a reading, a message or a proposal was
@@ -23,17 +28,42 @@ export type ShownFile =
 /** The documents around one in the list, by their hashes: the one before it and the one after it, when there are. */
 export type Neighbours = { readonly previous: string | undefined; readonly next: string | undefined };
 
+/**
+ * Who sent a message, as the pages of the documents say it: markup, a link to their page under Pessoas when they have
+ * one.
+ */
+export type Senders = (message: Message) => string;
+
+/**
+ * Who sent each message, as the records tell it: the name the source showed for them; `Você` when the owner sent it;
+ * the name of the person recorded with their id as a chat sender; or `Remetente sem nome`; never the id. When their id
+ * is held by an entry of Pessoas, a person or one of nobody's, the name links to its page; the owner's never does.
+ */
+export function sendersOf(records: Records): Senders {
+  const { appearances } = appearancesOf(records.conversations, records.bank, records.readings);
+  const entries = everyone(records.people, appearances);
+  return (message) => {
+    const entry =
+      message.sender === undefined || message.fromOwner
+        ? undefined
+        : entryHolding(entries, { kind: "chat-sender", source: message.source, value: message.sender });
+    const recorded = entry?.as === "person" ? entry.person.name : undefined;
+    const name = escapeHtml(message.senderName ?? (message.fromOwner ? "Você" : recorded) ?? "Remetente sem nome");
+    return entry === undefined ? name : `<a class="sender" href="${escapeHtml(entryPath(entry))}">${name}</a>`;
+  };
+}
+
 /** The page of every document read or tried, `documents` in the order of the messages that brought them. */
-export function documentsPage(documents: readonly KeptDocument[]): Page {
+export function documentsPage(documents: readonly KeptDocument[], senders: Senders): Page {
   const listed =
     documents.length === 0
       ? '<p class="sheet empty">Nenhum documento lido ainda.</p>'
-      : `${counts(documents)}${table(documents)}`;
+      : `${counts(documents)}${table(documents, senders)}`;
   return { title: "Documentos", screen: "documents", content: `<h1>Documentos</h1>${listed}` };
 }
 
 /** The page of one document: its file beside what was read from it, the messages that brought it, and its proposal. */
-export function documentPage(document: KeptDocument, file: ShownFile, neighbours: Neighbours): Page {
+export function documentPage(document: KeptDocument, file: ShownFile, neighbours: Neighbours, senders: Senders): Page {
   const { record } = document;
   const label = labelOf(record);
   return {
@@ -44,7 +74,7 @@ export function documentPage(document: KeptDocument, file: ShownFile, neighbours
       `<div class="head"><h1>${label}</h1>${pager(neighbours)}</div>` +
       `<div class="beside"><section class="sheet file">${fileView(record.hash, file)}</section>` +
       `<div class="stack">${readingView(record)}</div></div>` +
-      `<div class="stack">${messagesView(document.messages)}${proposalView(document.proposal)}</div>`,
+      `<div class="stack">${messagesView(document.messages, senders)}${proposalView(document.proposal)}</div>`,
   };
 }
 
@@ -69,10 +99,11 @@ function counts(documents: readonly KeptDocument[]): string {
   );
 }
 
-function table(documents: readonly KeptDocument[]): string {
+function table(documents: readonly KeptDocument[], senders: Senders): string {
   return (
     '<div class="sheet table"><table><thead><tr><th>Dia</th><th>Enviado por</th><th>Tipo</th><th class="num">Total</th>' +
-    `<th>Data do documento</th><th>Item proposto</th></tr></thead><tbody>${documents.map(row).join("")}</tbody>` +
+    `<th>Data do documento</th><th>Item proposto</th></tr></thead><tbody>` +
+    `${documents.map((document) => row(document, senders)).join("")}</tbody>` +
     "</table></div>"
   );
 }
@@ -81,11 +112,11 @@ function table(documents: readonly KeptDocument[]): string {
  * A document in the list, a row that opens its page: the day and sender of its first message, its kind, total and
  * date, and its proposal.
  */
-function row({ record, messages: [first], proposal }: KeptDocument): string {
+function row({ record, messages: [first], proposal }: KeptDocument, senders: Senders): string {
   const reading = record.state === "read" ? record.reading : undefined;
   return (
     `<tr class="link"><td class="date">${formatDay(dayIn(first.message.at, jobTimeZone))}</td>` +
-    `<td>${escapeHtml(senderOf(first.message))}</td>` +
+    `<td>${senders(first.message)}</td>` +
     `<td><a href="${documentPath(record.hash)}">${labelOf(record)}</a></td>` +
     `<td class="num">${reading === undefined ? "—" : cell(reading.total, amount)}</td>` +
     `<td class="date">${reading === undefined ? "—" : cell(reading.date, day)}</td>` +
@@ -162,11 +193,6 @@ function proposalState(state: ProposalState): string {
     case "rejected":
       return "Rejeitado";
   }
-}
-
-/** Who sent a message: the name they go by; you, when you sent it; their number; or no one known. */
-function senderOf(message: Message): string {
-  return message.senderName ?? (message.fromOwner ? "Você" : message.sender) ?? "Remetente desconhecido";
 }
 
 /** The previous and the next document of the list, when there are. */
@@ -322,11 +348,11 @@ function remarksView(remarks: readonly string[], heading: "h2" | "h4"): string {
 }
 
 /** Every message that brought the document: who sent it and when, its words or its caption, and whether it is gone. */
-function messagesView(messages: readonly MessageObservation[]): string {
+function messagesView(messages: readonly MessageObservation[], senders: Senders): string {
   const items = messages.map(({ message, missingSince }) => {
     const words = message.text ?? message.attachment?.caption;
     return (
-      `<li><p class="who"><strong>${escapeHtml(senderOf(message))}</strong>, ${formatInstant(message.at)}</p>` +
+      `<li><p class="who"><strong>${senders(message)}</strong>, ${formatInstant(message.at)}</p>` +
       `${words === undefined ? "" : `<p class="words">${escapeHtml(words)}</p>`}` +
       `${missingSince === undefined ? "" : '<p class="note">Esta mensagem não aparece mais na conversa.</p>'}</li>`
     );

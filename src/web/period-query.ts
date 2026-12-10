@@ -34,13 +34,16 @@ const presets: Readonly<Record<Exclude<PeriodChoice, "total" | "outro">, Preset>
   mes: "month",
 };
 
+/** What a page shows when its address names no period, or one that is not valid: the month, or everything kept. */
+export type PeriodFallback = "mes" | "total";
+
 /**
  * The period `search`, the query of a page's address, asks for, `today` being the day the owner is in. `de` or `ate`
  * make the period Outro, which wins over `periodo`: two real days in order are the period, both included; anything else
- * shows the month, marked as not valid. Otherwise `periodo` names a preset of today, Total or Outro, by default and
- * when it is no choice the month.
+ * shows the page's `fallback`, by default the month, marked as not valid. Otherwise `periodo` names a preset of today,
+ * Total or Outro, by default and when it is no choice the page's `fallback`.
  */
-export function periodQueryOf(search: string, today: string): PeriodQuery {
+export function periodQueryOf(search: string, today: string, fallback: PeriodFallback = "mes"): PeriodQuery {
   const parameters = new URLSearchParams(search);
   const from = parameters.get("de") ?? undefined;
   const to = parameters.get("ate") ?? undefined;
@@ -48,12 +51,12 @@ export function periodQueryOf(search: string, today: string): PeriodQuery {
     const period = from !== undefined && to !== undefined && isDay(from) && isDay(to) && from <= to;
     return {
       choice: "outro",
-      shown: period ? { kind: "days", period: { from, to } } : presetShown("mes", today),
+      shown: period ? { kind: "days", period: { from, to } } : shownBy(fallback, today),
       asked: { from, to },
       invalid: !period,
     };
   }
-  const choice = oneOf(periodChoices, parameters.get("periodo")) ?? "mes";
+  const choice = oneOf(periodChoices, parameters.get("periodo")) ?? fallback;
   return { choice, shown: shownBy(choice, today), asked: undefined, invalid: false };
 }
 

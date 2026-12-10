@@ -1,6 +1,7 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import type { Message } from "../../src/core/conversation.ts";
+import { nameKey } from "../../src/core/people.ts";
 import type { Change, Proposal } from "../../src/core/proposals.ts";
 import type { Records } from "../../src/store/rows.ts";
 import { respond } from "../../src/web/respond.ts";
@@ -50,6 +51,7 @@ type Texts = {
   readonly lineExcerpt: string;
   readonly remark: string;
   readonly senderName: string;
+  /** The id of the sender known only by number, which no page shows. */
   readonly sender: string;
   readonly text: string;
   readonly caption: string;
@@ -67,7 +69,7 @@ type Texts = {
 
 /**
  * Records whose texts are `texts`: the gravel's photo, read and proposed, sent by a named sender with words and
- * forwarded by one known only by number with a caption; and the sand's photo, whose reading failed at a field. Who is
+ * forwarded by one known only by number, shown as one with no name, with a caption; and the sand's photo, whose reading failed at a field. Who is
  * who asks whether the receiver and the one known by number are a new person, whether someone recorded is the receiver,
  * and whether someone not recorded holds a name and a number no record carries: those begin with `<`, which no key of a
  * name holds, and the tax numbers read are digits, so what each question carries is the same whatever the texts.
@@ -171,6 +173,11 @@ async function pagesOf(records: Records): Promise<readonly string[]> {
 }
 
 const tagsOf = (page: string) => page.match(/<[^>]*>/g);
+
+/** The address of the contractor's page under Pessoas, as an attribute writes it. */
+const contractorPath = asText(
+  `/pessoas/${encodeURIComponent('n:{"kind":"chat-sender","source":"wacli","value":"5500000000001@s.whatsapp.net"}')}`,
+);
 
 /** Text that is not blank and at most `longest` long, often full of the characters markup gives a meaning to. */
 const someText = (longest: number) =>
@@ -278,7 +285,9 @@ describe("accept-pages-show-text-as-text: what a reading, a message or a proposa
     });
     const [list, gravelPage, sandPage, queue, newPerson, recorded, unrecorded] = await pagesOf(records);
 
-    expect(list).toContain(`<td class="date">09/01/2026</td><td>${written}</td>`);
+    expect(list).toContain(
+      `<td class="date">09/01/2026</td><td><a class="sender" href="${contractorPath}">${written}</a></td>`,
+    );
     expect(gravelPage).toContain(
       `<dt>Recebedor</dt><dd>${written}<span class="excerpt">&lt;b&gt;Depósito&lt;/b&gt;</span></dd>`,
     );
@@ -289,7 +298,9 @@ describe("accept-pages-show-text-as-text: what a reading, a message or a proposa
     expect(gravelPage).toContain(
       '<li class="excerpt">&quot;&gt;&lt;iframe src=&quot;//elsewhere.example&quot;&gt;</li>',
     );
-    expect(gravelPage).toContain(`<li><p class="who"><strong>${written}</strong>, 09/01/2026 às 12:05</p>`);
+    expect(gravelPage).toContain(
+      `<li><p class="who"><strong><a class="sender" href="${contractorPath}">${written}</a></strong>, 09/01/2026 às 12:05</p>`,
+    );
     expect(gravelPage).toContain('<p class="words">&lt;a href=&#39;//elsewhere.example&#39;&gt;nota&lt;/a&gt;</p>');
     expect(sandPage).toContain("no campo <code>items[0].&lt;x&gt;</code>");
     expect(queue).toContain(
@@ -315,15 +326,144 @@ describe("accept-pages-show-text-as-text: what a reading, a message or a proposa
     }
   });
 
-  it("shows any text in every field as itself, leaving the page's markup and attributes as they are", async () => {
+  it("shows any text in every field as itself, leaving the page's markup and attributes but a sender's address as they are", async () => {
     const neutral = await pagesOf(recordsHolding(everyText("x")));
 
     await fc.assert(
       fc.asyncProperty(someTexts, async (texts) => {
         const pages = await pagesOf(recordsHolding(texts));
 
-        expect(pages.map(tagsOf)).toEqual(neutral.map(tagsOf));
-        const { personId: _never, ...shown } = texts;
+        expect(pages.map(senderTagsOf)).toEqual(neutral.map(senderTagsOf));
+        const { personId: _never, sender: _id, ...shown } = texts;
+        for (const text of Object.values(shown)) {
+          expect(pages.some((page) => page.includes(asText(text)))).toBe(true);
+        }
+      }),
+    );
+  });
+});
+
+/** The tags of a page, each address of a page under Pessoas, which holds an entry's key, made one. */
+const senderTagsOf = (page: string) => tagsOf(page.replace(/ href="\/pessoas\/[^"?]*/g, ' href="/pessoas/…'));
+
+/** Every text the pages of Pessoas show from the records: a person's name, a sender's, a counterparty's, a party's. */
+type PeopleTexts = {
+  readonly personName: string;
+  readonly senderName: string;
+  readonly counterparty: string;
+  readonly partyName: string;
+  /** The id of a sender with no name, which no page shows. */
+  readonly sender: string;
+};
+
+/**
+ * The pages of Pessoas, the list under every filter and the page of each entry, and the documents' list and the
+ * gravel's page, of records whose texts are `texts`: a person recorded holding the contractor's id, who sent the
+ * gravel's receipt under the sender's name; a sender with no name, `sender`, whose id the person is proposed to hold;
+ * the receipt's receiver; and a counterparty at the bank. Each is an entry of its own, so the list's order and rows are
+ * the same whatever the texts, but for the circle's tint of the person, which depends on their name.
+ */
+async function peoplePagesOf(texts: PeopleTexts): Promise<readonly string[]> {
+  const named: Message = { ...gravel, senderName: texts.senderName };
+  const stranger: Message = { ...sand, message: "3EB0STRANGER", sender: texts.sender, senderName: undefined };
+  const reading = readingOf({
+    receiver: {
+      name: { state: "read", value: texts.partyName, excerpt: "x" },
+      taxNumber: { state: "read", value: "00000000000", excerpt: "x" },
+    },
+  });
+  const records: Records = {
+    ...recordsOf({
+      observations: [kept(named), kept(stranger)],
+      attachments: [fetchedFile(named, contents.gravel)],
+      readings: [readFile(contents.gravel, reading)],
+      proposals: [
+        proposalOf("who-is-who:stranger", [
+          {
+            kind: "add-identifier",
+            person: "person:recorded",
+            identifier: { kind: "chat-sender", source: "wacli", value: texts.sender },
+          },
+        ]),
+      ],
+    }),
+    bank: bankOf([invented("t", { counterparty: texts.counterparty })]),
+    people: [
+      {
+        id: "person:recorded",
+        name: texts.personName,
+        identifiers: [{ kind: "chat-sender", source: "wacli", value: gravel.sender ?? "" }],
+      },
+    ],
+  };
+  const view = { business: undefined, file: holding({ [contents.gravel]: png }), today: "2026-01-10", keys };
+  const get = async (address: string) => {
+    const [path = "", query = ""] = address.split(/(?=\?)/);
+    return String((await respond(records, view, { method: "GET", path, query })).body);
+  };
+  const list = await get("/pessoas");
+  const entries = [...list.matchAll(/<a href="(\/pessoas\/[^"]*)">/g)].map((match) =>
+    String(match[1]).replaceAll("&#39;", "'").replaceAll("&amp;", "&"),
+  );
+  const filters = ["registradas", "conversa", "documentos", "banco"].map((filter) => `/pessoas?mostrar=${filter}`);
+  const others = [...filters, ...entries, "/documentos", `/documentos/${contents.gravel}`];
+  return [list, ...(await Promise.all(others.map(get)))];
+}
+
+/** The tags of a page of Pessoas: each address of an entry's page made one, and the tint of a circle made one. */
+const peopleTagsOf = (page: string) => senderTagsOf(page.replace(/class="av t\d/g, 'class="av t'));
+
+/** Texts for the pages of Pessoas that keep each entry apart: a counterparty with a key, not the party's. */
+const somePeopleTexts: fc.Arbitrary<PeopleTexts> = fc
+  .record({
+    personName: someText(200),
+    senderName: someText(200),
+    counterparty: someText(200),
+    partyName: someText(200),
+    sender: someText(200),
+  })
+  .filter(
+    ({ counterparty, partyName }) =>
+      nameKey(counterparty) !== undefined && nameKey(counterparty) !== nameKey(partyName),
+  );
+
+describe("accept-pages-show-text-as-text: what the records hold is shown on the pages of Pessoas as text, never as markup", () => {
+  it("shows markup in a person's name, a sender's, a counterparty's and a party's as the text it is", async () => {
+    const [list = "", ...pages] = await peoplePagesOf({
+      personName: hostile,
+      senderName: "<b>Empreiteiro</b>",
+      counterparty: '"><iframe src="//elsewhere.example">',
+      partyName: "<img src=x onerror=alert(1)>",
+      sender: "<em>sicrano</em>",
+    });
+
+    expect(list).toContain(`<span class="person-text"><a href="/pessoas/p%3Aperson%3Arecorded">${written}</a>`);
+    expect(list).toContain('">&quot;&gt;&lt;iframe src=&quot;//elsewhere.example&quot;&gt;</a>');
+    expect(list).toContain('">&lt;img src=x onerror=alert(1)&gt;</a>');
+    expect(list).toContain('">Remetente sem nome</a>');
+    expect(pages.join("")).toContain("&lt;b&gt;Empreiteiro&lt;/b&gt;");
+    for (const page of [list, ...pages]) {
+      expect(page).not.toMatch(/<script|<b>|<img src=x|<iframe src="\/\/|<em>/);
+      expect(page.replace(/<[^>]*>/g, " ")).not.toContain("sicrano");
+    }
+  });
+
+  it("shows any text as itself, leaving the pages' markup as it is but an entry's address and a circle's tint", async () => {
+    const neutral = await peoplePagesOf({
+      personName: "x",
+      senderName: "y",
+      counterparty: "z",
+      partyName: "w",
+      sender: "v",
+    });
+
+    expect(neutral.length).toBe(11);
+    await fc.assert(
+      fc.asyncProperty(somePeopleTexts, async (texts) => {
+        const pages = await peoplePagesOf(texts);
+
+        expect(pages.map(peopleTagsOf)).toEqual(neutral.map(peopleTagsOf));
+        const { sender: _id, ...shown } = texts;
         for (const text of Object.values(shown)) {
           expect(pages.some((page) => page.includes(asText(text)))).toBe(true);
         }

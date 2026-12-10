@@ -67,6 +67,14 @@ export function moneyMoved(bank: Bank, period: Period | undefined, zone: string)
     .map(({ movement }) => ({ movement, day: dayIn(movement.date, zone), own: ownOf(movement) }))
     .filter((row) => within(period, row.day))
     .toSorted((left, right) => right.movement.date.localeCompare(left.movement.date));
+  return moneyOf(rows);
+}
+
+/**
+ * Some rows of `moneyMoved`, in their order, with what they add up to: what counts as money in and out apart from what
+ * moved between the owner's own accounts.
+ */
+export function moneyOf(rows: readonly MoneyRow[]): MoneyMoved {
   return {
     rows,
     counted: movedOf(rows.filter((row) => row.own === undefined)),

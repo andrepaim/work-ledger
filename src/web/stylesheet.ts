@@ -7,7 +7,7 @@ import { fontFaces, fontPath } from "./fonts.ts";
 export function stylesheet(): string {
   return (
     `${tokens()}${fontRules()}${base()}${shell()}${surfaces()}${documents()}${money()}${jobs()}${home()}` +
-    `${review()}${narrow()}`
+    `${review()}${people()}${narrow()}`
   );
 }
 
@@ -45,7 +45,10 @@ function tokens(): string {
   --font-num: "IBM Plex Mono", ui-monospace, monospace;
   color-scheme: light;
 }
-/* Additions to the design's tokens, as the approved prototype has them: sizes, a stronger rule, the quote's edge. */
+/*
+ * Additions to the design's tokens, as the approved prototype has them: sizes, a stronger rule, the quote's edge and the
+ * six quiet tints of a person's circle.
+ */
 :root {
   --rail-w: 240px;
   --col-max: 1180px;
@@ -53,6 +56,8 @@ function tokens(): string {
   --r-ctl: 8px;
   --rule-strong: #B9C4B8;
   --doc-edge: #E3DAC4;
+  --tint-1: #DCEBE3; --tint-2: #E1E8F5; --tint-3: #F3E4D6;
+  --tint-4: #ECE3EF; --tint-5: #E5ECD6; --tint-6: #DCE9EC;
 }
 `;
 }
@@ -429,7 +434,7 @@ function home(): string {
  */
 function review(): string {
   return `
-.review-title .n { margin-left: 12px; font: 500 18px var(--font-num); color: var(--ink-2); }
+.review-title .n, .people-title .n { margin-left: 12px; font: 500 18px var(--font-num); color: var(--ink-2); }
 .queue {
   display: grid; grid-template-columns: 380px minmax(0, 1fr); align-items: stretch; background: var(--sheet);
   border: 1px solid var(--rule); border-radius: var(--r-sheet);
@@ -543,6 +548,62 @@ a.ev-card:hover { border-color: var(--rule-strong); background: var(--sheet-2); 
 `;
 }
 
+/**
+ * Pessoas: a person's circle of initials, tinted, or dashed for one not yet a person; the ruled table of the list, each
+ * row a link by the name in it, a side of the money with nothing on it quiet, with the amber pill of what waits and the
+ * muted line of what has no identity; an entry's head beside its large circle, and its sections, the cards of where it
+ * appears in a grid, the money's heading beside the period control; and a sender's name that is a link of its own in a row of the documents that is one. Where
+ * the rail stands beside a narrower content, the table's cells are closer, so that it fits without scrolling.
+ */
+function people(): string {
+  return `
+.av {
+  width: 28px; height: 28px; border-radius: 50%; display: inline-grid; place-items: center; flex: none;
+  font-size: 11px; font-weight: 600; color: var(--ink); letter-spacing: .02em; line-height: 1;
+}
+.av.unknown { background: var(--sheet-2); border: 1px dashed var(--rule-strong); color: var(--ink-2); }
+.av.lg { width: 64px; height: 64px; font-size: 22px; }
+.t1 { background: var(--tint-1); } .t2 { background: var(--tint-2); } .t3 { background: var(--tint-3); }
+.t4 { background: var(--tint-4); } .t5 { background: var(--tint-5); } .t6 { background: var(--tint-6); }
+.person { display: inline-flex; align-items: center; gap: 10px; min-width: 0; }
+.person-text { display: grid; min-width: 0; }
+.person-text a { color: var(--ink); font-weight: 500; text-decoration: none; overflow-wrap: break-word; }
+.status { font-size: 13px; color: var(--ink-2); overflow-wrap: break-word; }
+table.people td { overflow-wrap: break-word; }
+table.people td.who { min-width: 200px; }
+table.people td.where { font-size: 13px; color: var(--ink-2); }
+table.people td.num, table.people td.date { white-space: nowrap; }
+table.people td.ask { width: 1%; }
+table.people .word { display: none; }
+table.people td.zero .amt, table.people td.zero .amt .cur { color: var(--ink-2); font-weight: 400; }
+.pill {
+  min-width: 24px; height: 22px; padding: 0 7px; border-radius: 999px; display: inline-grid; place-items: center;
+  background: var(--ask-soft); color: var(--ask); font: 500 12px/1 var(--font-num);
+}
+.unidentified { margin-top: 16px; }
+.person-head { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 20px; align-items: center; margin-bottom: 8px; }
+.person-head h1 { margin: 0; overflow-wrap: anywhere; }
+.person-head .status { font-size: 15px; margin-top: 2px; }
+.unconfirmed { margin-top: 6px; font-size: 14px; color: var(--ink-2); }
+.unconfirmed a { font-weight: 500; }
+.person-part { display: grid; gap: 16px; min-width: 0; margin-top: 32px; }
+.person-part > .head, .person-part > .figures, .person-part > .line { margin-bottom: 0; }
+.sheet h3 { margin: 0 0 12px; font-size: 12px; font-weight: 600; line-height: 1.4; color: var(--ink-2); }
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+.ids-line { font-size: 14px; color: var(--ink-2); overflow-wrap: anywhere; }
+.chat-line { padding: 16px 24px; }
+.rows .item { display: grid; gap: 2px; min-width: 0; }
+tr.link a.sender { position: relative; z-index: 1; }
+@media (min-width: 601px) and (max-width: 1099px) {
+  table.people th, table.people td { padding-left: 6px; padding-right: 6px; }
+  table.people th:first-child, table.people td:first-child { padding-left: 12px; }
+  table.people th:last-child, table.people td:last-child { padding-right: 12px; }
+  table.people th { white-space: normal; }
+  table.people td.who { min-width: 128px; }
+}
+`;
+}
+
 /** Below 900 px the rail is a bar at the top and the promise goes to the foot; on a phone, less padding. */
 function narrow(): string {
   return `
@@ -627,6 +688,27 @@ function narrow(): string {
     display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 16px; padding: 12px 16px;
     border-top: 1px solid var(--rule-strong); background: var(--sheet-2); font-weight: 600;
   }
+  table.people, table.people tbody { display: block; min-width: 0; }
+  table.people thead {
+    position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+  }
+  table.people tbody tr {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; padding: 12px 16px;
+    grid-template-areas: "who ask" "where date" "in out"; border-bottom: 1px solid var(--rule);
+  }
+  table.people tbody tr:last-child { border-bottom: 0; }
+  table.people td { display: block; height: auto; min-width: 0; padding: 0; border: 0; }
+  table.people td:empty, table.people td:has(> .muted) { display: none; }
+  table.people td.who { grid-area: who; }
+  table.people td.ask { grid-area: ask; width: auto; }
+  table.people td.where { grid-area: where; }
+  table.people td.date { grid-area: date; font-size: 12px; text-align: right; }
+  table.people td.in { grid-area: in; text-align: left; }
+  table.people td.out { grid-area: out; }
+  table.people .word { display: inline; color: var(--ink-2); font-size: 12px; }
+  .chat-line { padding: 16px; }
+  .person-head { gap: 16px; }
+  .av.lg { width: 48px; height: 48px; font-size: 17px; }
   .rows a { padding: 8px 16px; }
   .figure-link { padding: 16px; }
   .sheet-head, .lead-line { padding-left: 16px; padding-right: 16px; }

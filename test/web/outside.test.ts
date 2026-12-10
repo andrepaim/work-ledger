@@ -97,7 +97,7 @@ async function everyPage(): Promise<ReadonlyMap<string, string>> {
       const body = String((await get(path)).body);
       pages.set(path, body);
       waiting.push(
-        ...addressesIn(body).filter((each) => /^\/(obras|documentos|dinheiro|conferir)|^\/(\?|$)/.test(each)),
+        ...addressesIn(body).filter((each) => /^\/(obras|documentos|dinheiro|conferir|pessoas)|^\/(\?|$)/.test(each)),
       );
     }
   }
@@ -135,6 +135,9 @@ describe("accept-nothing-from-outside: a page asks no other machine for anything
         "/conferir",
         "/conferir?tipo=pessoas",
         `/conferir/${encodeURIComponent(whoIsWho.id)}`,
+        "/pessoas",
+        "/pessoas?mostrar=banco",
+        `/pessoas/${encodeURIComponent('n:{"kind":"name","value":"cliente inventado"}')}?periodo=semana`,
       ]),
     );
     expect(

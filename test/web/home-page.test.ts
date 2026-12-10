@@ -159,13 +159,13 @@ function conversationsOf(...reads: readonly Parameters<typeof chatReading>[2][])
 }
 
 describe("accept-home-is-today: / is Hoje, with today in words and the period in its address", () => {
-  it("answers at /, titled Hoje, with Hoje marked as the current screen, A conferir after it and the jobs at /obras", async () => {
+  it("answers at /, titled Hoje, with Hoje marked as the current screen, then A conferir, Pessoas and the jobs at /obras", async () => {
     const page = await wholePage("");
 
     expect(page).toContain("<title>Hoje · Work Ledger</title>");
     expect(page).toMatch(/<a href="\/" aria-current="page">.*Hoje<\/a>/);
     expect(page).toMatch(
-      /<ul class="nav"><li><a href="\/" [^>]*>.*Hoje<\/a><\/li><li><a href="\/conferir">.*A conferir<\/a><\/li><li><a href="\/obras">.*Obras<\/a>/,
+      /<ul class="nav"><li><a href="\/" [^>]*>.*Hoje<\/a><\/li><li><a href="\/conferir">.*A conferir<\/a><\/li><li><a href="\/pessoas">.*Pessoas<\/a><\/li><li><a href="\/obras">.*Obras<\/a>/,
     );
     expect(mainOf(page)).toMatch(/^<main id="conteudo"><div class="head has-period"><div class="title"><h1>Hoje<\/h1>/);
   });

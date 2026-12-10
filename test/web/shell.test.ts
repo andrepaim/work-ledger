@@ -38,6 +38,10 @@ const iconOf = (strokes: string) =>
   `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false">${strokes}</svg>`;
 const homeIcon = iconOf('<path d="M4 10.5 12 4l8 6.5V19a1 1 0 0 1-1 1h-4.5v-5.5h-5V20H5a1 1 0 0 1-1-1z"/>');
 const reviewIcon = iconOf('<path d="M4 6h10M4 12h7M4 18h7"/><path d="m14 16 2.5 2.5L21 13"/>');
+const peopleIcon = iconOf(
+  '<circle cx="9" cy="8.5" r="3.2"/><path d="M3.5 19c.6-3 2.8-4.6 5.5-4.6s4.9 1.6 5.5 4.6"/>' +
+    '<path d="M15.5 5.6a3 3 0 0 1 0 5.8M17.5 14.6c1.6.6 2.6 2 3 4.4"/>',
+);
 const jobsIcon = iconOf(
   '<rect x="5" y="3.5" width="14" height="17" rx="2"/><path d="M9 3.5V5h6V3.5M8.5 10h7M8.5 13.5h7M8.5 17h4"/>',
 );
@@ -52,7 +56,7 @@ const lockIcon = iconOf(
   '<rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/>',
 );
 
-type Screen = "Hoje" | "A conferir" | "Obras" | "Dinheiro" | "Documentos" | undefined;
+type Screen = "Hoje" | "A conferir" | "Pessoas" | "Obras" | "Dinheiro" | "Documentos" | undefined;
 
 /**
  * The navigation as every page carries it, `current` marked as the page's screen, A conferir with the count of what
@@ -64,6 +68,7 @@ function navigationOf(current: Screen, waiting = 1): string {
   return (
     `<nav aria-label="Principal"><ul class="nav"><li><a href="/"${marked("Hoje")}>${homeIcon}Hoje</a></li>` +
     `<li><a href="/conferir"${marked("A conferir")}>${reviewIcon}A conferir${count}</a></li>` +
+    `<li><a href="/pessoas"${marked("Pessoas")}>${peopleIcon}Pessoas</a></li>` +
     `<li><a href="/obras"${marked("Obras")}>${jobsIcon}Obras</a></li>` +
     `<li><a href="/dinheiro"${marked("Dinheiro")}>${moneyIcon}Dinheiro</a></li></ul>` +
     `<ul class="nav bottom"><li><a href="/documentos"${marked("Documentos")}>${documentsIcon}Documentos</a></li>` +
@@ -83,6 +88,9 @@ function screenOf(path: string): Screen {
   if (path === "/conferir" || path.startsWith("/conferir?") || path.startsWith("/conferir/")) {
     return "A conferir";
   }
+  if (path === "/pessoas" || path.startsWith("/pessoas?") || path.startsWith("/pessoas/")) {
+    return "Pessoas";
+  }
   if (path === "/obras" || path.startsWith("/obras/")) {
     return "Obras";
   }
@@ -96,7 +104,9 @@ function screenOf(path: string): Screen {
 function pageLinksIn(page: string): readonly string[] {
   return [...page.matchAll(/ href="(\/[^"]*)"/g)]
     .map((match) => String(match[1]).replaceAll("&amp;", "&"))
-    .filter((path) => /^\/(\?|$)|^\/(obras|documentos|conferir)(\/|$)|^\/(dinheiro|conferir)(\?|$)/.test(path));
+    .filter((path) =>
+      /^\/(\?|$)|^\/(obras|documentos|conferir|pessoas)(\/|$)|^\/(dinheiro|conferir|pessoas)(\?|$)/.test(path),
+    );
 }
 
 /** Every page reached from the home page by following the links of the pages, each once, with its body. */
@@ -133,6 +143,14 @@ function expectShell(page: string, screen: Screen, business: string | undefined,
   expect(page).toMatch(new RegExp(`</main>${promise}</body></html>\\n$`));
 }
 
+/**
+ * The keys of the entries of nobody's of the invented records: the contractor in the chat, the depot by its CNPJ in the
+ * documents, and the client by their name, in the documents and at the bank.
+ */
+const contractor = 'n:{"kind":"chat-sender","source":"wacli","value":"5500000000001@s.whatsapp.net"}';
+const depot = 'n:{"kind":"tax-number","value":"00000000000000"}';
+const client = 'n:{"kind":"name","value":"cliente inventado"}';
+
 const unknown = [
   "/nada",
   "/obras/banheiro",
@@ -143,6 +161,10 @@ const unknown = [
   "/conferir/nada",
   "/conferir/",
   "/conferir/%E0%A4%A",
+  "/pessoas/nada",
+  "/pessoas/",
+  "/pessoas/%E0%A4%A",
+  `/pessoas/${encodeURIComponent('n:{"kind":"name","value":"ninguem"}')}`,
 ];
 
 describe("accept-shell-on-every-page: every page carries the navigation, marks its own screen, says nothing is sent or paid, and lets one skip to its content", () => {
@@ -157,6 +179,18 @@ describe("accept-shell-on-every-page: every page carries the navigation, marks i
         "/obras",
         "/obras/Reforma%20da%20cozinha",
         "/obras/cozinha",
+        "/pessoas",
+        ...["conversa", "documentos", "banco"].map((filter) => `/pessoas?mostrar=${filter}`),
+        ...[contractor, depot].map((key) => `/pessoas/${encodeURIComponent(key)}`),
+        ...[
+          "",
+          "?periodo=dia",
+          "?periodo=semana",
+          "?periodo=15dias",
+          "?periodo=mes",
+          "?periodo=total",
+          "?periodo=outro",
+        ].map((period) => `/pessoas/${encodeURIComponent(client)}${period}`),
         ...[contents.gravel, contents.sand, contents.quote, contents.proof, contents.late].map(
           (hash) => `/documentos/${hash}`,
         ),
@@ -201,6 +235,7 @@ describe("accept-shell-on-every-page: every page carries the navigation, marks i
     for (const path of [
       "/",
       "/conferir",
+      "/pessoas",
       "/obras",
       "/dinheiro",
       "/documentos",
@@ -221,6 +256,8 @@ describe("accept-shell-on-every-page: every page carries the navigation, marks i
     expect(await titleOf("/conferir?tipo=pessoas")).toBe("A conferir · Work Ledger");
     expect(await titleOf(`/conferir/item-proposal%3A${contents.gravel}`)).toBe("A conferir · Work Ledger");
     expect(await titleOf("/?periodo=outro")).toBe("Hoje · Work Ledger");
+    expect(await titleOf("/pessoas?mostrar=conversa")).toBe("Pessoas · Work Ledger");
+    expect(await titleOf(`/pessoas/${encodeURIComponent(depot)}`)).toBe("Depósito Exemplo Ltda · Work Ledger");
     expect(await titleOf("/obras")).toBe("Obras · Work Ledger");
     expect(await titleOf("/obras/Reforma%20da%20cozinha")).toBe("Reforma da cozinha · Work Ledger");
     expect(await titleOf("/dinheiro?periodo=total")).toBe("Dinheiro · Work Ledger");

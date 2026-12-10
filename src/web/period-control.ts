@@ -38,15 +38,27 @@ export function choiceAddress(target: PeriodTarget, choice: PeriodChoice): strin
  */
 export function periodHead(title: string, under: string | undefined, query: PeriodQuery, target: PeriodTarget): string {
   const heading = under === undefined ? `<h1>${title}</h1>` : `<div class="title"><h1>${title}</h1>${under}</div>`;
+  return `<div class="head has-period">${heading}${periodControl(query, target)}</div>`;
+}
+
+/**
+ * The period control of the page `target` names: its choices, the range it shows and, for Outro, the form of its two
+ * days; the same at the head of a page and beside the heading of a section.
+ */
+export function periodControl(query: PeriodQuery, target: PeriodTarget): string {
   return (
-    `<div class="head has-period">${heading}<div class="period">${control(query.choice, target)}` +
-    `${range(query.shown)}${query.choice === "outro" ? form(query, target) : ""}</div></div>`
+    `<div class="period">${control(query.choice, target)}${range(query.shown)}` +
+    `${query.choice === "outro" ? form(query, target) : ""}</div>`
   );
 }
 
-/** The line that says the days asked are not a period, and that the month is shown instead; nothing when they are. */
+/**
+ * The line that says the days asked are not a period, and what is shown instead, the month or everything kept; nothing
+ * when they are a period.
+ */
 export function notValidLine(query: PeriodQuery): string {
-  return query.invalid ? '<p class="line">O período pedido não é válido; mostrando o mês.</p>' : "";
+  const instead = query.shown.kind === "everything" ? "tudo" : "o mês";
+  return query.invalid ? `<p class="line">O período pedido não é válido; mostrando ${instead}.</p>` : "";
 }
 
 function control(current: PeriodChoice, target: PeriodTarget): string {

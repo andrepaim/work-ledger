@@ -59,6 +59,7 @@ export function bankBadge(): string {
 export type Icon =
   | "home"
   | "review"
+  | "people"
   | "jobs"
   | "money"
   | "documents"
@@ -87,6 +88,11 @@ function strokesOf(name: Icon): string {
       return '<path d="M4 10.5 12 4l8 6.5V19a1 1 0 0 1-1 1h-4.5v-5.5h-5V20H5a1 1 0 0 1-1-1z"/>';
     case "review":
       return '<path d="M4 6h10M4 12h7M4 18h7"/><path d="m14 16 2.5 2.5L21 13"/>';
+    case "people":
+      return (
+        '<circle cx="9" cy="8.5" r="3.2"/><path d="M3.5 19c.6-3 2.8-4.6 5.5-4.6s4.9 1.6 5.5 4.6"/>' +
+        '<path d="M15.5 5.6a3 3 0 0 1 0 5.8M17.5 14.6c1.6.6 2.6 2 3 4.4"/>'
+      );
     case "jobs":
       return '<rect x="5" y="3.5" width="14" height="17" rx="2"/><path d="M9 3.5V5h6V3.5M8.5 10h7M8.5 13.5h7M8.5 17h4"/>';
     case "money":

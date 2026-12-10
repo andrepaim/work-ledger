@@ -3,7 +3,7 @@ import type { Conversations, Message } from "./conversation.ts";
 import type { ReadingRecord } from "./kept-readings.ts";
 import { type Centavos, sum } from "./money.ts";
 import { type Identifier, nameKey, type People, type Person, sameIdentifier } from "./people.ts";
-import type { Field } from "./reading.ts";
+import type { Field, Party as ReadParty } from "./reading.ts";
 
 /** The identifiers of an appearance: the first is the one it is listed under. */
 type Identifiers = readonly [Identifier, ...Identifier[]];
@@ -71,12 +71,12 @@ export type KnownAs =
   | { readonly as: "person"; readonly person: Person }
   | { readonly as: "ambiguous"; readonly people: readonly Person[] };
 
-/** A party of a document read: the file, as which party, and its name and tax number when they were read. */
+/** A party of a document read: the file, as which party, its name when it was read, and the identifier it is under. */
 type Party = {
   readonly hash: string;
   readonly role: "receiver" | "payer";
   readonly name: string | undefined;
-  readonly taxNumber: string | undefined;
+  readonly under: Identifier | undefined;
 };
 
 /** What was found under each identifier, in the order first found, and how many had none. */
@@ -179,14 +179,12 @@ function inDocuments(readings: readonly ReadingRecord[]) {
             hash: record.hash,
             role,
             name: whenRead(record.reading[role].name),
-            taxNumber: whenRead(record.reading[role].taxNumber),
+            under: partyIdentifier(record.reading[role]),
           }),
         )
       : [],
   );
-  const { groups, unidentified } = grouped(parties, (party: Party) =>
-    party.taxNumber === undefined ? underName(party.name) : { kind: "tax-number", value: party.taxNumber },
-  );
+  const { groups, unidentified } = grouped(parties, (party: Party) => party.under);
   return {
     unidentified,
     appearances: groups.map(({ under, entries }) => {
@@ -246,6 +244,15 @@ function often(appearance: Appearance): number {
     case "documents":
       return appearance.asReceiver + appearance.asPayer;
   }
+}
+
+/**
+ * The identifier a receiver or a payer of a reading appears under in the documents: its tax number when it was read,
+ * else the key of its name when the name was read and has one, else none.
+ */
+export function partyIdentifier(party: ReadParty): Identifier | undefined {
+  const taxNumber = whenRead(party.taxNumber);
+  return taxNumber === undefined ? underName(whenRead(party.name)) : { kind: "tax-number", value: taxNumber };
 }
 
 /** The identifier of a name as a statement or a document writes it, when it was written and has a key. */

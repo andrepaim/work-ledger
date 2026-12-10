@@ -4,13 +4,15 @@ import type { Proposal } from "../core/proposals.ts";
 import { jobItems, jobs, jobTotals } from "../core/totals.ts";
 import { waitingByKind, waitingItemsFor } from "../core/waiting.ts";
 import type { Records } from "../store/rows.ts";
-import { documentPage, documentsPage } from "./document-pages.ts";
+import { documentPage, documentsPage, sendersOf } from "./document-pages.ts";
 import { documentsOf } from "./documents.ts";
 import { type FontName, type Fonts, fontFaces, fontPath } from "./fonts.ts";
 import { homePage } from "./home-page.ts";
 import { moneyPage } from "./money-page.ts";
 import { moneyQueryOf } from "./money-query.ts";
 import { jobPage, jobsPage, notFoundPage } from "./pages.ts";
+import { entryPage, peoplePage } from "./people-pages.ts";
+import { peopleFilterOf } from "./people-query.ts";
 import { periodQueryOf } from "./period-query.ts";
 import { type FormKeys, reviewPage } from "./review-page.ts";
 import { reviewDoneOf, reviewFilterOf } from "./review-query.ts";
@@ -72,6 +74,13 @@ export async function respond(records: Records, view: View, request: Request): P
   if (path === "/") {
     return page(frame, homePage(records, periodQueryOf(request.query, view.today), view.today));
   }
+  if (path === "/pessoas") {
+    return page(frame, peoplePage(records, peopleFilterOf(request.query)));
+  }
+  const key = after(path, "/pessoas/");
+  if (key !== undefined) {
+    return entryAnswer(records, view, frame, key, request.query);
+  }
   if (path === "/conferir") {
     return page(frame, reviewPage(records, reviewOf(request.query, undefined), view.keys));
   }
@@ -86,7 +95,7 @@ export async function respond(records: Records, view: View, request: Request): P
     return page(frame, moneyPage(records.bank, moneyQueryOf(request.query, view.today)));
   }
   if (path === "/documentos") {
-    return page(frame, documentsPage(documentsOf(records)));
+    return page(frame, documentsPage(documentsOf(records), sendersOf(records)));
   }
   const document = after(path, "/documentos/");
   if (document !== undefined) {
@@ -150,7 +159,18 @@ async function documentAnswer(records: Records, view: View, frame: Frame, hash: 
     return notFound(frame);
   }
   const neighbours = { previous: documents[index - 1]?.record.hash, next: documents[index + 1]?.record.hash };
-  return page(frame, documentPage(document, await shownFile(view.file, document.record.hash), neighbours));
+  const file = await shownFile(view.file, document.record.hash);
+  return page(frame, documentPage(document, file, neighbours, sendersOf(records)));
+}
+
+/**
+ * The page of the entry of Pessoas whose key `encoded` writes through `encodeURIComponent`, with its money in the period
+ * `query` asks for, by default everything; not found when no entry has that key now, or it cannot be decoded.
+ */
+function entryAnswer(records: Records, view: View, frame: Frame, encoded: string, query: string): Response {
+  const key = decoded(encoded);
+  const shown = key === undefined ? undefined : entryPage(records, key, periodQueryOf(query, view.today, "total"));
+  return shown === undefined ? notFound(frame) : page(frame, shown);
 }
 
 /**

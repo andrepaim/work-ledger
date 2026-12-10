@@ -31,7 +31,7 @@ type Finding = { readonly rule: WhoIsWhoRule; readonly id: string; readonly chan
 type Match = { readonly between: readonly [Someone, Someone]; readonly finding: Finding };
 
 /** The fields of an identifier, in the order they are written in the identifiers derived from it. */
-const identifierFields = ["kind", "source", "value"];
+export const identifierFields = ["kind", "source", "value"];
 
 const none: Readonly<Record<WhoIsWhoRule, number>> = { "shown-together": 0, "name-inside": 0 };
 

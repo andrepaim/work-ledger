@@ -152,7 +152,7 @@ folder `WORK_LEDGER_DATA` names. Only the owner can run it for real: it is not o
 your decisions on what waits for them: it opens the database of the data folder, refusing it as `npm run import` does,
 and serves it at <http://127.0.0.1:4320/>, or on the port named, printing the address. Every page sits in the same
 frame: a rail, a bar at the top on a narrow screen, with the navigation, *Hoje*, *A conferir*, with how many decisions
-wait for you, *Obras*, *Dinheiro* and *Documentos*, the business when one is named, and the promise that nothing is sent
+wait for you, *Pessoas*, *Obras*, *Dinheiro* and *Documentos*, the business when one is named, and the promise that nothing is sent
 or paid from there and that your decisions stay on this computer. The first page, *Hoje*, at `/`, says today's date, what came
 in and what went out in the period chosen in it, as *Dinheiro* says it and each a link to it, how many decisions wait
 for you and of what kind, how far the bank, the conversations and the documents were imported or read, and the five
@@ -175,7 +175,14 @@ and apart what only moved between your own accounts, such as a card's bill paid 
 filters for each; the period and the filter are in its address, so a view can be kept as a bookmark. When the period
 goes past the last day imported it says so, with a link to everything imported. The page
 *Documentos* lists every document read or tried, in the order of the messages that brought them, and each opens
-beside what the model read from it, with the messages that brought it and the item proposed from it. The page
+beside what the model read from it, with the messages that brought it and the item proposed from it; who sent a message
+is named, never by their id, and links to their page under *Pessoas*. The page *Pessoas*, at `/pessoas`, lists, read
+only, everyone the business deals with as the engine finds them, the people recorded first, then those in the chat, in
+the documents and only at the bank, with chips for each kept in its address: where each appears, what came in from them
+and went out to them at the bank, the last day they were seen, and how many questions of who is who about them wait,
+with one line for what has no identity. Each opens a page of its own with how they appear, their movements at the bank
+in a period chosen as on *Dinheiro*, everything by default, the documents they are a party to and their messages in the
+chat; one not yet recorded as a person links to the question of *A conferir* that would settle it. The page
 *Obras*, at `/obras`, lists the jobs the payments, the obligations and the items recorded name, each with how many
 receipts were recorded for it and their total, and opens the page of each: the receipts confirmed for it, the most
 recent first, with their total and a link to each document, and how many items read for it still wait in *A conferir*;

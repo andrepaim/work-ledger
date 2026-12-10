@@ -15,6 +15,7 @@ function navigation() {
     main: [
       { screen: "home", label: "Hoje", path: "/", icon: "home" },
       { screen: "review", label: "A conferir", path: "/conferir", icon: "review" },
+      { screen: "people", label: "Pessoas", path: "/pessoas", icon: "people" },
       { screen: "jobs", label: "Obras", path: "/obras", icon: "jobs" },
       { screen: "money", label: "Dinheiro", path: "/dinheiro", icon: "money" },
     ],

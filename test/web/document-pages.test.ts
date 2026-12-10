@@ -65,6 +65,13 @@ async function wholePageAt(path: string): Promise<string> {
 
 const reais = amountOf;
 
+/** The address of the page under Pessoas of the entry of nobody's that the chat sender `sender` makes. */
+const nobodysPath = (sender: string) =>
+  `/pessoas/${encodeURIComponent(`n:{"kind":"chat-sender","source":"wacli","value":"${sender}"}`)}`;
+
+/** The contractor's name, linked to their entry under Pessoas. */
+const contractorLink = `<a class="sender" href="${nobodysPath(gravel.sender ?? "")}">Empreiteiro Inventado</a>`;
+
 const documentOf = (hash: string, records?: Records, file?: FileReader) => pageAt(`/documentos/${hash}`, records, file);
 
 /** Records of one file, the gravel's photo, whose reading is `record`. */
@@ -120,12 +127,12 @@ describe("accept-documents-listed: the documents page lists every file read or t
     expect(await pageAt("/documentos")).toContain(
       '<div class="sheet table"><table><thead><tr><th>Dia</th><th>Enviado por</th><th>Tipo</th>' +
         '<th class="num">Total</th><th>Data do documento</th><th>Item proposto</th></tr></thead><tbody>' +
-        '<tr class="link"><td class="date">09/01/2026</td><td>Empreiteiro Inventado</td>' +
+        `<tr class="link"><td class="date">09/01/2026</td><td>${contractorLink}</td>` +
         `<td>${link(contents.gravel, "Recibo")}</td><td class="num">${reais("R$ 480,00")}</td>` +
         `<td class="date">14/01/2026</td><td>${suggested}</td></tr>` +
-        '<tr class="link"><td class="date">09/01/2026</td><td>Empreiteiro Inventado</td>' +
+        `<tr class="link"><td class="date">09/01/2026</td><td>${contractorLink}</td>` +
         `<td>${link(contents.sand, "Leitura falhou")}</td><td class="num">—</td><td class="date">—</td><td>Não</td></tr>` +
-        '<tr class="link"><td class="date">09/01/2026</td><td>Empreiteiro Inventado</td>' +
+        `<tr class="link"><td class="date">09/01/2026</td><td>${contractorLink}</td>` +
         `<td>${link(contents.quote, "Orçamento")}</td><td class="num">${reais("R$ 480,00")}</td>` +
         '<td class="date">14/01/2026</td><td>Não</td></tr>' +
         '<tr class="link"><td class="date">09/01/2026</td><td>Cliente Inventada</td>' +
@@ -182,15 +189,48 @@ describe("accept-documents-listed: the documents page lists every file read or t
   });
 
   it.each([
-    ["by the name they go by", { senderName: "Empreiteiro" }, "Empreiteiro"],
-    ["as you, when you sent it and no name is known", { fromOwner: true, senderName: undefined }, "Você"],
-    ["by their number when no name is known", { senderName: undefined }, "5500000000001@s.whatsapp.net"],
-    ["as unknown when nothing is known", { senderName: undefined, sender: undefined }, "Remetente desconhecido"],
-  ])("names who sent it %s", async (_what, changes, sender) => {
+    ["by the name they go by, linked to their entry", { senderName: "Empreiteiro" }, "Empreiteiro", true],
+    [
+      "as you, when you sent it and no name is known, never linked",
+      { fromOwner: true, senderName: undefined },
+      "Você",
+      false,
+    ],
+    [
+      "as a sender with no name, linked, when neither their name nor a person is known",
+      { senderName: undefined },
+      "Remetente sem nome",
+      true,
+    ],
+    [
+      "as a sender with no name, not linked, when nothing is known",
+      { senderName: undefined, sender: undefined },
+      "Remetente sem nome",
+      false,
+    ],
+  ])("names who sent it %s, never by their id", async (_what, changes, name, linked) => {
     const message = { ...gravel, ...changes };
+    const sender = linked ? `<a class="sender" href="${nobodysPath(gravel.sender ?? "")}">${name}</a>` : name;
 
-    expect(await onlyRow(onlyGravel(readFile(contents.gravel, readingOf()), message))).toContain(
-      `<td class="date">09/01/2026</td><td>${sender}</td>`,
+    const row = await onlyRow(onlyGravel(readFile(contents.gravel, readingOf()), message));
+    expect(row).toContain(`<td class="date">09/01/2026</td><td>${sender}</td>`);
+    expect(row.replaceAll(/href="[^"]*"/g, "")).not.toContain("whatsapp.net");
+  });
+
+  it("names who sent it by the person recorded with their id when the message shows no name, linked to their page", async () => {
+    const records = {
+      ...onlyGravel(readFile(contents.gravel, readingOf()), { ...gravel, senderName: undefined }),
+      people: [
+        {
+          id: "person:contractor",
+          name: "Seu Empreiteiro",
+          identifiers: [{ kind: "chat-sender", source: "wacli", value: gravel.sender ?? "" }] as const,
+        },
+      ],
+    };
+
+    expect(await onlyRow(records)).toContain(
+      '<td class="date">09/01/2026</td><td><a class="sender" href="/pessoas/p%3Aperson%3Acontractor">Seu Empreiteiro</a></td>',
     );
   });
 
@@ -309,9 +349,9 @@ describe("accept-document-beside-reading: a document's page shows the document b
   it("shows every message that brought the document: when, from whom, and its words", async () => {
     expect(await documentOf(contents.gravel)).toContain(
       '</div></div><div class="stack"><section class="sheet"><h2>As mensagens que o trouxeram</h2>' +
-        '<ul class="messages"><li><p class="who"><strong>Empreiteiro Inventado</strong>, 09/01/2026 às 12:05</p>' +
+        `<ul class="messages"><li><p class="who"><strong>${contractorLink}</strong>, 09/01/2026 às 12:05</p>` +
         '<p class="words">Nota da brita: R$ 480,00</p></li>' +
-        '<li><p class="who"><strong>Empreiteiro Inventado</strong>, 09/01/2026 às 18:10</p>' +
+        `<li><p class="who"><strong>${contractorLink}</strong>, 09/01/2026 às 18:10</p>` +
         '<p class="words">Nota da brita: R$ 480,00</p></li></ul></section>',
     );
   });
@@ -330,9 +370,9 @@ describe("accept-document-beside-reading: a document's page shows the document b
     });
 
     expect(await documentOf(contents.gravel, records)).toContain(
-      '<li><p class="who"><strong>Empreiteiro Inventado</strong>, 09/01/2026 às 12:05</p>' +
+      `<li><p class="who"><strong>${contractorLink}</strong>, 09/01/2026 às 12:05</p>` +
         '<p class="words">Nota da brita: R$ 480,00</p></li>' +
-        '<li><p class="who"><strong>Empreiteiro Inventado</strong>, 09/01/2026 às 18:10</p>' +
+        `<li><p class="who"><strong>${contractorLink}</strong>, 09/01/2026 às 18:10</p>` +
         '<p class="note">Esta mensagem não aparece mais na conversa.</p></li>',
     );
   });
@@ -340,7 +380,7 @@ describe("accept-document-beside-reading: a document's page shows the document b
   it("says the message that brought it when there is one", async () => {
     expect(await documentOf(contents.sand)).toContain(
       '<section class="sheet"><h2>A mensagem que o trouxe</h2><ul class="messages"><li><p class="who">' +
-        '<strong>Empreiteiro Inventado</strong>, 09/01/2026 às 12:05</p><p class="words">Nota da areia: R$ 320,00</p>' +
+        `<strong>${contractorLink}</strong>, 09/01/2026 às 12:05</p><p class="words">Nota da areia: R$ 320,00</p>` +
         "</li></ul></section>",
     );
   });

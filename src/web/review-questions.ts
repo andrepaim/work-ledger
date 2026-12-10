@@ -276,7 +276,7 @@ function shownAs(identifier: Identifier): string {
 }
 
 /** An identifier in words, never a chat sender's id. */
-function identifierWords(identifier: Identifier): string {
+export function identifierWords(identifier: Identifier): string {
   switch (identifier.kind) {
     case "name":
       return `nome «${escapeHtml(identifier.value)}»`;
@@ -287,8 +287,11 @@ function identifierWords(identifier: Identifier): string {
   }
 }
 
-/** A card for each appearance: where it is, the names it was written as, and its numbers; or that there is none. */
-function appearanceCards(appearances: readonly Appearance[]): string {
+/**
+ * A card for each appearance: where it is, the names it was written as, and its numbers; or that there is none. A conferir
+ * shows them for who is who, and a person's page for where they appear.
+ */
+export function appearanceCards(appearances: readonly Appearance[]): string {
   if (appearances.length === 0) {
     return '<p class="m">Nada do que foi importado traz estes nomes ou números.</p>';
   }

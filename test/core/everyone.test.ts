@@ -5,68 +5,37 @@ import { emptyBank, type Movement, recordImport } from "../../src/core/bank.ts";
 import { emptyConversations, recordConversationImport } from "../../src/core/conversation.ts";
 import { everyone, type Someone } from "../../src/core/everyone.ts";
 import type { ReadingRecord } from "../../src/core/kept-readings.ts";
-import { centavos } from "../../src/core/money.ts";
-import { type Identifier, type People, type Person, recordPerson } from "../../src/core/people.ts";
+import { type Person, recordPerson } from "../../src/core/people.ts";
 import { checkedReading, type Draft } from "../../src/core/reading.ts";
-import { fridayMessages, kitchen } from "../connectors/wacli-support.ts";
+import { fridayMessages } from "../connectors/wacli-support.ts";
 import { chatReading, hashOf } from "./conversation-support.ts";
-import { type Generated, readFile, receipt } from "./reading-support.ts";
+import {
+  builderName,
+  builderTax,
+  clientName,
+  contractorChat,
+  depotName,
+  depotTax,
+  helperChat,
+  inBank,
+  inChat,
+  inDocuments,
+  peopleHolding,
+  peopleOf,
+  someAppearances,
+  someHolders,
+  worksName,
+} from "./everyone-support.ts";
+import { readFile, receipt } from "./reading-support.ts";
 import { accepted, fridayMovements, reading } from "./support.ts";
 
 // Invented people and the invented ways they appear in the chat, the bank and the documents. Every id, name, tax number
 // and amount is invented.
 
-const contractorChat: Identifier = { kind: "chat-sender", source: "wacli", value: "5500000000001@s.whatsapp.net" };
-const helperChat: Identifier = { kind: "chat-sender", source: "wacli", value: "5500000000004@s.whatsapp.net" };
-const depotName: Identifier = { kind: "name", value: "deposito exemplo" };
-const depotTax: Identifier = { kind: "tax-number", value: "00000000000191" };
-const clientName: Identifier = { kind: "name", value: "cliente inventado" };
-const worksName: Identifier = { kind: "name", value: "obras inventadas" };
-const builderName: Identifier = { kind: "name", value: "construtora inventada" };
-const builderTax: Identifier = { kind: "tax-number", value: "00000000000272" };
-
-/** Someone in the chat under `sender`, shown with `names`. */
-const inChat = (sender: Identifier, ...names: readonly string[]): Appearance => ({
-  in: "chat",
-  identifiers: [sender],
-  names,
-  messages: 1,
-  first: "2026-01-09T15:05:10Z",
-  last: "2026-01-09T15:05:10Z",
-  conversations: [kitchen],
-});
-
-/** A counterparty of the bank under the key `key`, written as `names`. */
-const inBank = (key: Identifier, ...names: readonly string[]): Appearance => ({
-  in: "bank",
-  identifiers: [key],
-  names,
-  movements: 1,
-  cameIn: centavos(0),
-  wentOut: centavos(480_00),
-  first: "2026-01-09T17:40:01.051Z",
-  last: "2026-01-09T17:40:01.051Z",
-});
-
-/** A party of the documents under `identifiers`, read as `names`. */
-const inDocuments = (identifiers: readonly [Identifier, ...Identifier[]], ...names: readonly string[]): Appearance => ({
-  in: "documents",
-  identifiers,
-  names,
-  taxNumber: identifiers[0].kind === "tax-number" ? identifiers[0].value : undefined,
-  asReceiver: 1,
-  asPayer: 0,
-  files: [hashOf(1)],
-});
-
 const contractor: Person = { id: "contractor", name: "Empreiteiro Inventado", identifiers: [contractorChat] };
 const depot: Person = { id: "depot", name: "Depósito Exemplo", identifiers: [depotTax] };
 const client: Person = { id: "client", name: "Cliente Inventado", identifiers: [clientName] };
 const electrician: Person = { id: "electrician", name: "Eletricista Inventado", identifiers: [] };
-
-/** The people recorded in turn, each of which must be accepted. */
-const peopleOf = (...persons: readonly Person[]): People =>
-  persons.reduce<People>((people, person) => accepted(recordPerson(people, person)), []);
 
 /** The appearances an entry holds. */
 const appearancesIn = (someone: Someone): readonly Appearance[] =>
@@ -287,67 +256,6 @@ describe("accept-everyone-unknown-joined: appearances that are nobody's and shar
     ]);
   });
 });
-
-// A small pool of identifiers, so that appearances share them often and people hold some of them.
-
-const chats: readonly Identifier[] = [contractorChat, helperChat];
-const names: readonly Identifier[] = [depotName, clientName, worksName, builderName];
-const taxes: readonly Identifier[] = [depotTax, builderTax, { kind: "tax-number", value: "00000000011" }];
-const pool: readonly Identifier[] = [...chats, ...names, ...taxes];
-
-const someNames = (fewest: number) =>
-  fc.array(fc.constantFrom("Depósito Exemplo", "Cliente Inventado", "Obras Inventadas"), {
-    minLength: fewest,
-    maxLength: 2,
-  });
-
-/**
- * The appearances of a world in the fixed order of the list, the chat, the bank, the documents, each way of appearing
- * once in its place, as `appearancesOf` gives them; a party of the documents under a tax number carries some keys of
- * names too.
- */
-const someAppearances = fc
-  .record({
-    chat: fc.uniqueArray(fc.record({ under: fc.constantFrom(...chats), names: someNames(0) }), {
-      selector: (each) => each.under.value,
-      maxLength: 2,
-    }),
-    bank: fc.uniqueArray(fc.record({ under: fc.constantFrom(...names), names: someNames(1) }), {
-      selector: (each) => each.under.value,
-      maxLength: 4,
-    }),
-    documents: fc.uniqueArray(
-      fc.oneof(
-        fc.record({ under: fc.constantFrom(...taxes), keys: fc.subarray([...names]), names: someNames(0) }),
-        fc.record({ under: fc.constantFrom(...names), keys: fc.constant([]), names: someNames(1) }),
-      ),
-      { selector: (each) => each.under.value, maxLength: 5 },
-    ),
-  })
-  .map(({ chat, bank, documents }) => [
-    ...chat.map(({ under, names: shown }) => inChat(under, ...shown)),
-    ...bank.map(({ under, names: shown }) => inBank(under, ...shown)),
-    ...documents.map(({ under, keys, names: shown }) => inDocuments([under, ...keys], ...shown)),
-  ]);
-
-/**
- * Which of four people holds each identifier of the pool, if any: two in three are nobody's, so that about one world in
- * twelve has appearances of nobody's joined only through another, and one in five an ambiguous appearance.
- */
-const someHolders = fc.array(
-  fc.oneof({ arbitrary: fc.constant(undefined), weight: 2 }, { arbitrary: fc.nat(3), weight: 1 }),
-  { minLength: pool.length, maxLength: pool.length },
-);
-
-/** Four people recorded in turn, each holding the identifiers of the pool `holders` gives them, maybe none. */
-const peopleHolding = (holders: Generated<typeof someHolders>): People =>
-  peopleOf(
-    ...[3, 1, 0, 2].map((n) => ({
-      id: `p${n}`,
-      name: `Pessoa ${n}`,
-      identifiers: pool.filter((_, at) => holders[at] === n),
-    })),
-  );
 
 const kinds: readonly Someone["as"][] = ["person", "ambiguous", "unknown"];
 

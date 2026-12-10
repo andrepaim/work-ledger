@@ -1,0 +1,366 @@
+import { type Appearances, appearancesOf } from "../core/appearances.ts";
+import { dayIn, jobTimeZone } from "../core/days.ts";
+import {
+  appearancesIn,
+  documentRoles,
+  type EntryFilter,
+  entryFilters,
+  entryOf,
+  identifiersIn,
+  inListOrder,
+  lastDay,
+  listedIn,
+  moneyWith,
+  nameOf,
+  type Seen,
+  seenOf,
+  touching,
+} from "../core/entries.ts";
+import { everyone, type Someone } from "../core/everyone.ts";
+import type { Centavos } from "../core/money.ts";
+import type { Identifier } from "../core/people.ts";
+import { type Waiting, waitingQuestions } from "../core/review.ts";
+import type { Records } from "../store/rows.ts";
+import { documentPath, labelOf } from "./document-pages.ts";
+import { documentsOf } from "./documents.ts";
+import { formatDay } from "./format.ts";
+import { amount, escapeHtml, icon } from "./markup.ts";
+import { figures, movementsTable, noMovement } from "./money-page.ts";
+import { chooseDays, figuresOf } from "./money-period.ts";
+import { entryPath, peopleAddress } from "./people-query.ts";
+import { notValidLine, periodControl } from "./period-control.ts";
+import type { PeriodQuery } from "./period-query.ts";
+import { reviewAddress } from "./review-query.ts";
+import { appearanceCards, identifierWords } from "./review-questions.ts";
+import type { Page } from "./shell.ts";
+
+// Pessoas, in Portuguese: everyone the business deals with as the engine finds them, and one entry's page with where it
+// appears, its money at the bank and its documents. Read only, with no form. Only what the engine can tell is shown:
+// no balance, agreement, role or timeline. Every name comes from the records and goes through `escapeHtml`, and is only
+// ever the content of an element; a key is only ever in an address, through `encodeURIComponent` and escaped, and an
+// id, a person's or a chat sender's, is never shown.
+
+/** Each filter of the list, as its chip names it. */
+const chipLabels: Readonly<Record<EntryFilter, string>> = {
+  people: "Registradas",
+  chat: "Na conversa",
+  documents: "Nos documentos",
+  bank: "Só no banco",
+};
+
+/** Everyone the records show, with what has no identity and the questions that wait, as both pages read them. */
+type Everyone = {
+  readonly entries: readonly Someone[];
+  readonly unidentified: Appearances["unidentified"];
+  readonly waiting: readonly Waiting[];
+};
+
+function everyoneIn(records: Records): Everyone {
+  const { appearances, unidentified } = appearancesOf(records.conversations, records.bank, records.readings);
+  return {
+    entries: everyone(records.people, appearances),
+    unidentified,
+    waiting: waitingQuestions(records.proposals, records.people, appearances),
+  };
+}
+
+/**
+ * The list at `/pessoas`: every entry of `everyone` that `filter` lists, all when there is none, in the order of the
+ * list, with how many beside the title, the chips of the filters that list any, the line of what has no identity, and
+ * when nobody appears at all, what to import.
+ */
+export function peoplePage(records: Records, filter: EntryFilter | undefined): Page {
+  const { entries, unidentified, waiting } = everyoneIn(records);
+  const listed = inListOrder(entries).filter((entry) => filter === undefined || listedIn(entry, filter));
+  const body =
+    entries.length === 0
+      ? '<p class="sheet empty">Ninguém ainda: importe uma conversa ou o extrato do banco.</p>'
+      : `${chips(entries, filter)}${listed.length === 0 ? nobodyListed : table(listed, waiting)}`;
+  return {
+    title: "Pessoas",
+    screen: "people",
+    content:
+      `<h1 class="people-title">Pessoas<span class="n">${listed.length}</span></h1>` +
+      `${body}${unidentifiedLine(unidentified)}`,
+  };
+}
+
+const nobodyListed = `<p class="sheet empty">Ninguém com essa situação. <a href="${peopleAddress(undefined)}">Ver todas</a></p>`;
+
+/** The chips of the list: Todas, then each filter that lists any entry, each with how many, the one listed marked. */
+function chips(entries: readonly Someone[], filter: EntryFilter | undefined): string {
+  const chip = (each: EntryFilter | undefined, label: string, count: number) =>
+    `<a href="${peopleAddress(each)}"${each === filter ? ' aria-current="true"' : ""}>${label}` +
+    `<span class="n">${count}</span></a>`;
+  const others = entryFilters.flatMap((each) => {
+    const count = entries.filter((entry) => listedIn(entry, each)).length;
+    return count === 0 ? [] : [chip(each, chipLabels[each], count)];
+  });
+  return (
+    `<div class="chips" role="group" aria-label="Filtrar pessoas">${chip(undefined, "Todas", entries.length)}` +
+    `${others.join("")}</div>`
+  );
+}
+
+/**
+ * The entries as a ruled table, a row each that opens its page. The table says the role of each of its parts, so that
+ * it is still read as a table on a phone, where its rows are drawn stacked.
+ */
+function table(entries: readonly Someone[], waiting: readonly Waiting[]): string {
+  return (
+    '<div class="sheet table"><table class="people" role="table"><thead role="rowgroup"><tr role="row">' +
+    '<th role="columnheader">Pessoa</th><th role="columnheader">Onde aparece</th>' +
+    '<th class="num" role="columnheader">Entrou</th><th class="num" role="columnheader">Saiu</th>' +
+    '<th role="columnheader">Última vez</th><th class="num" role="columnheader">A conferir</th></tr></thead>' +
+    `<tbody role="rowgroup">${entries.map((entry) => row(entry, waiting)).join("")}</tbody></table></div>`
+  );
+}
+
+const dash = '<span class="muted">—</span>';
+
+/**
+ * An entry of the list: its avatar, its name as a link to its page and its status under it; where it appears; what came
+ * in from them and went out to them at the bank, or a dash; the last day it appears in the chat or at the bank, or a
+ * dash; and how many questions of who is who that touch it wait, in a pill, or nothing.
+ */
+function row(entry: Someone, waiting: readonly Waiting[]): string {
+  const seen = seenOf(entry);
+  const day = lastDay(entry, jobTimeZone);
+  const asking = touching(waiting, entry).length;
+  return (
+    `<tr class="link" role="row"><td class="who" role="cell"><span class="person">${avatar(entry, "")}` +
+    `<span class="person-text"><a href="${escapeHtml(entryPath(entry))}">${shownName(entry)}</a>` +
+    `<span class="status">${statusOf(entry)}</span></span></span></td>` +
+    `<td class="where" role="cell">${whereWords(seen)}</td>` +
+    `${moneyCell(seen.bank?.cameIn, "in")}${moneyCell(seen.bank?.wentOut, "out")}` +
+    `<td class="date" role="cell">${day === undefined ? dash : formatDay(day)}</td>` +
+    `<td class="num ask" role="cell">${asking === 0 ? "" : `<span class="pill">${asking}</span>`}</td></tr>`
+  );
+}
+
+/** The word that names each side of the money where the columns' heads are not seen, on a phone. */
+const sideWords = { in: "entrou", out: "saiu" } as const;
+
+/**
+ * A cell of the money at the bank on one side, with the word that names it where the columns' heads are not seen, on a
+ * phone; a side with nothing on it marked `zero`, to be drawn quiet; a dash when the entry does not appear at the bank.
+ */
+function moneyCell(value: Centavos | undefined, side: keyof typeof sideWords): string {
+  return value === undefined
+    ? `<td class="num ${side}" role="cell">${dash}</td>`
+    : `<td class="num ${side}${value === 0 ? " zero" : ""}" role="cell">` +
+        `<span class="word">${sideWords[side]} </span>${amount(value)}</td>`;
+}
+
+/**
+ * Where an entry appears, in words, only what there is, or a dash: `12 mensagens · 3 movimentos · 2 documentos`, each
+ * count kept on one line with its word and the dot after it.
+ */
+function whereWords({ chat, bank, files }: Seen): string {
+  const parts = [
+    chat === undefined ? undefined : counted(chat.messages, "mensagem", "mensagens"),
+    bank === undefined ? undefined : counted(bank.movements, "movimento", "movimentos"),
+    files.length === 0 ? undefined : counted(files.length, "documento", "documentos"),
+  ].filter((part) => part !== undefined);
+  return parts.length === 0 ? dash : parts.map((part) => part.replace(" ", "\u00a0")).join("\u00a0· ");
+}
+
+/**
+ * The one muted line of what has no identity, each part only when there is any: the messages of senders with no id,
+ * the movements with no name of who paid or received, and the parties of documents with no name.
+ */
+function unidentifiedLine({ messages, movements, parties }: Appearances["unidentified"]): string {
+  const parts = [
+    messages === 0
+      ? undefined
+      : counted(messages, "mensagem de remetente sem identificação", "mensagens de remetentes sem identificação"),
+    movements === 0
+      ? undefined
+      : counted(
+          movements,
+          "movimento sem nome de quem pagou ou recebeu",
+          "movimentos sem nome de quem pagou ou recebeu",
+        ),
+    parties === 0 ? undefined : counted(parties, "parte de documento sem nome", "partes de documentos sem nome"),
+  ].filter((part) => part !== undefined);
+  return parts.length === 0 ? "" : `<p class="note unidentified">Sem identificação: ${parts.join(", ")}.</p>`;
+}
+
+/**
+ * The page of the entry whose key is `key`, with its money in the period `query` asks for; none when no entry has that
+ * key now.
+ */
+export function entryPage(records: Records, key: string, query: PeriodQuery): Page | undefined {
+  const { entries, waiting } = everyoneIn(records);
+  const entry = entryOf(entries, key);
+  if (entry === undefined) {
+    return undefined;
+  }
+  const name = shownName(entry);
+  return {
+    title: name,
+    screen: "people",
+    content:
+      `<a class="back" href="${peopleAddress(undefined)}">${icon("left")}Pessoas</a>` +
+      `<div class="person-head">${avatar(entry, " lg")}<div class="person-id"><h1>${name}</h1>` +
+      `<p class="status">${statusOf(entry)}</p>${unconfirmed(entry, waiting)}</div></div>` +
+      `${appearing(entry)}${moneyPart(records, entry, query)}${documentsPart(records, entry)}${chatPart(entry)}`,
+  };
+}
+
+/**
+ * For an entry that is not a person recorded, that it is not confirmed as one, and a link to the first question of who
+ * is who that touches it, when one waits; nothing for a person.
+ */
+function unconfirmed(entry: Someone, waiting: readonly Waiting[]): string {
+  if (entry.as === "person") {
+    return "";
+  }
+  const [first] = touching(waiting, entry);
+  const answer =
+    first === undefined
+      ? ""
+      : ` <a href="${escapeHtml(reviewAddress(undefined, first.proposal.id))}">Responder em A conferir</a>`;
+  return `<p class="unconfirmed">Estes registros ainda não foram confirmados como uma pessoa.${answer}</p>`;
+}
+
+/** Where the entry appears, a card for each appearance as A conferir draws them, then its identifiers in words. */
+function appearing(entry: Someone): string {
+  const identifiers = identifiersIn(entry);
+  const line =
+    identifiers.length === 0
+      ? ""
+      : `<p class="ids-line">Reconhecido por: ${identifiers.map(identifierWords).join(" · ")}</p>`;
+  return part("Como aparece", `<div class="cards">${appearanceCards(appearancesIn(entry))}</div>${line}`);
+}
+
+/**
+ * The money at the bank, when the entry appears there at all: the period control, then for the period what came in
+ * and went out, counting only what counts, and the movements as the money page's table, or that there are none; for
+ * Outro with no days yet, how to choose them.
+ */
+function moneyPart(records: Records, entry: Someone, query: PeriodQuery): string {
+  if (moneyWith(records.bank, entry, undefined, jobTimeZone).rows.length === 0) {
+    return "";
+  }
+  const { shown } = query;
+  const head =
+    '<div class="head has-period part-head"><h2 class="section-title">Dinheiro</h2>' +
+    `${periodControl(query, { path: entryPath(entry), kept: [] })}</div>${notValidLine(query)}`;
+  if (shown.kind === "nothing") {
+    return `<section class="person-part">${head}${chooseDays}</section>`;
+  }
+  const money = moneyWith(records.bank, entry, shown.kind === "days" ? shown.period : undefined, jobTimeZone);
+  const listed = money.rows.length === 0 ? noMovement : movementsTable(money.rows, "tudo");
+  return `<section class="person-part">${head}${figures(figuresOf(money), "h3")}${listed}</section>`;
+}
+
+/** What each pair of roles in a document is said as. */
+const roleWords = (asReceiver: boolean, asPayer: boolean) =>
+  asReceiver && asPayer ? "como recebedor e pagador" : asReceiver ? "como recebedor" : "como pagador";
+
+/**
+ * The documents read in which the entry is a party, in the order of the list of documents, each a link to its page
+ * with what it is, its total and its date when read, and as which party; nothing when there is none.
+ */
+function documentsPart(records: Records, entry: Someone): string {
+  const roles = documentRoles(entry, records.readings);
+  const rows = documentsOf(records).flatMap(({ record }) => {
+    const role = roles.find((each) => each.file === record.hash);
+    if (role === undefined || record.state !== "read") {
+      return [];
+    }
+    const { total, date } = record.reading;
+    const facts = [
+      total.state === "read" ? amount(total.value) : undefined,
+      date.state === "read" ? escapeHtml(formatDay(date.value)) : undefined,
+      roleWords(role.asReceiver, role.asPayer),
+    ].filter((fact) => fact !== undefined);
+    return [
+      `<li><a href="${documentPath(record.hash)}"><span class="item">${labelOf(record)}` +
+        `<span class="sub">${facts.join(" · ")}</span></span>${icon("right")}</a></li>`,
+    ];
+  });
+  return rows.length === 0 ? "" : part("Documentos", `<ul class="sheet rows">${rows.join("")}</ul>`);
+}
+
+/** How many messages the entry has in the chat, and from which day to which, in São Paulo; nothing when none. */
+function chatPart(entry: Someone): string {
+  const { chat } = seenOf(entry);
+  if (chat === undefined) {
+    return "";
+  }
+  const [from, to] = [chat.first, chat.last].map((instant) => formatDay(dayIn(instant, jobTimeZone)));
+  const when = from === to ? `em ${from}` : `de ${from} a ${to}`;
+  return part(
+    "Conversa",
+    `<p class="sheet chat-line">${counted(chat.messages, "mensagem", "mensagens")}, ${when}.</p>`,
+  );
+}
+
+/** A section of an entry's page: its heading, then its content. */
+function part(title: string, content: string): string {
+  return `<section class="person-part"><h2 class="section-title">${title}</h2>${content}</section>`;
+}
+
+/**
+ * The name an entry is shown by, as text: a person's, the name the records show, or for one with none, a sender of the
+ * chat as `Remetente sem nome` and anything else by its first identifier in words.
+ */
+function shownName(entry: Someone): string {
+  const name = nameOf(entry);
+  return name === undefined ? nameless(identifiersIn(entry)[0]) : escapeHtml(name);
+}
+
+function nameless(identifier: Identifier | undefined): string {
+  return identifier?.kind === "chat-sender" || identifier === undefined
+    ? "Remetente sem nome"
+    : identifierWords(identifier);
+}
+
+/** Whether an entry is a person recorded, not yet one, or may be of more than one person, named. */
+function statusOf(entry: Someone): string {
+  switch (entry.as) {
+    case "person":
+      return "registrada";
+    case "unknown":
+      return "ainda não registrada";
+    case "ambiguous":
+      return `pode ser de mais de uma pessoa: ${entry.people.map(({ name }) => escapeHtml(name)).join(", ")}`;
+  }
+}
+
+/** The words that are not initials: the articles and the conjunction of Portuguese names. */
+const linking = /^(da|das|de|do|dos|e)$/i;
+
+/**
+ * The circle with an entry's initials, hidden from assistive technology, the name beside it saying who: the first
+ * letter or digit of each of the first two words of its name that have one, but for `da`, `das`, `de`, `do`, `dos` and
+ * `e`, or `?` when it has none; a person's in one of six quiet tints chosen by their name, one not yet a person
+ * drawn dashed.
+ */
+function avatar(entry: Someone, size: string): string {
+  const initials = (nameOf(entry) ?? "")
+    .split(/\s/)
+    .filter((word) => !linking.test(word))
+    .flatMap((word) => word.match(/[\p{L}\p{N}]/u) ?? [])
+    .slice(0, 2)
+    .join("")
+    .toUpperCase();
+  const tint = entry.as === "person" ? tintOf(entry.person.name) : "unknown";
+  return `<span class="av ${tint}${size}" aria-hidden="true">${escapeHtml(initials === "" ? "?" : initials)}</span>`;
+}
+
+/** One of six tints, `t1` to `t6`, by a hash of the name, the same for the same name. */
+function tintOf(name: string): string {
+  let hash = 0;
+  for (const character of name) {
+    hash = (hash * 31 + character.charCodeAt(0)) >>> 0;
+  }
+  return `t${1 + (hash % 6)}`;
+}
+
+/** A count with the word that agrees with it. */
+function counted(count: number, one: string, many: string): string {
+  return `${count} ${count === 1 ? one : many}`;
+}
