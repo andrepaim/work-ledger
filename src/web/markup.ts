@@ -1,0 +1,61 @@
+import type { Centavos } from "../core/money.ts";
+import { formatReais } from "./format.ts";
+
+// The small parts every page is made of. Everything that comes from the data goes through `escapeHtml` before it
+// enters a page.
+
+/**
+ * `text` as a page shows it, in its content or in an attribute: each character that markup gives a meaning to is
+ * written as its reference, so nothing in it becomes markup.
+ */
+export function escapeHtml(text: string): string {
+  return text
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
+}
+
+/**
+ * An amount as the pages show it: the text `formatReais` writes, with `R$` smaller and muted and the number in the
+ * monospaced face, never wrapping.
+ */
+export function amount(value: Centavos): string {
+  const [sign, number] = formatReais(value).split("R$ ");
+  return `<span class="amt">${sign}<span class="cur">R$ </span>${number}</span>`;
+}
+
+/** The truth badge of what the product proposes and waits for a decision on: a small open circle and the word. */
+export function suggestedBadge(): string {
+  return (
+    '<span class="badge ask"><svg viewBox="0 0 12 12" aria-hidden="true" focusable="false">' +
+    '<circle cx="6" cy="6" r="4.2"/></svg>Sugerido</span>'
+  );
+}
+
+/** The icons the pages draw, by name: inline strokes, only where they speed recognition. */
+export type Icon = "jobs" | "documents" | "left" | "right" | "lock";
+
+/** An icon, hidden from assistive technology: the words beside it say what it means. */
+export function icon(name: Icon): string {
+  return `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false">${strokesOf(name)}</svg>`;
+}
+
+function strokesOf(name: Icon): string {
+  switch (name) {
+    case "jobs":
+      return '<rect x="5" y="3.5" width="14" height="17" rx="2"/><path d="M9 3.5V5h6V3.5M8.5 10h7M8.5 13.5h7M8.5 17h4"/>';
+    case "documents":
+      return (
+        '<path d="M7 3.5h7l4 4V19a1.5 1.5 0 0 1-1.5 1.5h-9.5A1.5 1.5 0 0 1 5.5 19V5A1.5 1.5 0 0 1 7 3.5z"/>' +
+        '<path d="M13.5 3.5V8h4.5M8.5 12h7M8.5 15.5h5"/>'
+      );
+    case "left":
+      return '<path d="m15 6-6 6 6 6"/>';
+    case "right":
+      return '<path d="m9 6 6 6-6 6"/>';
+    case "lock":
+      return '<rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/>';
+  }
+}

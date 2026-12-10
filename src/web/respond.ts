@@ -4,14 +4,17 @@ import { jobs, jobTotals } from "../core/totals.ts";
 import type { Records } from "../store/rows.ts";
 import { documentPage, documentsPage } from "./document-pages.ts";
 import { documentsOf } from "./documents.ts";
-import { jobsPage, notFoundPage, stylesheet, summaryPage } from "./pages.ts";
+import { type FontName, type Fonts, fontFaces, fontPath } from "./fonts.ts";
+import { jobsPage, notFoundPage, summaryPage } from "./pages.ts";
+import { type Page, shell } from "./shell.ts";
+import { stylesheet } from "./stylesheet.ts";
 
 export type Request = { readonly method: string; readonly path: string };
 
-/** An answer: a page or another text, or the bytes of a kept file with the type its content shows. */
+/** An answer: a page or another text, the bytes of a kept file with the type its content shows, or a font's. */
 export type Response =
   | { readonly status: number; readonly type: string; readonly body: string }
-  | { readonly status: 200; readonly type: DocumentType; readonly body: Uint8Array };
+  | { readonly status: 200; readonly type: DocumentType | "font/woff2"; readonly body: Uint8Array };
 
 /**
  * How the application reads a kept file, by the SHA-256 of its content: its bytes when the file is there and its
@@ -19,8 +22,15 @@ export type Response =
  */
 export type FileReader = (hash: string) => Promise<Outcome<Uint8Array, unknown>>;
 
-/** What the application shows: the business whose view a job's summary is, when one is named, and the kept files. */
-export type View = { readonly business: string | undefined; readonly file: FileReader };
+/**
+ * What the application shows: the business whose view a job's summary is, when one is named, the kept files, and the
+ * fonts, without which no font is found.
+ */
+export type View = {
+  readonly business: string | undefined;
+  readonly file: FileReader;
+  readonly fonts?: Fonts | undefined;
+};
 
 const html = "text/html; charset=utf-8";
 
@@ -31,31 +41,41 @@ export async function respond(records: Records, view: View, request: Request): P
   }
   const { path } = request;
   if (path === "/estilo.css") {
-    return { status: 200, type: "text/css; charset=utf-8", body: stylesheet };
+    return { status: 200, type: "text/css; charset=utf-8", body: stylesheet() };
+  }
+  const font = fontFaces().find(({ name }) => fontPath(name) === path);
+  if (font !== undefined) {
+    return fontAnswer(view, font.name);
   }
   if (path === "/") {
-    return page(jobsPage(view.business === undefined ? undefined : jobs(records.ledger)));
+    return page(view, jobsPage(view.business === undefined ? undefined : jobs(records.ledger)));
   }
   if (path === "/documentos") {
-    return page(documentsPage(documentsOf(records)));
+    return page(view, documentsPage(documentsOf(records)));
   }
   const document = after(path, "/documentos/");
   if (document !== undefined) {
-    return documentAnswer(records, view.file, document);
+    return documentAnswer(records, view, document);
   }
   const file = after(path, "/arquivos/");
   if (file !== undefined) {
-    return fileAnswer(records, view.file, file);
+    return fileAnswer(records, view, file);
   }
-  return summaryAnswer(records, view.business, path);
+  return summaryAnswer(records, view, path);
 }
 
-function page(body: string): Response {
-  return { status: 200, type: html, body };
+/** `content` as a page of the application, in its shell. */
+function page(view: View, content: Page): Response {
+  return { status: 200, type: html, body: shell(content, view.business) };
 }
 
-function notFound(): Response {
-  return { status: 404, type: html, body: notFoundPage() };
+function notFound(view: View): Response {
+  return { status: 404, type: html, body: shell(notFoundPage(), view.business) };
+}
+
+/** The bytes of the font `name`, as the application was given them; none when it was given no font. */
+function fontAnswer(view: View, name: FontName): Response {
+  return view.fonts === undefined ? notFound(view) : { status: 200, type: "font/woff2", body: view.fonts[name] };
 }
 
 /** What follows `prefix` in `path`, if the path starts with it. */
@@ -64,27 +84,27 @@ function after(path: string, prefix: string): string | undefined {
 }
 
 /** The page of the document whose content is `hash`, between the documents before and after it in the list. */
-async function documentAnswer(records: Records, file: FileReader, hash: string): Promise<Response> {
+async function documentAnswer(records: Records, view: View, hash: string): Promise<Response> {
   const documents = documentsOf(records);
   const index = documents.findIndex(({ record }) => record.hash === hash);
   const document = documents[index];
   if (document === undefined) {
-    return notFound();
+    return notFound(view);
   }
   const neighbours = { previous: documents[index - 1]?.record.hash, next: documents[index + 1]?.record.hash };
-  return page(documentPage(document, await shownFile(file, document.record.hash), neighbours));
+  return page(view, documentPage(document, await shownFile(view.file, document.record.hash), neighbours));
 }
 
 /**
  * The bytes of the kept file whose content is `hash`, as the type its content shows: only for a content the records
  * hold as fetched, so nothing else is ever asked for, and only a PNG, a JPEG or a PDF.
  */
-async function fileAnswer(records: Records, file: FileReader, hash: string): Promise<Response> {
+async function fileAnswer(records: Records, view: View, hash: string): Promise<Response> {
   if (!records.conversations.attachments.some((each) => each.state === "fetched" && each.hash === hash)) {
-    return notFound();
+    return notFound(view);
   }
-  const shown = await shownFile(file, hash);
-  return shown.state === "shown" ? { status: 200, type: shown.type, body: shown.bytes } : notFound();
+  const shown = await shownFile(view.file, hash);
+  return shown.state === "shown" ? { status: 200, type: shown.type, body: shown.bytes } : notFound(view);
 }
 
 /** The kept file whose content is `hash`, with the type its content shows; or why it cannot be shown. */
@@ -100,12 +120,13 @@ async function shownFile(file: FileReader, hash: string) {
 }
 
 /** The summary of the job `path` names, when a business is named whose view it shows and the job is one. */
-function summaryAnswer(records: Records, business: string | undefined, path: string): Response {
+function summaryAnswer(records: Records, view: View, path: string): Response {
   const job = jobIn(path);
+  const { business } = view;
   if (business === undefined || job === undefined || !jobs(records.ledger).includes(job)) {
-    return notFound();
+    return notFound(view);
   }
-  return page(summaryPage(job, jobTotals(records.ledger, business, job)));
+  return page(view, summaryPage(job, jobTotals(records.ledger, business, job)));
 }
 
 /** The job a summary address names, if the address is one. */

@@ -9,6 +9,7 @@ import { recordReading } from "../../src/core/kept-readings.ts";
 import { type Payment, recordPayment } from "../../src/core/ledger.ts";
 import { demoBusiness, friday } from "../../src/demo/friday.ts";
 import { openStore, type Store } from "../../src/store/store.ts";
+import type { Fonts } from "../../src/web/fonts.ts";
 import { type Running, serve } from "../../src/web/server.ts";
 import { fridayMessages } from "../connectors/wacli-support.ts";
 import { chatReading, fetchedFile } from "../core/conversation-support.ts";
@@ -16,7 +17,7 @@ import { readFile } from "../core/reading-support.ts";
 import { accepted, reais } from "../core/support.ts";
 import { invented } from "../intake/dry-run.ts";
 import { temporaryFolder } from "../temp.ts";
-import { gravel, quote, readingOf } from "./support.ts";
+import { amountOf, gravel, quote, readingOf } from "./support.ts";
 
 // The databases here are in memory, and the kept files in a folder made for these tests: all hold invented data only,
 // the invented Friday and the invented receipt's picture and PDF.
@@ -53,6 +54,11 @@ function ask(url: string, options: { readonly method?: string; readonly host?: s
   });
 }
 
+/** The content security policy of every page and every other text the application answers with. */
+const policy =
+  "default-src 'none'; style-src 'self'; font-src 'self'; img-src 'self'; frame-src 'self'; base-uri 'none'; " +
+  "form-action 'none'";
+
 const open: { store: Store; running: Running }[] = [];
 
 async function start(port = 0): Promise<{ store: Store; running: Running; port: string }> {
@@ -77,7 +83,7 @@ describe("accept-summary-shows-friday: the application serves the summary over H
 
     expect(running.url).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/$/);
     expect(page.status).toBe(200);
-    expect(page.body).toContain('<h2>Recebido</h2><p class="total">R$ 5.800,00</p>');
+    expect(page.body).toContain(`<h2>Recebido</h2><p class="figure">${amountOf("R$ 5.800,00")}</p>`);
   });
 
   it("shows what the database holds at the moment of each request", async () => {
@@ -90,8 +96,8 @@ describe("accept-summary-shows-friday: the application serves the summary over H
     });
     const after = await ask(`${running.url}obras/Reforma%20da%20cozinha`);
 
-    expect(before.body).toContain('<h2>Recebido</h2><p class="total">R$ 5.800,00</p>');
-    expect(after.body).toContain('<h2>Recebido</h2><p class="total">R$ 5.900,00</p>');
+    expect(before.body).toContain(`<h2>Recebido</h2><p class="figure">${amountOf("R$ 5.800,00")}</p>`);
+    expect(after.body).toContain(`<h2>Recebido</h2><p class="figure">${amountOf("R$ 5.900,00")}</p>`);
   });
 
   it("passes on the status and the kind of each answer", async () => {
@@ -143,12 +149,11 @@ describe("accept-local-only: the application answers only on this machine, to re
     });
   });
 
-  it("tells the browser to load nothing but its own stylesheet, images and frames, keep no copy, and close the connection", async () => {
+  it("tells the browser to load nothing but its own stylesheet, fonts, images and frames, keep no copy, and close the connection", async () => {
     const { running } = await start();
 
     expect((await ask(running.url)).headers).toMatchObject({
-      "content-security-policy":
-        "default-src 'none'; style-src 'self'; img-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'none'",
+      "content-security-policy": policy,
       "x-content-type-options": "nosniff",
       "referrer-policy": "no-referrer",
       "cache-control": "no-store",
@@ -253,9 +258,7 @@ describe("accept-file-served-by-content: the application sends a kept file as it
     const page = await ask(`${running.url}documentos/${hash}`);
 
     expect(page.body).toContain(`<img src="/arquivos/${hash}" alt="O documento">`);
-    expect(page.headers["content-security-policy"]).toBe(
-      "default-src 'none'; style-src 'self'; img-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'none'",
-    );
+    expect(page.headers["content-security-policy"]).toBe(policy);
   });
 
   it("finds no file when it is given no way to read them, as the demonstration is", async () => {
@@ -275,5 +278,59 @@ describe("accept-file-served-by-content: the application sends a kept file as it
 
     expect(await ask(`${running.url}documentos`)).toMatchObject({ status: 200 });
     expect((await ask(running.url)).body).toContain("Nenhum negócio foi informado");
+  });
+});
+
+/** Invented bytes for each font the pages use. */
+const fonts = () =>
+  Object.fromEntries(
+    [
+      "ibm-plex-sans-latin-400-normal",
+      "ibm-plex-sans-latin-500-normal",
+      "ibm-plex-sans-latin-600-normal",
+      "ibm-plex-mono-latin-400-normal",
+      "ibm-plex-mono-latin-500-normal",
+    ].map((name, index) => [name, new Uint8Array([0x77, 0x4f, 0x46, 0x32, index])]),
+  ) as Fonts;
+
+describe("accept-nothing-from-outside: the application serves the fonts it is given, which may be kept for a day, and tells the browser to load nothing else", () => {
+  it("serves a font it was given as WOFF2, byte for byte, which the browser may keep for a day", async () => {
+    const { store } = keptFriday();
+    const given = fonts();
+    const running = await serving(store, { fonts: given });
+
+    const font = await ask(`${running.url}letras/ibm-plex-mono-latin-500-normal.woff2`);
+
+    expect(font.status).toBe(200);
+    expect(new Uint8Array(font.bytes)).toEqual(given["ibm-plex-mono-latin-500-normal"]);
+    expect(font.headers).toMatchObject({
+      "content-type": "font/woff2",
+      "cache-control": "max-age=86400",
+      "x-content-type-options": "nosniff",
+      "referrer-policy": "no-referrer",
+      connection: "close",
+    });
+  });
+
+  it("keeps every other answer from being kept, and tells the browser of a page or the stylesheet to load nothing else", async () => {
+    const { store } = keptFriday();
+    const running = await serving(store, { fonts: fonts() });
+
+    for (const path of ["", "documentos", "estilo.css", "nada"]) {
+      expect((await ask(`${running.url}${path}`)).headers).toMatchObject({
+        "cache-control": "no-store",
+        "content-security-policy": policy,
+      });
+    }
+  });
+
+  it("finds no font when it is given none, as the demonstration in the tests is", async () => {
+    const { store } = keptFriday();
+    const running = await serving(store);
+
+    expect(await ask(`${running.url}letras/ibm-plex-sans-latin-400-normal.woff2`)).toMatchObject({
+      status: 404,
+      headers: { "cache-control": "no-store" },
+    });
   });
 });

@@ -7,12 +7,13 @@ import { centavos, sum } from "../core/money.ts";
 import type { Proposal, ProposalState } from "../core/proposals.ts";
 import { arithmeticOf, type DocumentKind, type Field, type Reading } from "../core/reading.ts";
 import type { KeptDocument } from "./documents.ts";
-import { formatDay, formatInstant, formatReais } from "./format.ts";
-import { escapeHtml, page } from "./pages.ts";
+import { formatDay, formatInstant } from "./format.ts";
+import { amount, escapeHtml, icon, suggestedBadge } from "./markup.ts";
+import type { Page } from "./shell.ts";
 
 // The pages of the documents read, in Portuguese. Every text that comes from a reading, a message or a proposal was
 // written by the model or by someone in a chat: it goes through `escapeHtml`, and it is only ever content, never an
-// attribute. An excerpt keeps its line breaks through the stylesheet's `.excerpt`, not through markup.
+// attribute. An excerpt and a message keep their line breaks through the stylesheet, not through markup.
 
 /** What a document's page can show of its file: the file, as the type its content shows; or why it is not shown. */
 export type ShownFile =
@@ -23,24 +24,28 @@ export type ShownFile =
 export type Neighbours = { readonly previous: string | undefined; readonly next: string | undefined };
 
 /** The page of every document read or tried, `documents` in the order of the messages that brought them. */
-export function documentsPage(documents: readonly KeptDocument[]): string {
+export function documentsPage(documents: readonly KeptDocument[]): Page {
   const listed =
-    documents.length === 0 ? "<p>Nenhum documento lido ainda.</p>" : `${counts(documents)}${table(documents)}`;
-  return page("Documentos", `<p><a href="/">Obras</a></p><h1>Documentos</h1>${listed}`, true);
+    documents.length === 0
+      ? '<p class="sheet empty">Nenhum documento lido ainda.</p>'
+      : `${counts(documents)}${table(documents)}`;
+  return { title: "Documentos", screen: "documents", content: `<h1>Documentos</h1>${listed}` };
 }
 
 /** The page of one document: its file beside what was read from it, the messages that brought it, and its proposal. */
-export function documentPage(document: KeptDocument, file: ShownFile, neighbours: Neighbours): string {
+export function documentPage(document: KeptDocument, file: ShownFile, neighbours: Neighbours): Page {
   const { record } = document;
   const label = labelOf(record);
-  return page(
-    label,
-    `${nav(neighbours)}<h1>${label}</h1>` +
-      `<div class="beside"><section class="file">${fileView(record.hash, file)}</section>` +
-      `<section class="reading">${readingView(record)}</section></div>` +
-      `${messagesView(document.messages)}${proposalView(document.proposal)}`,
-    true,
-  );
+  return {
+    title: label,
+    screen: "documents",
+    content:
+      `<a class="back" href="/documentos">${icon("left")}Documentos</a>` +
+      `<div class="head"><h1>${label}</h1>${pager(neighbours)}</div>` +
+      `<div class="beside"><section class="sheet file">${fileView(record.hash, file)}</section>` +
+      `<div class="stack">${readingView(record)}</div></div>` +
+      `<div class="stack">${messagesView(document.messages)}${proposalView(document.proposal)}</div>`,
+  };
 }
 
 function documentPath(hash: string): string {
@@ -56,32 +61,35 @@ function counts(documents: readonly KeptDocument[]): string {
   const labels = documents.map(({ record }) => labelOf(record));
   const each = labels
     .filter((label, index) => labels.indexOf(label) === index)
-    .map((label) => `<dt>${label}</dt><dd>${labels.filter((other) => other === label).length}</dd>`);
+    .map((label) => `<div><dt>${label}</dt><dd>${labels.filter((other) => other === label).length}</dd></div>`);
   return (
-    `<p>${documents.length} ${documents.length === 1 ? "documento" : "documentos"}. Cada um aparece no dia da ` +
-    `primeira mensagem que o trouxe, da mais antiga à mais recente.</p><dl>${each.join("")}</dl>`
+    `<p class="lead">${documents.length} ${documents.length === 1 ? "documento" : "documentos"}. Cada um aparece no ` +
+    `dia da primeira mensagem que o trouxe, da mais antiga à mais recente.</p><dl class="counts">${each.join("")}</dl>`
   );
 }
 
 function table(documents: readonly KeptDocument[]): string {
   return (
-    "<table><thead><tr><th>Dia</th><th>Enviado por</th><th>Tipo</th><th>Total</th><th>Data do documento</th>" +
-    `<th>Item proposto</th></tr></thead><tbody>${documents.map(row).join("")}</tbody></table>`
+    '<div class="sheet table"><table><thead><tr><th>Dia</th><th>Enviado por</th><th>Tipo</th><th class="num">Total</th>' +
+    `<th>Data do documento</th><th>Item proposto</th></tr></thead><tbody>${documents.map(row).join("")}</tbody>` +
+    "</table></div>"
   );
 }
 
-/** A document in the list: the day and sender of its first message, its kind, total and date, and its proposal. */
+/**
+ * A document in the list, a row that opens its page: the day and sender of its first message, its kind, total and
+ * date, and its proposal.
+ */
 function row({ record, messages: [first], proposal }: KeptDocument): string {
   const reading = record.state === "read" ? record.reading : undefined;
-  const cells = [
-    formatDay(dayIn(first.message.at, jobTimeZone)),
-    escapeHtml(senderOf(first.message)),
-    `<a href="${documentPath(record.hash)}">${labelOf(record)}</a>`,
-    reading === undefined ? "—" : cell(reading.total, formatReais),
-    reading === undefined ? "—" : cell(reading.date, formatDay),
-    proposal === undefined ? "Não" : proposalWords(proposal.state),
-  ];
-  return `<tr>${cells.map((each) => `<td>${each}</td>`).join("")}</tr>`;
+  return (
+    `<tr class="link"><td class="date">${formatDay(dayIn(first.message.at, jobTimeZone))}</td>` +
+    `<td>${escapeHtml(senderOf(first.message))}</td>` +
+    `<td><a href="${documentPath(record.hash)}">${labelOf(record)}</a></td>` +
+    `<td class="num">${reading === undefined ? "—" : cell(reading.total, amount)}</td>` +
+    `<td class="date">${reading === undefined ? "—" : cell(reading.date, day)}</td>` +
+    `<td>${proposal === undefined ? "Não" : proposalState(proposal.state)}</td></tr>`
+  );
 }
 
 /** What a document is, in a word or two: its kind as read, or what became of reading it. */
@@ -116,24 +124,36 @@ function stateWords(field: { readonly state: "absent" | "unreadable" }): string 
   return field.state === "absent" ? "Não consta" : "Ilegível";
 }
 
-/** A field in a cell of the list: its value as `show` writes it, or its state in words. */
-function cell<Value>(field: Field<Value>, show: (value: Value) => string): string {
-  return field.state === "read" ? escapeHtml(show(field.value)) : stateWords(field);
+/** A day read from a document, as text. */
+function day(value: string): string {
+  return escapeHtml(formatDay(value));
 }
 
-/** A field on a document's page: its value as `show` writes it and the excerpt that says it, or its state in words. */
+/** A field in a cell of the list: its value as the markup `show` writes, or its state in words. */
+function cell<Value>(field: Field<Value>, show: (value: Value) => string): string {
+  return field.state === "read" ? show(field.value) : stateWords(field);
+}
+
+/**
+ * A field on a document's page: its value as the markup `show` writes and the excerpt that says it, or its state in
+ * words.
+ */
 function detail<Value>(field: Field<Value>, show: (value: Value) => string): string {
   return field.state === "read"
-    ? `${escapeHtml(show(field.value))}<span class="excerpt">${escapeHtml(field.excerpt)}</span>`
+    ? `${show(field.value)}<span class="excerpt">${escapeHtml(field.excerpt)}</span>`
     : `<span class="missing">${stateWords(field)}</span>`;
 }
 
-function proposalWords(state: ProposalState): string {
+/**
+ * The state of a proposal: one that waits for a decision, suggested or left pending, carries the badge of what is
+ * suggested; the others say what was decided.
+ */
+function proposalState(state: ProposalState): string {
   switch (state) {
     case "suggested":
-      return "A conferir";
+      return suggestedBadge();
     case "pending":
-      return "Pendente";
+      return `${suggestedBadge()} Pendente`;
     case "confirmed":
       return "Confirmado";
     case "corrected":
@@ -148,13 +168,13 @@ function senderOf(message: Message): string {
   return message.senderName ?? (message.fromOwner ? "Você" : message.sender) ?? "Remetente desconhecido";
 }
 
-function nav({ previous, next }: Neighbours): string {
+/** The previous and the next document of the list, when there are. */
+function pager({ previous, next }: Neighbours): string {
   const links = [
-    '<a href="/documentos">Todos os documentos</a>',
-    ...(previous === undefined ? [] : [`<a href="${documentPath(previous)}" rel="prev">Anterior</a>`]),
-    ...(next === undefined ? [] : [`<a href="${documentPath(next)}" rel="next">Próximo</a>`]),
+    ...(previous === undefined ? [] : [`<a href="${documentPath(previous)}" rel="prev">${icon("left")}Anterior</a>`]),
+    ...(next === undefined ? [] : [`<a href="${documentPath(next)}" rel="next">Próximo${icon("right")}</a>`]),
   ];
-  return `<nav>${links.join("")}</nav>`;
+  return links.length === 0 ? "" : `<nav class="pager" aria-label="Outros documentos">${links.join("")}</nav>`;
 }
 
 /**
@@ -174,26 +194,28 @@ function fileView(hash: string, file: ShownFile): string {
   }
 }
 
+/** What reading the file gave, each part a sheet: the fields, the lines and the remarks; or why there is no reading. */
 function readingView(record: ReadingRecord): string {
   switch (record.state) {
     case "read":
       return (
-        `<h2>O que foi lido</h2>${fieldsView(record.reading)}${linesView(record.reading)}` +
-        `${remarksView(record.reading.remarks)}` +
-        `<p class="note">Lido pelo modelo ${escapeHtml(record.model)} em ${formatInstant(record.at)}.</p>`
+        `<section class="sheet"><h2>O que foi lido</h2>${fieldsView(record.reading)}` +
+        `<p class="note">Lido pelo modelo ${escapeHtml(record.model)} em ${formatInstant(record.at)}.</p></section>` +
+        `${linesView(record.reading)}${remarksView(record.reading.remarks)}`
       );
     case "failed": {
       const field = record.field === undefined ? "" : `, no campo <code>${escapeHtml(record.field)}</code>`;
       return (
-        `<h2>A leitura falhou</h2><p>A resposta do modelo não foi uma leitura: ${failedWords(record.problem)}${field}. ` +
-        "Uma próxima importação tenta ler de novo.</p>" +
-        `<p class="note">Última tentativa pelo modelo ${escapeHtml(record.model)} em ${formatInstant(record.at)}.</p>`
+        `<section class="sheet"><h2>A leitura falhou</h2><p>A resposta do modelo não foi uma leitura: ` +
+        `${failedWords(record.problem)}${field}. Uma próxima importação tenta ler de novo.</p>` +
+        `<p class="note">Última tentativa pelo modelo ${escapeHtml(record.model)} em ${formatInstant(record.at)}.</p>` +
+        "</section>"
       );
     }
     case "unsupported":
       return (
-        `<h2>Não pode ser lido</h2><p>Este arquivo não pode ser enviado para leitura: ${unsupportedWords(record.problem)}.</p>` +
-        `<p class="note">Visto em ${formatInstant(record.at)}.</p>`
+        `<section class="sheet"><h2>Não pode ser lido</h2><p>Este arquivo não pode ser enviado para leitura: ` +
+        `${unsupportedWords(record.problem)}.</p><p class="note">Visto em ${formatInstant(record.at)}.</p></section>`
       );
   }
 }
@@ -224,32 +246,36 @@ function unsupportedWords(problem: UnsupportedProblem): string {
   }
 }
 
-function fieldsView(reading: Reading): string {
-  const fields: readonly (readonly [string, string])[] = [
-    ["Tipo", detail(reading.kind, kindWords)],
-    ["Total", detail(reading.total, formatReais)],
-    ["Data", detail(reading.date, formatDay)],
-    ["Recebedor", detail(reading.receiver.name, String)],
-    ["CPF ou CNPJ do recebedor", detail(reading.receiver.taxNumber, String)],
-    ["Pagador", detail(reading.payer.name, String)],
-    ["CPF ou CNPJ do pagador", detail(reading.payer.taxNumber, String)],
-  ];
-  return `<dl class="fields">${fields.map(([name, value]) => `<dt>${name}</dt><dd>${value}</dd>`).join("")}</dl>`;
+/** Label and value, one under the other, for each field. */
+function fieldList(fields: readonly (readonly [string, string])[]): string {
+  return `<dl class="fields">${fields.map(([name, value]) => `<div><dt>${name}</dt><dd>${value}</dd></div>`).join("")}</dl>`;
 }
 
-/** The lines, each with its amount and excerpt, and whether they add up to the total. */
+function fieldsView(reading: Reading): string {
+  return fieldList([
+    ["Tipo", detail(reading.kind, kindWords)],
+    ["Total", detail(reading.total, amount)],
+    ["Data", detail(reading.date, day)],
+    ["Recebedor", detail(reading.receiver.name, escapeHtml)],
+    ["CPF ou CNPJ do recebedor", detail(reading.receiver.taxNumber, escapeHtml)],
+    ["Pagador", detail(reading.payer.name, escapeHtml)],
+    ["CPF ou CNPJ do pagador", detail(reading.payer.taxNumber, escapeHtml)],
+  ]);
+}
+
+/** The lines as a ruled table, each with its amount and excerpt, and whether they add up to the total. */
 function linesView(reading: Reading): string {
   if (reading.items.length === 0) {
-    return "<h3>Linhas</h3><p>Nenhuma linha lida.</p>";
+    return '<section class="sheet"><h2>Linhas</h2><p>Nenhuma linha lida.</p></section>';
   }
   const rows = reading.items.map(
     (line) =>
       `<tr><td>${escapeHtml(line.description)}<span class="excerpt">${escapeHtml(line.excerpt)}</span></td>` +
-      `<td class="amount">${formatReais(line.amount)}</td></tr>`,
+      `<td class="num">${amount(line.amount)}</td></tr>`,
   );
   return (
-    '<h3>Linhas</h3><table><thead><tr><th>Descrição</th><th class="amount">Valor</th></tr></thead>' +
-    `<tbody>${rows.join("")}</tbody></table><p class="note">${sumWords(reading)}</p>`
+    '<section class="sheet table"><h2>Linhas</h2><table><thead><tr><th>Descrição</th><th class="num">Valor</th></tr>' +
+    `</thead><tbody>${rows.join("")}</tbody></table><p class="note">${sumWords(reading)}</p></section>`
   );
 }
 
@@ -258,14 +284,14 @@ function linesView(reading: Reading): string {
  * discounts, freight and fees are real.
  */
 function sumWords(reading: Reading): string {
-  const lines = `As linhas somam ${formatReais(sum(reading.items.map((line) => line.amount)))}`;
+  const lines = `As linhas somam ${amount(sum(reading.items.map((line) => line.amount)))}`;
   const arithmetic = arithmeticOf(reading);
   switch (arithmetic.itemsAddUp) {
     case "yes":
       return `${lines}, o total lido.`;
     case "no":
       return (
-        `${lines}: ${formatReais(centavos(Math.abs(arithmetic.difference)))} de diferença para o total lido, que um ` +
+        `${lines}: ${amount(centavos(Math.abs(arithmetic.difference)))} de diferença para o total lido, que um ` +
         "desconto, um frete ou uma taxa podem explicar."
       );
     case "unknown":
@@ -274,9 +300,11 @@ function sumWords(reading: Reading): string {
 }
 
 function remarksView(remarks: readonly string[]): string {
-  return remarks.length === 0
-    ? "<h3>Observações</h3><p>Nenhuma observação.</p>"
-    : `<h3>Observações</h3><ul class="remarks">${remarks.map((remark) => `<li class="excerpt">${escapeHtml(remark)}</li>`).join("")}</ul>`;
+  const listed =
+    remarks.length === 0
+      ? "<p>Nenhuma observação.</p>"
+      : `<ul class="remarks">${remarks.map((remark) => `<li class="excerpt">${escapeHtml(remark)}</li>`).join("")}</ul>`;
+  return `<section class="sheet"><h2>Observações</h2>${listed}</section>`;
 }
 
 /** Every message that brought the document: who sent it and when, its words or its caption, and whether it is gone. */
@@ -284,33 +312,35 @@ function messagesView(messages: readonly MessageObservation[]): string {
   const items = messages.map(({ message, missingSince }) => {
     const words = message.text ?? message.attachment?.caption;
     return (
-      `<li><p><strong>${escapeHtml(senderOf(message))}</strong>, ${formatInstant(message.at)}</p>` +
-      `${words === undefined ? "" : `<p class="excerpt">${escapeHtml(words)}</p>`}` +
+      `<li><p class="who"><strong>${escapeHtml(senderOf(message))}</strong>, ${formatInstant(message.at)}</p>` +
+      `${words === undefined ? "" : `<p class="words">${escapeHtml(words)}</p>`}` +
       `${missingSince === undefined ? "" : '<p class="note">Esta mensagem não aparece mais na conversa.</p>'}</li>`
     );
   });
   const heading = messages.length === 1 ? "A mensagem que o trouxe" : "As mensagens que o trouxeram";
-  return `<section><h2>${heading}</h2><ul class="messages">${items.join("")}</ul></section>`;
+  return `<section class="sheet"><h2>${heading}</h2><ul class="messages">${items.join("")}</ul></section>`;
 }
 
 /** The item proposed from the document, in its state, and what it proposes; or that none was proposed. */
 function proposalView(proposal: Proposal | undefined): string {
   if (proposal === undefined) {
-    return "<section><h2>Item proposto</h2><p>Nenhum item foi proposto deste documento.</p></section>";
+    return '<section class="sheet"><h2>Item proposto</h2><p>Nenhum item foi proposto deste documento.</p></section>';
   }
   const items = proposal.changes.flatMap((change) => (change.kind === "record-item" ? [itemView(change.item)] : []));
-  return `<section><h2>Item proposto</h2><p>${proposalWords(proposal.state)}.</p>${items.join("")}</section>`;
+  return (
+    `<section class="sheet"><h2>Item proposto</h2><p class="state">${proposalState(proposal.state)}</p>` +
+    `${items.join("")}</section>`
+  );
 }
 
 function itemView(item: Item): string {
   const known = (value: string | undefined) => (value === undefined ? "Não informado" : escapeHtml(value));
-  const fields: readonly (readonly [string, string])[] = [
+  return fieldList([
     ["Obra", escapeHtml(item.job)],
-    ["Valor", formatReais(item.amount)],
+    ["Valor", amount(item.amount)],
     ["Descrição", escapeHtml(item.description)],
     ["Dia da compra", known(item.day === undefined ? undefined : formatDay(item.day))],
     ["Fornecedor", known(item.supplierName)],
     ["CPF ou CNPJ do fornecedor", known(item.supplierTaxNumber)],
-  ];
-  return `<dl class="fields">${fields.map(([name, value]) => `<dt>${name}</dt><dd>${value}</dd>`).join("")}</dl>`;
+  ]);
 }

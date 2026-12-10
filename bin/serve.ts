@@ -3,11 +3,13 @@ import { keptFile } from "../src/connectors/kept-files.ts";
 import { keptStoreWords } from "../src/intake/run-report.ts";
 import { openKeptStore } from "../src/store/kept-store.ts";
 import { serve } from "../src/web/server.ts";
+import { readFonts } from "./fonts.ts";
 import { folderOrExit, print } from "./model-access.ts";
 
 // Serves the database kept in the data folder, and the files kept beside it, on the loopback address only: the
 // documents read, each beside what was read from it, and with a business named, the summary of each job as that
-// business sees it. It reads and changes nothing else, and reaches neither wacli nor OpenAI.
+// business sees it. It reads the fonts the pages use once, from their packages, and changes nothing; it reads nothing
+// else, and reaches neither wacli nor OpenAI.
 // Usage: node bin/serve.ts [--business <name>] [--port <n>] [--dry-run]
 //   --business   the business whose view a job's summary shows; without it the summaries are left out
 //   --port       the port on 127.0.0.1, by default 4320; 0 takes any free one
@@ -54,6 +56,7 @@ const running = await serve(store, {
   business: options.business,
   port: options.port,
   file: (hash) => keptFile(attachments, hash),
+  fonts: readFonts(),
 });
 print(`work-ledger serves the kept database at ${running.url}`);
 print("Press Ctrl+C to stop.");

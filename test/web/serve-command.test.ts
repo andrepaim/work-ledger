@@ -1,6 +1,6 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -104,7 +104,7 @@ describe("accept-serve-kept-database: npm run serve serves the database kept in 
       `<a href="/documentos/${photoHash()}">Recibo</a>`,
     );
     expect(new Uint8Array((await get(`${url}arquivos/${photoHash()}`)).body)).toEqual(photo());
-    expect((await get(url)).body.toString("utf8")).toContain("<p>Nenhuma obra ainda.</p>");
+    expect((await get(url)).body.toString("utf8")).toContain('<p class="sheet empty">Nenhuma obra ainda.</p>');
 
     const ended = new Promise((resolve) => run.child.once("close", resolve));
     run.child.kill("SIGINT");
@@ -139,5 +139,29 @@ describe("accept-serve-kept-database: npm run serve serves the database kept in 
     expect(run.child.exitCode).toBe(2);
     expect(run.errors).toContain("usage: node bin/serve.ts [--business <name>] [--port <n>] [--dry-run]");
     expect(existsSync(folder)).toBe(false);
+  });
+});
+
+/** The bytes of a font as its package ships it. */
+const shipped = (family: string, name: string) =>
+  new Uint8Array(readFileSync(fileURLToPath(import.meta.resolve(`@fontsource/${family}/files/${name}.woff2`))));
+
+describe("accept-nothing-from-outside: npm run serve serves the fonts the pages use, as their packages ship them", () => {
+  it("serves the Latin subset of each weight of IBM Plex Sans and IBM Plex Mono the pages use, byte for byte", async () => {
+    const run = await started(["--port", "0"], { WORK_LEDGER_DATA: dataFolder(), HOME: root });
+    const fonts = [
+      ["ibm-plex-sans", "ibm-plex-sans-latin-400-normal"],
+      ["ibm-plex-sans", "ibm-plex-sans-latin-500-normal"],
+      ["ibm-plex-sans", "ibm-plex-sans-latin-600-normal"],
+      ["ibm-plex-mono", "ibm-plex-mono-latin-400-normal"],
+      ["ibm-plex-mono", "ibm-plex-mono-latin-500-normal"],
+    ] as const;
+
+    for (const [family, name] of fonts) {
+      const font = await get(`${run.url ?? ""}letras/${name}.woff2`);
+
+      expect(font.status).toBe(200);
+      expect(new Uint8Array(font.body)).toEqual(shipped(family, name));
+    }
   });
 });

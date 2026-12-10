@@ -216,7 +216,7 @@ describe("accept-pages-show-text-as-text: what a reading, a message or a proposa
     });
     const [list, gravelPage, sandPage] = await pagesOf(records);
 
-    expect(list).toContain(`<td>09/01/2026</td><td>${written}</td>`);
+    expect(list).toContain(`<td class="date">09/01/2026</td><td>${written}</td>`);
     expect(gravelPage).toContain(
       `<dt>Recebedor</dt><dd>${written}<span class="excerpt">&lt;b&gt;Depósito&lt;/b&gt;</span></dd>`,
     );
@@ -227,8 +227,8 @@ describe("accept-pages-show-text-as-text: what a reading, a message or a proposa
     expect(gravelPage).toContain(
       '<li class="excerpt">&quot;&gt;&lt;iframe src=&quot;//elsewhere.example&quot;&gt;</li>',
     );
-    expect(gravelPage).toContain(`<li><p><strong>${written}</strong>, 09/01/2026 às 12:05</p>`);
-    expect(gravelPage).toContain('<p class="excerpt">&lt;a href=&#39;//elsewhere.example&#39;&gt;nota&lt;/a&gt;</p>');
+    expect(gravelPage).toContain(`<li><p class="who"><strong>${written}</strong>, 09/01/2026 às 12:05</p>`);
+    expect(gravelPage).toContain('<p class="words">&lt;a href=&#39;//elsewhere.example&#39;&gt;nota&lt;/a&gt;</p>');
     expect(sandPage).toContain("no campo <code>items[0].&lt;x&gt;</code>");
     for (const page of [list, gravelPage, sandPage]) {
       expect(page).not.toMatch(/<script|<b>|<img src=x|<iframe src="\/\/|<a href='/);

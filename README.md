@@ -50,8 +50,8 @@ out.
 
 ## Seeing it
 
-`npm run demo` serves the summary of an invented job at <http://127.0.0.1:4320/>. The data is made up, lives in memory and
-is gone when the program stops. The interface is in Portuguese.
+`npm run demo` serves the summary of an invented job at <http://127.0.0.1:4320/>, with the fonts `npm run serve` uses. The
+data is made up, lives in memory and is gone when the program stops. The interface is in Portuguese.
 
 `npm run check:saldo [-- from to]` tries the bank connector on the [Saldo](docs/design.md#contracts-with-the-sources)
 installed on this machine, in its read-only mode, for a period given as two `YYYY-MM-DD` dates or, by default, the current
@@ -149,11 +149,15 @@ folder `WORK_LEDGER_DATA` names. Only the owner can run it for real: it is not o
 
 `npm run serve [-- [--business <name>] [--port <n>] [--dry-run]]` shows what the runs kept, read-only, in your browser:
 it opens the database of the data folder, refusing it as `npm run import` does, and serves it at
-<http://127.0.0.1:4320/>, or on the port named, printing the address. The page *Documentos lidos* lists every document
-read or tried, in the order of the messages that brought them, and each opens beside what the model read from it, with
-the messages that brought it and the item proposed from it. With `--business` the home page also lists the jobs, each
-opening its summary as that business sees it; without it the summaries are left out. It reaches neither wacli nor
-OpenAI, and stops with Ctrl-C. It listens on 127.0.0.1 only, but any program of the machine can reach that address and
+<http://127.0.0.1:4320/>, or on the port named, printing the address. Every page sits in the same frame: a rail, a bar at
+the top on a narrow screen, with the navigation, *Obras* and *Documentos*, the business when one is named, and the
+promise that nothing is sent or paid from there. The page *Documentos* lists every document read or tried, in the
+order of the messages that brought them, and each opens beside what the model read from it, with the messages that
+brought it and the item proposed from it. With `--business` the page *Obras* lists the jobs, each opening its summary as
+that business sees it; without it the summaries are left out. The stylesheet and its fonts, IBM Plex Sans and IBM Plex
+Mono, which it reads once at start from the packages `@fontsource/ibm-plex-sans` and `@fontsource/ibm-plex-mono`, come
+from the application itself: a page asks no other machine for anything. It reaches neither wacli nor OpenAI, and
+stops with Ctrl-C. It listens on 127.0.0.1 only, but any program of the machine can reach that address and
 read what it shows, real documents included: do not leave it running on a machine you share. `--dry-run` serves the
 database of the folder `WORK_LEDGER_DATA` names, the one a dry run of the import fills, never the real one.
 

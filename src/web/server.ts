@@ -2,6 +2,7 @@ import { createServer, type IncomingMessage } from "node:http";
 import type { AddressInfo } from "node:net";
 import { refused } from "../core/outcome.ts";
 import type { Store } from "../store/store.ts";
+import type { Fonts } from "./fonts.ts";
 import { type FileReader, type Response, respond } from "./respond.ts";
 
 /** The application while it is serving. */
@@ -11,13 +12,15 @@ export type Running = {
 };
 
 /**
- * What `serve` serves: the business whose view a job's summary shows, when one is named; the port; and how to read a
- * kept file by its hash, without which no file is found.
+ * What `serve` serves: the business whose view a job's summary shows, when one is named; the port; how to read a kept
+ * file by its hash, without which no file is found; and the fonts, read once by the program that starts it, without
+ * which no font is found and the pages show the fonts of the system.
  */
 export type ServeOptions = {
   readonly business?: string | undefined;
   readonly port: number;
   readonly file?: FileReader;
+  readonly fonts?: Fonts;
 };
 
 const plain = "text/plain; charset=utf-8";
@@ -47,24 +50,26 @@ export function serve(store: Store, options: ServeOptions): Promise<Running> {
 }
 
 /**
- * The headers of an answer. Every one tells the browser not to guess its type, keep a copy or send a referrer, and
- * closes the connection. A page or another text may load nothing but the application's own stylesheet, its images, and
- * its PDF in a frame. A kept file is a PNG, a JPEG or a PDF, which runs no script of the page, and carries no content
- * security policy: one that sandboxes it keeps Chrome from showing a PDF at all.
+ * The headers of an answer. Every one tells the browser not to guess its type or send a referrer, and closes the
+ * connection; none but a font may be kept, and a font, which never changes under its name, for a day. A page or another
+ * text may load nothing but the application's own stylesheet, fonts and images, and its PDF in a frame. A kept file is
+ * a PNG, a JPEG or a PDF, which runs no script of the page, and carries no content security policy: one that sandboxes
+ * it keeps Chrome from showing a PDF at all.
  */
 function headersOf(answer: Response): Readonly<Record<string, string>> {
   const always = {
     "content-type": answer.type,
     "x-content-type-options": "nosniff",
     "referrer-policy": "no-referrer",
-    "cache-control": "no-store",
+    "cache-control": answer.type === "font/woff2" ? "max-age=86400" : "no-store",
     connection: "close",
   };
   return typeof answer.body === "string"
     ? {
         ...always,
         "content-security-policy":
-          "default-src 'none'; style-src 'self'; img-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'none'",
+          "default-src 'none'; style-src 'self'; font-src 'self'; img-src 'self'; frame-src 'self'; " +
+          "base-uri 'none'; form-action 'none'",
       }
     : always;
 }
@@ -85,7 +90,11 @@ async function answerTo(
   }
   try {
     const { pathname } = new URL(String(request.url), "http://localhost");
-    const view = { business: options.business, file: options.file ?? (async () => refused(undefined)) };
+    const view = {
+      business: options.business,
+      file: options.file ?? (async () => refused(undefined)),
+      fonts: options.fonts,
+    };
     return await respond(store.read(), view, { method: String(request.method), path: pathname });
   } catch {
     return { status: 500, type: plain, body: "Erro interno." };

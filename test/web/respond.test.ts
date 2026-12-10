@@ -3,6 +3,7 @@ import { demoBusiness, friday } from "../../src/demo/friday.ts";
 import { emptyRecords, type Records } from "../../src/store/store.ts";
 import { respond } from "../../src/web/respond.ts";
 import { bought, ledgerOf, owed, paid } from "../core/support.ts";
+import { amountOf, mainOf } from "./support.ts";
 
 const noFile = async () => ({ ok: false, refusal: "no files here" }) as const;
 
@@ -16,6 +17,12 @@ const of = (ledger: Records["ledger"]): Records => ({ ...emptyRecords, ledger })
 
 const summary = "/obras/Reforma%20da%20cozinha";
 
+/** The content of the page at `path`, without icons. */
+const contentAt = async (path: string, records?: Records, business?: string) =>
+  mainOf(String((await get(path, records, business)).body));
+
+const reais = amountOf;
+
 describe("accept-summary-shows-friday: the summary page shows the invented Friday, in Portuguese", () => {
   it("answers with a page in Portuguese, titled with the job", async () => {
     const page = await get(summary);
@@ -23,39 +30,41 @@ describe("accept-summary-shows-friday: the summary page shows the invented Frida
     expect(page.status).toBe(200);
     expect(page.type).toBe("text/html; charset=utf-8");
     expect(page.body).toMatch(/^<!doctype html>\n<html lang="pt-BR">/);
-    expect(page.body).toContain("<title>Reforma da cozinha</title>");
+    expect(page.body).toContain("<title>Reforma da cozinha · Work Ledger</title>");
     expect(page.body).toContain('<meta name="viewport" content="width=device-width, initial-scale=1">');
-    expect(page.body).toContain("<h1>Reforma da cozinha</h1>");
     expect(page.body).toContain('<link rel="stylesheet" href="/estilo.css">');
-    expect(page.body).toContain('<body><main><p><a href="/">Obras</a></p>');
+    expect(await contentAt(summary)).toMatch(
+      /^<main id="conteudo"><a class="back" href="\/">Obras<\/a><h1>Reforma da cozinha<\/h1><div class="figures">/,
+    );
   });
 
   it("shows R$ 5.800,00 received: R$ 5.000,00 of contract price and R$ 800,00 of reimbursed material", async () => {
-    expect((await get(summary)).body).toContain(
-      '<section><h2>Recebido</h2><p class="total">R$ 5.800,00</p>' +
-        "<dl><dt>Empreitada</dt><dd>R$ 5.000,00</dd><dt>Material reembolsado</dt><dd>R$ 800,00</dd></dl></section>",
+    expect(await contentAt(summary)).toContain(
+      `<div class="figures"><section class="sheet"><h2>Recebido</h2><p class="figure">${reais("R$ 5.800,00")}</p>` +
+        `<dl class="parts"><div><dt>Empreitada</dt><dd>${reais("R$ 5.000,00")}</dd></div>` +
+        `<div><dt>Material reembolsado</dt><dd>${reais("R$ 800,00")}</dd></div></dl></section>`,
     );
   });
 
   it("shows R$ 1.200,00 paid, marked as stated by the contractor with no bank confirmation", async () => {
-    expect((await get(summary)).body).toContain(
-      '<section><h2>Pago a fornecedores e equipe</h2><p class="total">R$ 1.200,00</p>' +
-        "<dl><dt>Serviços</dt><dd>R$ 1.200,00</dd></dl>" +
-        '<p class="note">Dos quais R$ 1.200,00 informados por você, sem confirmação do banco.</p>' +
+    expect(await contentAt(summary)).toContain(
+      `<section class="sheet"><h2>Pago a fornecedores e equipe</h2><p class="figure">${reais("R$ 1.200,00")}</p>` +
+        `<dl class="parts"><div><dt>Serviços</dt><dd>${reais("R$ 1.200,00")}</dd></div></dl>` +
+        `<p class="note">Dos quais ${reais("R$ 1.200,00")} informados por você, sem confirmação do banco.</p>` +
         '<p class="note">Custos registrados até agora.</p></section>',
     );
   });
 
   it("shows the R$ 150,00 of material still to be reimbursed", async () => {
-    expect((await get(summary)).body).toContain(
-      '<section><h2>Adiantamentos a recuperar</h2><p class="total">R$ 150,00</p>' +
-        '<p class="note">Material que você pagou e ainda não foi reembolsado.</p></section>',
+    expect(await contentAt(summary)).toContain(
+      `<section class="sheet"><h2>Adiantamentos a recuperar</h2><p class="figure">${reais("R$ 150,00")}</p>` +
+        '<p class="note">Material que você pagou e ainda não foi reembolsado.</p></section></div>',
     );
   });
 
   it("says that received and paid are not added into one result", async () => {
-    expect((await get(summary)).body).toContain(
-      '<p class="note">Recebido e pago aparecem lado a lado e não são somados em um resultado.</p>',
+    expect(await contentAt(summary)).toContain(
+      '</div><p class="after">Recebido e pago aparecem lado a lado e não são somados em um resultado.</p></main>',
     );
   });
 
@@ -63,9 +72,9 @@ describe("accept-summary-shows-friday: the summary page shows the invented Frida
     const unexplained = of(
       ledgerOf([paid("transfer", 900)], [owed("documents", 850, { purpose: { kind: "service" } })]),
     );
-    const page = (await get("/obras/kitchen", unexplained, "contractor")).body;
+    const page = await contentAt("/obras/kitchen", unexplained, "contractor");
 
-    expect(page).toContain("<dl><dt>A identificar</dt><dd>R$ 900,00</dd></dl></section>");
+    expect(page).toContain(`<dl class="parts"><div><dt>A identificar</dt><dd>${reais("R$ 900,00")}</dd></div></dl>`);
     expect((await get(summary)).body).not.toContain("A identificar");
   });
 
@@ -87,18 +96,19 @@ describe("accept-summary-shows-friday: the summary page shows the invented Frida
       [bought("screws", 70)],
     );
 
-    expect((await get("/obras/kitchen", of(ledger), "contractor")).body).toContain(
-      "<dl><dt>Empreitada</dt><dd>R$ 30,00</dd><dt>Reembolsos pagos</dt><dd>R$ 70,00</dd>" +
-        "<dt>A identificar</dt><dd>R$ 5,00</dd></dl>",
+    expect(await contentAt("/obras/kitchen", of(ledger), "contractor")).toContain(
+      `<dl class="parts"><div><dt>Empreitada</dt><dd>${reais("R$ 30,00")}</dd></div>` +
+        `<div><dt>Reembolsos pagos</dt><dd>${reais("R$ 70,00")}</dd></div>` +
+        `<div><dt>A identificar</dt><dd>${reais("R$ 5,00")}</dd></div></dl>`,
     );
   });
 
   it("says the costs are not stated yet while nothing was paid, and marks nothing as a statement", async () => {
-    const page = (await get("/obras/kitchen", of(ledgerOf([paid("transfer", 100)], [])), "contractor")).body;
+    const page = await contentAt("/obras/kitchen", of(ledgerOf([paid("transfer", 100)], [])), "contractor");
 
     expect(page).toContain(
-      '<section><h2>Pago a fornecedores e equipe</h2><p class="total">R$ 0,00</p><dl></dl>' +
-        '<p class="note">Cobertura dos custos ainda não informada.</p></section>',
+      `<section class="sheet"><h2>Pago a fornecedores e equipe</h2><p class="figure">${reais("R$ 0,00")}</p>` +
+        '<dl class="parts"></dl><p class="note">Cobertura dos custos ainda não informada.</p></section>',
     );
     expect(page).not.toContain("informados por você");
   });
@@ -106,15 +116,15 @@ describe("accept-summary-shows-friday: the summary page shows the invented Frida
   it("marks a received amount known only from a statement", async () => {
     const inCash = of(ledgerOf([paid("in-cash", 40, { origin: "statement" })], []));
 
-    expect((await get("/obras/kitchen", inCash, "contractor")).body).toContain(
-      '<p class="note">Dos quais R$ 40,00 informados por você, sem confirmação do banco.</p></section>' +
-        "<section><h2>Pago",
+    expect(await contentAt("/obras/kitchen", inCash, "contractor")).toContain(
+      `<p class="note">Dos quais ${reais("R$ 40,00")} informados por você, sem confirmação do banco.</p></section>` +
+        '<section class="sheet"><h2>Pago',
     );
   });
 });
 
 describe("the list of jobs", () => {
-  it("links to the summary of each job, in the order they first appear", async () => {
+  it("links to the summary of each job, in the order they first appear, each a row of a sheet", async () => {
     const ledger = ledgerOf(
       [paid("early", 10, { job: "a b" })],
       [owed("later", 10), owed("again", 10, { job: "a b" })],
@@ -122,29 +132,30 @@ describe("the list of jobs", () => {
     const page = await get("/", of(ledger));
 
     expect(page.status).toBe(200);
-    expect(page.body).toContain("<title>Obras</title>");
-    expect(page.body).toContain(
-      '<h1>Obras</h1><ul><li><a href="/obras/a%20b">a b</a></li><li><a href="/obras/kitchen">kitchen</a></li></ul>',
+    expect(page.body).toContain("<title>Obras · Work Ledger</title>");
+    expect(mainOf(String(page.body))).toBe(
+      '<main id="conteudo"><h1>Obras</h1><ul class="sheet rows"><li><a href="/obras/a%20b">a b</a></li>' +
+        '<li><a href="/obras/kitchen">kitchen</a></li></ul></main>',
     );
   });
 
-  it("says so when there is no job yet", async () => {
-    expect((await get("/", emptyRecords)).body).toContain(
-      '<h1>Obras</h1><p>Nenhuma obra ainda.</p><p><a href="/documentos">Documentos lidos</a></p>',
-    );
-  });
-
-  it("links to the documents read after the jobs", async () => {
+  it("marks each row with a mark that it opens, after the job's name", async () => {
     expect((await get("/")).body).toContain(
-      '<a href="/obras/Reforma%20da%20cozinha">Reforma da cozinha</a></li></ul>' +
-        '<p><a href="/documentos">Documentos lidos</a></p></main>',
+      '<li><a href="/obras/Reforma%20da%20cozinha">Reforma da cozinha<svg class="ic" viewBox="0 0 24 24" ' +
+        'aria-hidden="true" focusable="false"><path d="m9 6 6 6-6 6"/></svg></a></li>',
+    );
+  });
+
+  it("says so, quietly, when there is no job yet", async () => {
+    expect(await contentAt("/", emptyRecords)).toBe(
+      '<main id="conteudo"><h1>Obras</h1><p class="sheet empty">Nenhuma obra ainda.</p></main>',
     );
   });
 
   it("leaves the jobs and their summaries out when no business is named, saying how to name one", async () => {
-    expect((await unnamed("/")).body).toContain(
-      "<body><main><h1>Obras</h1><p>Nenhum negócio foi informado: para ver o resumo das obras, abra a aplicação " +
-        'com --business e o nome do negócio.</p><p><a href="/documentos">Documentos lidos</a></p></main>',
+    expect(mainOf(String((await unnamed("/")).body))).toBe(
+      '<main id="conteudo"><h1>Obras</h1><p class="sheet empty">Nenhum negócio foi informado: para ver o resumo das ' +
+        "obras, abra a aplicação com --business e o nome do negócio.</p></main>",
     );
     expect(await unnamed(summary)).toMatchObject({ status: 404 });
   });
@@ -157,15 +168,17 @@ describe("accept-page-shows-data-as-text: what comes from the data is shown as t
     const written = "&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt; &amp; &#39;co&#39;";
     const link = "/obras/%3Cscript%3Ealert(%22x%22)%3C%2Fscript%3E%20%26%20&#39;co&#39;";
 
-    expect((await get("/", records)).body).toContain(`<li><a href="${link}">${written}</a></li>`);
+    expect(await contentAt("/", records)).toContain(`<li><a href="${link}">${written}</a></li>`);
     expect((await get(`/obras/${encodeURIComponent(hostile)}`, records)).body).toContain(`<h1>${written}</h1>`);
-    expect((await get(`/obras/${encodeURIComponent(hostile)}`, records)).body).toContain(`<title>${written}</title>`);
+    expect((await get(`/obras/${encodeURIComponent(hostile)}`, records)).body).toContain(
+      `<title>${written} · Work Ledger</title>`,
+    );
     expect((await get("/", records)).body).not.toContain("<script>");
   });
 });
 
 describe("requests the application does not serve", () => {
-  const notFound = '<h1>Página não encontrada</h1><p><a href="/">Voltar para as obras</a></p>';
+  const notFound = '<main id="conteudo"><h1>Página não encontrada</h1></main>';
 
   it.each([
     ["a job that does not exist", "/obras/banheiro"],
@@ -179,7 +192,7 @@ describe("requests the application does not serve", () => {
     expect(page.status).toBe(404);
     expect(page.type).toBe("text/html; charset=utf-8");
     expect(page.body).toContain(notFound);
-    expect(page.body).toContain("<title>Página não encontrada</title>");
+    expect(page.body).toContain("<title>Página não encontrada · Work Ledger</title>");
   });
 
   it("answers 405 for anything but a GET", async () => {
@@ -195,6 +208,6 @@ describe("requests the application does not serve", () => {
 
     expect(sheet.status).toBe(200);
     expect(sheet.type).toBe("text/css; charset=utf-8");
-    expect(sheet.body).toContain("font-family");
+    expect(sheet.body).toContain("--font-ui:");
   });
 });

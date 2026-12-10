@@ -150,3 +150,24 @@ export function holding(files: Readonly<Record<string, Uint8Array>>): FileReader
   };
   return Object.assign(read, { asked });
 }
+
+/** An amount as the pages write it, `written` being its number as `formatReais` writes it, `-` included. */
+export function amountOf(written: string): string {
+  const [sign, number] = written.split("R$ ");
+  return `<span class="amt">${sign}<span class="cur">R$ </span>${number}</span>`;
+}
+
+/** The badge of what is suggested and waits for a decision, as the pages draw it. */
+export const suggested =
+  '<span class="badge ask"><svg viewBox="0 0 12 12" aria-hidden="true" focusable="false"><circle cx="6" cy="6" ' +
+  'r="4.2"/></svg>Sugerido</span>';
+
+/** `page` without the icons drawn beside words, which the tests of the shell look at on their own. */
+export function withoutIcons(page: string): string {
+  return page.replace(/<svg class="ic"[\s\S]*?<\/svg>/g, "");
+}
+
+/** What `page` holds inside its `main` element, without icons. */
+export function mainOf(page: string): string {
+  return withoutIcons(page.slice(page.indexOf('<main id="conteudo">'), page.indexOf("</main>") + "</main>".length));
+}
