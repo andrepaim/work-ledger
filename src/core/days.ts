@@ -49,8 +49,10 @@ export function instantsOf(period: Period, zone: string): Outcome<Instants, Peri
 }
 
 /**
- * The day of `zone` on which the instant falls, as `YYYY-MM-DD`. The instant is in whole seconds as the sources write
- * it, `2026-01-10T02:59:59Z`, and its day in the zone is of the years 0000 to 9999.
+ * The day of `zone` on which the instant falls, as `YYYY-MM-DD`. The instant is in UTC as the sources write it, in whole
+ * seconds, `2026-01-10T02:59:59Z`, or with milliseconds as the bank writes it, `2026-01-10T02:59:59.999Z`, which are
+ * left out: every day of a zone starts on a whole second, so they never move an instant to another day. Its day in the
+ * zone is of the years 0000 to 9999.
  */
 export function dayIn(instant: string, zone: string): string {
   const seconds =
@@ -66,6 +68,71 @@ export function dayIn(instant: string, zone: string): string {
  */
 export function daysBetween(from: string, to: string): number {
   return dayNumber(to) - dayNumber(from);
+}
+
+/** The periods the owner picks, each ending on the day the owner is in. */
+export type Preset = "day" | "week" | "fortnight" | "month";
+
+/**
+ * The period a preset names on the day `today`: today alone; from the Monday of today's week to today; the fifteen
+ * days that end today; from the first of today's month to today. A period that would start before 0000-01-01 starts on
+ * it. `today` is a real day, `YYYY-MM-DD`, that the caller gives; when it is not one, every preset is `today` alone,
+ * which is not a period of real days either, so that what takes the period refuses it as it would refuse `today`.
+ */
+export function presetPeriod(preset: Preset, today: string): Period {
+  if (!isDay(today)) {
+    return { from: today, to: today };
+  }
+  const number = daysBetween("1970-01-01", today);
+  // 1970-01-01 was a Thursday, three days after a Monday.
+  const back = {
+    day: 0,
+    week: (((number + 3) % 7) + 7) % 7,
+    fortnight: 14,
+    month: Number(today.slice(8, 10)) - 1,
+  }[preset];
+  return { from: dayAt(Math.max(number - back, daysBetween("1970-01-01", "0000-01-01"))), to: today };
+}
+
+/**
+ * The time an instant names: whole seconds since 1970 began, in UTC, and the digits of its fraction of a second without
+ * the zeros that end it, so that two fractions compare as text.
+ */
+export type Time = { readonly seconds: number; readonly fraction: string };
+
+/**
+ * The time of an instant written as ISO 8601 with its offset, as the sources write it, with a fraction of a second of
+ * any length or none: `2026-01-10T11:58:41.507112+00:00`, `2026-01-09T17:40:01.051Z`. A text of another form, such as
+ * one without an offset, whose time depends on where it is read, or whose day, hour, minute, second or offset is beyond
+ * its range, is `undefined`.
+ */
+export function timeOf(instant: string): Time | undefined {
+  // Groups: the day; the hours, minutes and seconds; the digits of the fraction; the offset's sign, hours and minutes.
+  const match = /^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d+))?(?:Z|([+-])(\d{2}):(\d{2}))$/.exec(instant);
+  if (match === null) {
+    return undefined;
+  }
+  // The groups of the day and the clock are always there; those of the fraction and the offset may not be.
+  const day = match[1] as string;
+  const field = (group: number) => Number(match[group] ?? 0);
+  const [hours, minutes, seconds] = [field(2), field(3), field(4)];
+  const [offsetHours, offsetMinutes] = [field(7), field(8)];
+  if (!isDay(day) || hours > 23 || minutes > 59 || seconds > 59 || offsetHours > 23 || offsetMinutes > 59) {
+    return undefined;
+  }
+  const offset = (match[6] === "-" ? -1 : 1) * (offsetHours * 60 + offsetMinutes) * 60;
+  return {
+    seconds: daysBetween("1970-01-01", day) * 86_400 + hours * 3600 + minutes * 60 + seconds - offset,
+    fraction: (match[5] ?? "").replace(/0+$/, ""),
+  };
+}
+
+/** Negative when `left` comes before `right`, zero when they are the same time, positive when it comes after. */
+export function compareTimes(left: Time, right: Time): number {
+  if (left.seconds !== right.seconds) {
+    return left.seconds - right.seconds;
+  }
+  return Number(left.fraction > right.fraction) - Number(left.fraction < right.fraction);
 }
 
 /** Whether `text` is a day of the Gregorian calendar written as `YYYY-MM-DD`, from 0000-01-01 to 9999-12-31. */

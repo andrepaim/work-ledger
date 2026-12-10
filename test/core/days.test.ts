@@ -1,6 +1,16 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { dayIn, daysBetween, instantsOf, isDay, jobTimeZone } from "../../src/core/days.ts";
+import {
+  compareTimes,
+  dayIn,
+  daysBetween,
+  instantsOf,
+  isDay,
+  jobTimeZone,
+  type Preset,
+  presetPeriod,
+  timeOf,
+} from "../../src/core/days.ts";
 
 // The core may not use `Date`; these tests may, and hold the core's day arithmetic to it. They also read the rules of
 // time zones through `Intl`, as the core does, which is how they can tell its arithmetic right from wrong.
@@ -340,6 +350,213 @@ describe("telling the day of the job's time zone that an instant falls on", () =
         },
       ),
       { numRuns: 300 },
+    );
+  });
+});
+
+describe("telling the day of an instant written with milliseconds, as the bank writes it", () => {
+  it.each([
+    ["2026-01-09T17:40:01.051Z", "2026-01-09"],
+    ["2026-01-10T02:59:59.999Z", "2026-01-09"],
+    ["2026-01-10T03:00:00.000Z", "2026-01-10"],
+    ["2018-11-10T01:59:59.999Z", "2018-11-09"],
+  ])("puts %s on %s in São Paulo, the milliseconds never moving it to the next day", (instant, day) => {
+    expect(dayIn(instant, jobTimeZone)).toBe(day);
+  });
+
+  it("agrees with Intl on any millisecond from 1900 to 2100", () => {
+    fc.assert(
+      fc.property(fc.integer({ min: Date.UTC(1900, 0, 1), max: Date.UTC(2100, 11, 31) }), (time) => {
+        expect(dayIn(new Date(time).toISOString(), jobTimeZone)).toBe(localDay(time, jobTimeZone));
+      }),
+      { numRuns: 300 },
+    );
+  });
+});
+
+/** The day of the week of a `YYYY-MM-DD` day by `Date`: 0 on Sunday, 1 on Monday. */
+const weekdayOf = (day: string) =>
+  new Date(
+    new Date(0).setUTCFullYear(Number(day.slice(0, 4)), Number(day.slice(5, 7)) - 1, Number(day.slice(8, 10))),
+  ).getUTCDay();
+
+const presets: readonly Preset[] = ["day", "week", "fortnight", "month"];
+
+describe("accept-period-presets: the periods the owner picks end today", () => {
+  it.each([
+    ["day", "2026-01-09", "2026-01-09"],
+    ["week", "2026-01-09", "2026-01-05"],
+    ["fortnight", "2026-01-09", "2025-12-26"],
+    ["month", "2026-01-09", "2026-01-01"],
+  ] as const)("on Friday 9 January 2026, the %s starts on %s", (preset, today, from) => {
+    expect(presetPeriod(preset, today)).toEqual({ from, to: today });
+  });
+
+  it.each([
+    ["a Monday, which starts its own week", "2026-01-05", "2026-01-05"],
+    ["a Sunday, which ends the week that began six days before", "2026-01-11", "2026-01-05"],
+    ["a Tuesday whose Monday is the first of the month", "2026-06-02", "2026-06-01"],
+    ["a Sunday whose Monday is in the month before", "2026-03-01", "2026-02-23"],
+    ["the Friday that is a year's first day", "2027-01-01", "2026-12-28"],
+    ["a Friday after a leap day", "2024-03-01", "2024-02-26"],
+    ["a day before 1970, a Wednesday", "1969-12-31", "1969-12-29"],
+    ["a Monday before 1970", "1969-12-29", "1969-12-29"],
+    ["a Sunday before 1970", "1969-12-28", "1969-12-22"],
+  ])("the week of %s starts on its Monday", (_what, today, from) => {
+    expect(presetPeriod("week", today)).toEqual({ from, to: today });
+  });
+
+  it.each([
+    ["into the month before", "2026-02-10", "2026-01-27"],
+    ["into the year before", "2026-01-01", "2025-12-18"],
+    ["across a leap day", "2024-03-01", "2024-02-16"],
+    ["across the end of a February of 28 days", "2026-03-01", "2026-02-15"],
+  ])("the fortnight reaches fourteen days back, %s", (_what, today, from) => {
+    expect(presetPeriod("fortnight", today)).toEqual({ from, to: today });
+  });
+
+  it.each([
+    ["the first of a month, alone", "2026-03-01", "2026-03-01"],
+    ["a leap day", "2024-02-29", "2024-02-01"],
+    ["the last day of a year", "2026-12-31", "2026-12-01"],
+  ])("the month of %s starts on its first", (_what, today, from) => {
+    expect(presetPeriod("month", today)).toEqual({ from, to: today });
+  });
+
+  it.each([
+    ["week", "0000-01-01", "0000-01-01"],
+    ["week", "0000-01-02", "0000-01-01"],
+    ["week", "0000-01-03", "0000-01-03"],
+    ["fortnight", "0000-01-14", "0000-01-01"],
+    ["fortnight", "0000-01-15", "0000-01-01"],
+    ["fortnight", "0000-01-16", "0000-01-02"],
+  ] as const)("a %s that would start before year 0 starts on its first day: on %s, from %s", (preset, today, from) => {
+    expect(presetPeriod(preset, today)).toEqual({ from, to: today });
+  });
+
+  it.each(["2026-02-30", "2026-1-09", "", "today"])(
+    "gives %j alone, for every preset, when today is not a day",
+    (today) => {
+      for (const preset of presets) {
+        expect(presetPeriod(preset, today)).toEqual({ from: today, to: today });
+      }
+    },
+  );
+
+  it("always ends today and starts on a real day no later than today: the same day, its Monday, fourteen days back or the first of its month", () => {
+    fc.assert(
+      fc.property(someDay, fc.constantFrom(...presets), (epoch, preset) => {
+        const today = dayAt(epoch);
+        const { from, to } = presetPeriod(preset, today);
+        const back = daysBetween(from, today);
+
+        expect(to).toBe(today);
+        expect(isDay(from)).toBe(true);
+        expect(back).toBeGreaterThanOrEqual(0);
+        const reach = { day: 0, week: (weekdayOf(today) + 6) % 7, fortnight: 14, month: Number(today.slice(8)) - 1 };
+        expect(back).toBe(Math.min(reach[preset], epoch - firstDay));
+        if (preset === "week" && back < epoch - firstDay) {
+          expect(weekdayOf(from)).toBe(1);
+        }
+        if (preset === "month") {
+          expect(from).toBe(`${today.slice(0, 8)}01`);
+        }
+      }),
+      { numRuns: 1000 },
+    );
+  });
+});
+
+describe("reading the time of an instant written with its offset", () => {
+  it.each([
+    ["2026-01-10T11:58:41.507112+00:00", 1_768_046_321, "507112"],
+    ["2026-01-10T11:58:41.507112Z", 1_768_046_321, "507112"],
+    ["2026-01-10T08:58:41.500-03:00", 1_768_046_321, "5"],
+    ["2026-01-10T17:28:41+05:30", 1_768_046_321, ""],
+    ["2026-01-10T11:58:41.000000+00:00", 1_768_046_321, ""],
+    ["2026-01-10T11:58:41.0Z", 1_768_046_321, ""],
+    ["2026-01-10T11:58:41.000100Z", 1_768_046_321, "0001"],
+    ["1969-12-31T23:59:59.999Z", -1, "999"],
+    ["0000-01-01T00:00:00Z", -62_167_219_200, ""],
+    ["9999-12-31T23:59:59Z", 253_402_300_799, ""],
+    ["2026-01-10T23:59:59+23:59", 1_768_003_259, ""],
+    ["2026-01-10T00:00:00-23:59", 1_768_089_540, ""],
+  ])("reads %s as %i seconds since 1970 began and the fraction %j", (instant, seconds, fraction) => {
+    expect(timeOf(instant)).toEqual({ seconds, fraction });
+  });
+
+  it.each([
+    "2026-01-10T24:00:00Z",
+    "2026-01-10T11:60:00Z",
+    "2026-01-10T11:58:60Z",
+    "2026-01-10T11:58:41+24:00",
+    "2026-01-10T11:58:41-00:60",
+    "2026-02-30T11:58:41Z",
+    "2026-01-10T11:58:41",
+    "2026-01-10T11:58Z",
+    "2026-01-10T11:58:41.Z",
+    "2026-01-10T11:58:41+0000",
+    "2026-01-10 11:58:41+00:00",
+    "2026-01-10t11:58:41z",
+    "2026-01-10",
+    "x2026-01-10T11:58:41Z",
+    "2026-01-10T11:58:41Zx",
+    "Sat Jan 10 2026",
+    "",
+  ])("reads %j as no time: not in the form, or a field beyond its range", (instant) => {
+    expect(timeOf(instant)).toBeUndefined();
+  });
+
+  it("agrees with Date on any millisecond of the wall clock from year 1 to 9998, at any offset", () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: new Date(0).setUTCFullYear(1, 0, 1), max: new Date(0).setUTCFullYear(9998, 11, 31) }),
+        fc.integer({ min: -(23 * 60 + 59), max: 23 * 60 + 59 }),
+        (wall, offset) => {
+          const time = wall - offset * 60_000;
+          const [hours, minutes] = [Math.floor(Math.abs(offset) / 60), Math.abs(offset) % 60];
+          const zone = `${offset < 0 ? "-" : "+"}${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}`;
+          const milliseconds = time - Math.floor(time / 1000) * 1000;
+
+          expect(timeOf(`${new Date(wall).toISOString().slice(0, 23)}${zone}`)).toEqual({
+            seconds: Math.floor(time / 1000),
+            fraction: String(milliseconds).padStart(3, "0").replace(/0+$/, ""),
+          });
+        },
+      ),
+      { numRuns: 1000 },
+    );
+  });
+
+  it.each([
+    ["2026-01-10T11:58:41.507112+00:00", "2026-01-10T09:00:00.000-03:00", -1],
+    ["2026-01-10T12:00:00.000Z", "2026-01-10T09:00:00-03:00", 0],
+    ["2026-01-10T11:58:41.5Z", "2026-01-10T11:58:41.50+00:00", 0],
+    ["2026-01-10T11:58:41.5Z", "2026-01-10T11:58:41.507112Z", -1],
+    ["2026-01-10T11:58:41.51Z", "2026-01-10T11:58:41.507112Z", 1],
+    ["2026-01-10T11:58:41Z", "2026-01-10T11:58:41.000001Z", -1],
+    ["2026-01-10T11:58:42Z", "2026-01-10T11:58:41.999999Z", 1],
+    ["1969-12-31T23:59:59.9Z", "1970-01-01T00:00:00Z", -1],
+  ])("puts %s before, with or after %s: %i", (left, right, order) => {
+    const [one, other] = [timeOf(left), timeOf(right)];
+    if (one === undefined || other === undefined) {
+      throw new Error("both are times");
+    }
+    expect(Math.sign(compareTimes(one, other))).toBe(order);
+    expect(Math.sign(compareTimes(other, one))).toBe(-order || 0);
+  });
+
+  it("orders any two times as Date does, to the millisecond", () => {
+    const someTime = fc.integer({ min: Date.UTC(1900, 0, 1), max: Date.UTC(2100, 11, 31) });
+    fc.assert(
+      fc.property(someTime, someTime, (left, right) => {
+        const [one, other] = [timeOf(new Date(left).toISOString()), timeOf(new Date(right).toISOString())];
+        if (one === undefined || other === undefined) {
+          throw new Error("both are times");
+        }
+        expect(Math.sign(compareTimes(one, other))).toBe(Math.sign(left - right));
+      }),
+      { numRuns: 500 },
     );
   });
 });
