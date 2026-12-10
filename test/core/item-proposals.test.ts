@@ -112,7 +112,12 @@ const fridayReadings = perTest(() =>
   ),
 );
 
-const books = (proposals: readonly Proposal[] = []): Books => ({ ledger: emptyLedger, bank: emptyBank, proposals });
+const books = (proposals: readonly Proposal[] = []): Books => ({
+  ledger: emptyLedger,
+  bank: emptyBank,
+  people: [],
+  proposals,
+});
 
 const friday: ItemProposalScope = { source: "wacli", ...fridayRange, job: "kitchen" };
 
@@ -217,13 +222,14 @@ describe("accept-item-proposed-from-receipt: each receipt read in a range, with 
     ]);
   });
 
-  it("changes neither the ledger nor the bank, and keeps the proposals already there before the new ones", () => {
+  it("changes neither the ledger, the bank nor the people, and keeps the proposals already there before the new ones", () => {
     const earlier: Proposal = { ...proposing({ ...gravelItem(), id: "earlier" }), id: "earlier" };
     const start = books([earlier]);
     const after = propose(fridayReadings(), allFetched(), {}, start).books;
 
     expect(after.ledger).toBe(start.ledger);
     expect(after.bank).toBe(start.bank);
+    expect(after.people).toBe(start.people);
     expect(after.proposals).toEqual([earlier, proposing(gravelItem()), proposing(sandItem())]);
   });
 

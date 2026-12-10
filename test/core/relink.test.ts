@@ -93,7 +93,12 @@ const renamed = perTest(() =>
   }),
 );
 
-const books = (ledger: Ledger, bank: Bank, proposals: readonly Proposal[] = []): Books => ({ ledger, bank, proposals });
+const books = (ledger: Ledger, bank: Bank, proposals: readonly Proposal[] = []): Books => ({
+  ledger,
+  bank,
+  people: [],
+  proposals,
+});
 
 /** The identifier a proposal to replace the link `replaced` by `movement` gets, and the new link with it. */
 const relinkId = (replaced: string, movement: Movement) =>
@@ -374,9 +379,10 @@ describe("accept-relink-proposed-not-applied: each candidate becomes one proposa
     expect(proposed().proposals[0]?.id).toBe('relink:["first","saldo","00000000-0000-4000-8000-000000000201"]');
   });
 
-  it("changes neither the ledger nor the bank", () => {
+  it("changes neither the ledger, the bank nor the people", () => {
     expect(proposed().ledger).toBe(linked());
     expect(proposed().bank).toBe(bank());
+    expect(proposed().people).toEqual([]);
     expect(bankConfirmation(proposed().ledger, proposed().bank, reimbursed().id)).toBe("to-re-link");
   });
 
@@ -419,7 +425,7 @@ describe("accept-relink-proposed-not-applied: each candidate becomes one proposa
     expect(proposeRelinks(noCandidate)).toBe(noCandidate);
   });
 
-  it("never changes the ledger or the bank, and proposes one replacement for each payment to re-link and each candidate", () => {
+  it("never changes the ledger, the bank or the people, and proposes one replacement for each payment to re-link and each candidate", () => {
     fc.assert(
       fc.property(someOthers(), (others) => {
         const world = worldOf(others);
@@ -432,6 +438,7 @@ describe("accept-relink-proposed-not-applied: each candidate becomes one proposa
 
         expect(after.ledger).toBe(world.ledger);
         expect(after.bank).toBe(world.bank);
+        expect(after.people).toBe(world.people);
         expect(after.proposals).toEqual(expected);
         expect(proposedFor(after.proposals, reimbursed().id)).toEqual(expectedCandidates(others));
       }),

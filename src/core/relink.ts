@@ -60,7 +60,7 @@ export function relinkCandidates(ledger: Ledger, bank: Bank, payment: string): r
 /**
  * Suggests replacing the missing evidence of every payment to re-link by each of its candidates: one proposal for each,
  * holding that single change. A replacement already proposed, in whatever state its proposal is, is not proposed again
- * and its proposal is left as it is. The ledger and the bank stay as they are.
+ * and its proposal is left as it is. The ledger, the bank and the people stay as they are.
  */
 export function proposeRelinks(books: Books): Books {
   const { ledger, bank } = books;

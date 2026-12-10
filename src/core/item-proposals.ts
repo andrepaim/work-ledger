@@ -36,7 +36,7 @@ type Receipt = { readonly total: Centavos; readonly says: string };
  * so a content already proposed, in whatever state its proposal is and for whichever job, is not proposed again and its
  * proposal is left as it is. The item is the reading's alone: its total, its date when read, the receiver's name and
  * tax number when read, the descriptions of its lines or, with no line, the words that say what the document is, and the
- * content read as its evidence. The ledger and the bank stay as they are.
+ * content read as its evidence. The ledger, the bank and the people stay as they are.
  */
 export function proposeItems(
   books: Books,

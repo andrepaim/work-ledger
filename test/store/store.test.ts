@@ -856,6 +856,9 @@ describe("accept-store-round-trip: what is written to the database is read back 
       transaction: fc.nat(5).map((n) => `t${n}`),
     });
     const replaced = fc.record({ evidence, replaces: fc.nat(5).map((n) => `e${n}`) });
+    const someone = fc.nat(2).map((n) => `person${n}`);
+    const identifier = fc.constantFrom(contractorChat, clientChat, clientName, depotName, depotTax);
+    const personName = fc.constantFrom("Pessoa Inventada", "Outra Pessoa Inventada", " ");
     const change: fc.Arbitrary<Change> = fc.oneof(
       payment.map((each) => ({ kind: "record-payment" as const, payment: each })),
       item.map((each) => ({ kind: "record-item" as const, item: each })),
@@ -866,6 +869,12 @@ describe("accept-store-round-trip: what is written to the database is read back 
       assigned.map((each) => ({ kind: "assign-job" as const, ...each })),
       evidence.map((each) => ({ kind: "link-bank-evidence" as const, evidence: each })),
       replaced.map((each) => ({ kind: "relink-bank-evidence" as const, ...each })),
+      fc
+        .record({ id: someone, name: personName, identifiers: fc.array(identifier, { maxLength: 2 }) })
+        .map((person) => ({ kind: "record-person" as const, person })),
+      fc.record({ person: someone, identifier }).map((each) => ({ kind: "add-identifier" as const, ...each })),
+      fc.record({ person: someone, identifier }).map((each) => ({ kind: "remove-identifier" as const, ...each })),
+      fc.record({ person: someone, name: personName }).map((each) => ({ kind: "rename-person" as const, ...each })),
     );
     const changes = fc.array(change, { minLength: 1, maxLength: 3 });
     const proposal = fc.nat(2).map((n) => `q${n}`);
@@ -1113,6 +1122,162 @@ describe("accept-people-kept: people and their identifiers are kept and read bac
 
     expect(() => store.change(dropping)).toThrow("people: a stored row is missing from the new records");
     expect(store.read()).toEqual(before);
+    store.close();
+  });
+});
+
+describe("accept-proposal-people-kept: a proposal that changes the people, and the decision on it, are kept", () => {
+  const masonChat: Identifier = { kind: "chat-sender", source: "wacli", value: "5500000000005@s.whatsapp.net" };
+  const masonTax: Identifier = { kind: "tax-number", value: "00000000022" };
+
+  /**
+   * Who is who after the invented Friday, one change of each kind: a mason recorded by the chat, then given a tax
+   * number; the client's chat, given by mistake, taken away; and the mason renamed.
+   */
+  const whoIsWho: readonly Change[] = [
+    { kind: "record-person", person: { id: "mason", name: "Pedreiro Inventado", identifiers: [masonChat] } },
+    { kind: "add-identifier", person: "mason", identifier: masonTax },
+    { kind: "remove-identifier", person: "client", identifier: clientChat },
+    { kind: "rename-person", person: "mason", name: "Pedreiro Renomeado" },
+  ];
+  const propose = onBooks((books) => suggest(books, { id: "who-is-who", changes: whoIsWho }));
+  const confirm = onBooks((books) => decide(books, click("click-1", "who-is-who", "confirm") as Command));
+
+  /** A database in a new file holding the people of the invented Friday, and its file. */
+  function withPeople(): string {
+    const file = newFile();
+    const store = openStore(file);
+    for (const step of peopleSteps) {
+      expect(store.change(step).ok).toBe(true);
+    }
+    store.close();
+    return file;
+  }
+
+  /** The rows of the people and of their identifiers, as the database holds them. */
+  function tablesOfPeople(file: string) {
+    const database = new Database(file, { readonly: true });
+    const rows = {
+      people: database.prepare("SELECT id, name FROM people ORDER BY position").all(),
+      identifiers: database
+        .prepare("SELECT person, kind, source, value FROM person_identifiers ORDER BY position")
+        .all(),
+    };
+    database.close();
+    return rows;
+  }
+
+  it("reads back a proposal of each kind of change to the people, suggested and then confirmed, after each reopening", () => {
+    const file = withPeople();
+    const store = openStore(file);
+
+    expect(store.change(propose).ok).toBe(true);
+    store.close();
+    const reopened = openStore(file);
+
+    expect(reopened.read().proposals).toEqual([
+      { id: "who-is-who", state: "suggested", version: 1, changes: whoIsWho, decisions: [] },
+    ]);
+    expect(reopened.read().people).toEqual(run(peopleSteps).people);
+    expect(reopened.change(confirm).ok).toBe(true);
+    reopened.close();
+    const again = openStore(file);
+    const expected = run([...peopleSteps, propose, confirm]);
+
+    expect(again.read()).toEqual(expected);
+    expect(again.read().proposals).toEqual([
+      {
+        id: "who-is-who",
+        state: "confirmed",
+        version: 2,
+        changes: whoIsWho,
+        decisions: [click("click-1", "who-is-who", "confirm")],
+      },
+    ]);
+    expect(again.read().people.slice(1, 2)).toEqual([{ id: "client", name: "Cliente Inventado", identifiers: [] }]);
+    expect(again.read().people.at(-1)).toEqual({
+      id: "mason",
+      name: "Pedreiro Renomeado",
+      identifiers: [masonChat, masonTax],
+    });
+    again.close();
+  });
+
+  it("keeps the people a confirmed proposal made in the tables of the people", () => {
+    const file = withPeople();
+    const store = openStore(file);
+    store.change(propose);
+    store.change(confirm);
+    store.close();
+    const { people, identifiers } = tablesOfPeople(file);
+
+    expect(people).toEqual([
+      { id: "contractor", name: "Empreiteiro Inventado" },
+      { id: "client", name: "Cliente Inventado" },
+      { id: "depot", name: "Depósito Exemplo Ltda" },
+      { id: "electrician", name: "Eletricista Inventado" },
+      { id: "mason", name: "Pedreiro Renomeado" },
+    ]);
+    expect(identifiers).toEqual([
+      { person: "contractor", kind: "chat-sender", source: "wacli", value: contractorChat.value },
+      { person: "depot", kind: "tax-number", source: null, value: depotTax.value },
+      { person: "depot", kind: "name", source: null, value: depotName.value },
+      { person: "electrician", kind: "tax-number", source: null, value: "00000000011" },
+      { person: "electrician", kind: "name", source: null, value: clientName.value },
+      { person: "mason", kind: "chat-sender", source: "wacli", value: masonChat.value },
+      { person: "mason", kind: "tax-number", source: null, value: masonTax.value },
+    ]);
+  });
+
+  it("keeps a correction whose own changes are to the people, and the people it left, after a reopening", () => {
+    const file = withPeople();
+    const store = openStore(file);
+    const own = whoIsWho.slice(0, 2);
+    const correct = onBooks((books) =>
+      decide(books, { ...click("click-1", "who-is-who", "correct"), action: "correct", changes: own }),
+    );
+
+    expect(store.change(propose).ok).toBe(true);
+    expect(store.change(correct).ok).toBe(true);
+    store.close();
+    const reopened = openStore(file);
+    const records = reopened.read();
+
+    expect(records).toEqual(run([...peopleSteps, propose, correct]));
+    expect(records.proposals[0]).toMatchObject({ state: "corrected", changes: whoIsWho });
+    expect(records.proposals[0]?.decisions).toEqual([{ ...click("click-1", "who-is-who", "correct"), changes: own }]);
+    expect(records.people.map((person) => [person.id, person.name, person.identifiers.length])).toEqual([
+      ["contractor", "Empreiteiro Inventado", 1],
+      ["client", "Cliente Inventado", 1],
+      ["depot", "Depósito Exemplo Ltda", 2],
+      ["electrician", "Eletricista Inventado", 2],
+      ["mason", "Pedreiro Inventado", 2],
+    ]);
+    reopened.close();
+  });
+
+  it("writes nothing of a confirmation the people refuse, and keeps the proposal to be decided", () => {
+    const file = withPeople();
+    const store = openStore(file);
+    const taken = onBooks((books) =>
+      suggest(books, {
+        id: "who-is-who",
+        changes: [...whoIsWho, { kind: "add-identifier", person: "mason", identifier: depotTax }],
+      }),
+    );
+    store.change(taken);
+    const before = store.read();
+
+    expect(store.change(confirm)).toEqual({
+      ok: false,
+      refusal: {
+        reason: "change-refused",
+        index: 4,
+        refusal: { reason: "identifier-taken", identifier: depotTax, person: "depot" },
+      },
+    });
+    expect(store.read()).toEqual(before);
+    expect(store.read().proposals[0]).toMatchObject({ state: "suggested", version: 1 });
     store.close();
   });
 });
@@ -2580,6 +2745,75 @@ describe("accept-store-migrates: a database made by an earlier version opens int
 
     expect(database.pragma("user_version", { simple: true })).toBe(9);
     database.close();
+  });
+
+  it("accept-proposal-people-kept: reads proposals and a correction kept with changes of the earlier kinds as before, and confirms one", () => {
+    const at = "2026-01-09T18:00:00-03:00";
+    const rows: Inserts = [
+      [
+        "payments (id, payer, receiver, amount, job, origin)",
+        ["instalment", "client", "contractor", 5_000_00, "kitchen", "bank"],
+      ],
+      [
+        "obligations (id, debtor, creditor, amount, job, purpose, item)",
+        ["stage", "client", "contractor", 5_000_00, "kitchen", "contract", null],
+      ],
+      [
+        "proposals (id, state, version, changes)",
+        ["job", "corrected", 2, '[{"kind":"assign-job","payment":"instalment","job":"bathroom"}]'],
+      ],
+      [
+        "decisions (proposal, id, expected_version, author, at, action, changes)",
+        [
+          "job",
+          "click-1",
+          1,
+          "operator",
+          at,
+          "correct",
+          '[{"kind":"assign-job","payment":"instalment","job":"kitchen"}]',
+        ],
+      ],
+      [
+        "proposals (id, state, version, changes)",
+        [
+          "stage",
+          "suggested",
+          1,
+          '[{"kind":"allocate","allocation":{"id":"instalment-to-stage","payment":"instalment","obligation":"stage","amount":500000}}]',
+        ],
+      ],
+    ];
+    const store = openStore(made(migrations.length, rows));
+    const toStage = allocation(paid("instalment", 5000), stage(), 5000);
+
+    expect(store.read().proposals).toEqual([
+      {
+        id: "job",
+        state: "corrected",
+        version: 2,
+        changes: [{ kind: "assign-job", payment: "instalment", job: "bathroom" }],
+        decisions: [
+          {
+            ...click("click-1", "job", "correct"),
+            changes: [{ kind: "assign-job", payment: "instalment", job: "kitchen" }],
+          },
+        ],
+      },
+      {
+        id: "stage",
+        state: "suggested",
+        version: 1,
+        changes: [{ kind: "allocate", allocation: toStage }],
+        decisions: [],
+      },
+    ]);
+    expect(store.change(onBooks((books) => decide(books, click("click-2", "stage", "confirm") as Command))).ok).toBe(
+      true,
+    );
+    expect(store.read().ledger.allocations).toEqual([toStage]);
+    expect(store.read().people).toEqual([]);
+    store.close();
   });
 
   it("gives a migrated database the same schema as a new one", () => {

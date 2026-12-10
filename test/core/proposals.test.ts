@@ -3,12 +3,24 @@ import { describe, expect, it } from "vitest";
 import { emptyBank, type Movement, recordImport } from "../../src/core/bank.ts";
 import { bankConfirmation } from "../../src/core/evidence.ts";
 import { available, type BankEvidence, emptyLedger, openBalance } from "../../src/core/ledger.ts";
+import { type Outcome, refused } from "../../src/core/outcome.ts";
+import {
+  addIdentifier,
+  type Identifier,
+  type People,
+  type PeopleRefusal,
+  type Person,
+  recordPerson,
+  removeIdentifier,
+  renamePerson,
+} from "../../src/core/people.ts";
 import {
   type Action,
   type Books,
   type Change,
   type Command,
   decide,
+  type PeopleChange,
   type ProposalState,
   proposalChart,
   suggest,
@@ -48,10 +60,22 @@ const start = perTest(
   (): Books => ({
     ledger: ledgerOf([transfer()], [gravel(), sand()], [], [gravelReceipt(), sandReceipt()]),
     bank: emptyBank,
+    people: [],
     proposals: [],
   }),
 );
 const suggested = perTest(() => accepted(suggest(start(), { id: "covers-both", changes: coversBoth() })));
+
+// The invented people the business deals with, and the ways they appear: a chat sender as wacli writes one, the key of
+// an invented name and invented tax numbers.
+
+const contractorChat: Identifier = { kind: "chat-sender", source: "wacli", value: "5500000000001@s.whatsapp.net" };
+const clientChat: Identifier = { kind: "chat-sender", source: "wacli", value: "5500000000009@s.whatsapp.net" };
+const depotName: Identifier = { kind: "name", value: "deposito exemplo" };
+const depotTax: Identifier = { kind: "tax-number", value: "00000000000191" };
+const clientTax: Identifier = { kind: "tax-number", value: "00000000011" };
+const contractor: Person = { id: "contractor", name: "Empreiteiro Inventado", identifiers: [contractorChat] };
+const depot: Person = { id: "depot", name: "Depósito Exemplo Ltda", identifiers: [depotTax] };
 
 function command(id: string, action: Action, expectedVersion = 1, changes = coversGravelOnly()): Command {
   const base = { id, proposal: "covers-both", expectedVersion, author: "operator", at: "2026-01-09T18:00:00-03:00" };
@@ -265,13 +289,28 @@ describe("accept-confirm-idempotent: confirming the same proposal twice leaves o
 
   it("keeps the earlier decisions when every accepted command of any run is sent again", () => {
     const actions = fc.constantFrom<Action>("confirm", "correct", "reject", "defer");
-    const attempt = fc.record({ action: actions, expectedVersion: fc.integer({ min: 1, max: 3 }) });
+    const attempt = fc.record({
+      action: actions,
+      expectedVersion: fc.integer({ min: 1, max: 3 }),
+      correction: fc.nat(2),
+    });
+    /** What a correction may carry: an allocation; a person; or a person and an identifier the people refuse. */
+    const corrections = (): readonly (readonly Change[])[] => [
+      coversGravelOnly(),
+      [{ kind: "record-person", person: depot }],
+      [
+        { kind: "record-person", person: depot },
+        { kind: "add-identifier", person: "contractor", identifier: depotTax },
+      ],
+    ];
 
     fc.assert(
       fc.property(fc.array(attempt, { maxLength: 8 }), (attempts) => {
-        const commands = attempts.map((each, index) => command(`click-${index}`, each.action, each.expectedVersion));
+        const commands = attempts.map((each, index) =>
+          command(`click-${index}`, each.action, each.expectedVersion, corrections()[each.correction]),
+        );
         const taken: Command[] = [];
-        let books = suggested();
+        let books: Books = { ...suggested(), people: [contractor] };
         for (const each of commands) {
           const outcome = decide(books, each);
           if (outcome.ok) {
@@ -479,7 +518,7 @@ describe("accept-item-by-proposal: a proposal records an item, alone or with wha
     bought("cement-receipt", 150, { description: "Cimento 50 kg", day: "2026-01-08", evidence: [hashOf(4)] }),
   );
   const forCement = perTest(() => owed("cement", 150, { purpose: { kind: "reimbursement", item: "cement-receipt" } }));
-  const empty = perTest((): Books => ({ ledger: emptyLedger, bank: emptyBank, proposals: [] }));
+  const empty = perTest((): Books => ({ ledger: emptyLedger, bank: emptyBank, people: [], proposals: [] }));
   const proposing = (books: Books, changes: readonly Change[]) =>
     accepted(suggest(books, { id: "covers-both", changes }));
   const confirmed = (books: Books) => decide(books, command("click-1", "confirm"));
@@ -551,5 +590,257 @@ describe("accept-item-by-proposal: a proposal records an item, alone or with wha
     );
 
     expect(books.ledger.items).toEqual([fixed]);
+  });
+});
+
+// The people of the invented Friday are decided like everything else: a proposal says who is who, and only a person's
+// decision changes the people.
+
+/** The start of the invented Friday, with the contractor and the depot known by the identifiers they appear under. */
+const known = perTest((): Books => ({ ...start(), people: [contractor, depot] }));
+const client: Person = { id: "client", name: "Cliente Inventado", identifiers: [clientChat] };
+
+/** The books with a proposal of `changes` suggested under `id`. */
+const proposedIn = (books: Books, changes: readonly Change[], id = "who-is-who") =>
+  accepted(suggest(books, { id, changes }));
+
+/** A decision on the proposal `id` at version 1, a correction carrying `changes`. */
+const deciding = (books: Books, action: Action, id = "who-is-who", changes?: readonly Change[]) =>
+  decide(books, { ...command(`${action}-${id}`, action, 1, changes), proposal: id });
+
+/** The refusal of a decision whose change at `index` was refused, and why. */
+const changeRefused = (index: number, refusal: unknown) => ({
+  ok: false,
+  refusal: { reason: "change-refused", index, refusal },
+});
+
+describe("accept-proposal-changes-people: a confirmed proposal changes the people in order, together with the ledger", () => {
+  it("records a person and then gives them one more identifier, and changes nothing until it is confirmed", () => {
+    const suggestion = proposedIn(start(), [
+      { kind: "record-person", person: depot },
+      { kind: "add-identifier", person: "depot", identifier: depotName },
+    ]);
+    const books = accepted(deciding(suggestion, "confirm"));
+
+    expect(suggestion.people).toBe(start().people);
+    expect(books.people).toEqual([{ ...depot, identifiers: [depotTax, depotName] }]);
+    expect(books.ledger).toBe(start().ledger);
+    expect(only(books)).toMatchObject({ state: "confirmed", version: 2 });
+  });
+
+  it("takes an identifier given by mistake away and gives it to its holder, the second change seeing the first", () => {
+    const mistaken: Books = {
+      ...start(),
+      people: [{ ...contractor, identifiers: [contractorChat, depotName] }, depot],
+    };
+    const moving: readonly Change[] = [
+      { kind: "remove-identifier", person: "contractor", identifier: depotName },
+      { kind: "add-identifier", person: "depot", identifier: depotName },
+    ];
+
+    expect(accepted(deciding(proposedIn(mistaken, moving), "confirm")).people).toEqual([
+      contractor,
+      { ...depot, identifiers: [depotTax, depotName] },
+    ]);
+    expect(deciding(proposedIn(mistaken, [...moving].reverse()), "confirm")).toEqual(
+      changeRefused(0, { reason: "identifier-taken", identifier: depotName, person: "contractor" }),
+    );
+  });
+
+  it("renames a person, who keeps their identifiers", () => {
+    const renaming: Change = { kind: "rename-person", person: "depot", name: "Depósito Inventado" };
+
+    expect(accepted(deciding(proposedIn(known(), [renaming]), "confirm")).people).toEqual([
+      contractor,
+      { ...depot, name: "Depósito Inventado" },
+    ]);
+  });
+
+  it("records a payment, a person and the payment's job in one decision, each change seeing those before it", () => {
+    const cash = paid("cash", 250, { job: undefined, origin: "statement" });
+    const books = accepted(
+      deciding(
+        proposedIn(known(), [
+          { kind: "record-payment", payment: cash },
+          { kind: "record-person", person: client },
+          { kind: "assign-job", payment: "cash", job: "kitchen" },
+          { kind: "add-identifier", person: "client", identifier: clientTax },
+        ]),
+        "confirm",
+      ),
+    );
+
+    expect(books.ledger.payments).toEqual([transfer(), { ...cash, job: "kitchen" }]);
+    expect(books.people).toEqual([contractor, depot, { ...client, identifiers: [clientChat, clientTax] }]);
+    expect(books.bank).toBe(known().bank);
+  });
+
+  it.each(["reject", "defer"] as const)("changes neither the ledger nor the people on a decision to %s", (action) => {
+    const suggestion = proposedIn(known(), [
+      { kind: "record-payment", payment: paid("cash", 250) },
+      { kind: "rename-person", person: "depot", name: "Outro Nome" },
+    ]);
+    const books = accepted(deciding(suggestion, action));
+
+    expect(books.ledger).toBe(suggestion.ledger);
+    expect(books.people).toBe(suggestion.people);
+    expect(only(books).decisions).toHaveLength(1);
+  });
+
+  it("applies a correction's own changes to the people, in order, in place of the suggested ones", () => {
+    const suggested: readonly Change[] = [{ kind: "rename-person", person: "depot", name: "Nome Sugerido" }];
+    const books = accepted(
+      deciding(proposedIn(known(), suggested), "correct", "who-is-who", [
+        { kind: "record-person", person: { ...client, identifiers: [] } },
+        { kind: "add-identifier", person: "client", identifier: clientTax },
+      ]),
+    );
+
+    expect(books.people).toEqual([contractor, depot, { ...client, identifiers: [clientTax] }]);
+    expect(only(books)).toMatchObject({ state: "corrected", changes: suggested });
+  });
+
+  /** The people as the core's function for `change` makes them, or why not. */
+  function madeBy(people: People, change: PeopleChange): Outcome<People, PeopleRefusal> {
+    switch (change.kind) {
+      case "record-person":
+        return recordPerson(people, change.person);
+      case "add-identifier":
+        return addIdentifier(people, change.person, change.identifier);
+      case "remove-identifier":
+        return removeIdentifier(people, change.person, change.identifier);
+      case "rename-person":
+        return renamePerson(people, change.person, change.name);
+    }
+  }
+
+  /** The people after each change in turn, or the first change refused, by its index, and why. */
+  function inOrder(
+    people: People,
+    changes: readonly PeopleChange[],
+  ): Outcome<People, { readonly index: number; readonly refusal: PeopleRefusal }> {
+    let current = people;
+    for (const [index, change] of changes.entries()) {
+      const outcome = madeBy(current, change);
+      if (!outcome.ok) {
+        return refused({ index, refusal: outcome.refusal });
+      }
+      current = outcome.value;
+    }
+    return { ok: true, value: current };
+  }
+
+  it("gives exactly the people the core's functions give in order, or is refused at the first change they refuse", () => {
+    const ids = fc.constantFrom("contractor", "depot", "client");
+    const identifier = fc.constantFrom<Identifier>(contractorChat, clientChat, depotName, depotTax, {
+      kind: "name",
+      value: "Not A Key",
+    });
+    const name = fc.constantFrom("Pessoa Inventada", " ");
+    const change: fc.Arbitrary<PeopleChange> = fc.oneof(
+      fc
+        .record({ id: ids, name, identifiers: fc.array(identifier, { maxLength: 2 }) })
+        .map((person) => ({ kind: "record-person" as const, person })),
+      fc.record({
+        kind: fc.constantFrom("add-identifier" as const, "remove-identifier" as const),
+        person: ids,
+        identifier,
+      }),
+      fc.record({ kind: fc.constant("rename-person" as const), person: ids, name }),
+    );
+
+    fc.assert(
+      fc.property(fc.array(change, { minLength: 1, maxLength: 5 }), (changes) => {
+        const books = proposedIn(known(), changes);
+        const expected = inOrder(books.people, changes);
+        const outcome = deciding(books, "confirm");
+
+        if (expected.ok) {
+          expect(accepted(outcome).people).toEqual(expected.value);
+          expect(accepted(outcome).ledger).toBe(books.ledger);
+        } else {
+          expect(outcome).toEqual(changeRefused(expected.refusal.index, expected.refusal.refusal));
+        }
+      }),
+    );
+  });
+});
+
+describe("accept-proposal-people-whole-or-none: a change refused by the ledger or the people refuses the whole decision", () => {
+  it("refuses giving an identifier someone else holds by then, naming the change and the holder, and changes nothing", () => {
+    const both = proposedIn(
+      proposedIn(known(), [{ kind: "add-identifier", person: "depot", identifier: depotName }], "to-depot"),
+      [
+        { kind: "rename-person", person: "contractor", name: "Empreiteiro Renomeado" },
+        { kind: "add-identifier", person: "contractor", identifier: depotName },
+      ],
+      "to-contractor",
+    );
+    const books = accepted(deciding(both, "confirm", "to-depot"));
+    const before = structuredClone(books);
+
+    expect(deciding(books, "confirm", "to-contractor")).toEqual(
+      changeRefused(1, { reason: "identifier-taken", identifier: depotName, person: "depot" }),
+    );
+    expect(books).toEqual(before);
+
+    const rejected = accepted(deciding(books, "reject", "to-contractor"));
+
+    expect(rejected.people).toBe(books.people);
+    expect(rejected.ledger).toBe(books.ledger);
+    expect(rejected.proposals.map((each) => [each.id, each.state, each.version])).toEqual([
+      ["to-depot", "confirmed", 2],
+      ["to-contractor", "rejected", 2],
+    ]);
+  });
+
+  it("refuses a payment and a person whose identifier the depot holds whole, so the payment is not recorded", () => {
+    const books = proposedIn(known(), [
+      { kind: "record-payment", payment: paid("cash", 250) },
+      { kind: "record-person", person: { ...client, identifiers: [clientChat, depotTax] } },
+    ]);
+    const before = structuredClone(books);
+
+    expect(deciding(books, "confirm")).toEqual(
+      changeRefused(1, { reason: "identifier-taken", identifier: depotTax, person: "depot" }),
+    );
+    expect(books).toEqual(before);
+
+    const corrected = accepted(
+      deciding(books, "correct", "who-is-who", [{ kind: "record-payment", payment: paid("cash", 250) }]),
+    );
+
+    expect(corrected.ledger.payments).toEqual([transfer(), paid("cash", 250)]);
+    expect(corrected.people).toBe(books.people);
+  });
+
+  it("refuses a person and the allocations of the transfer whole when the ledger refuses one", () => {
+    const books = proposedIn(known(), [
+      { kind: "record-person", person: client },
+      { kind: "allocate", allocation: allocation(transfer(), gravel(), 480) },
+      { kind: "allocate", allocation: allocation(transfer(), sand(), 320.01) },
+    ]);
+
+    expect(deciding(books, "confirm")).toEqual(
+      changeRefused(2, { reason: "exceeds-available", available: reais(320) }),
+    );
+  });
+
+  it("refuses a correction whose own changes the people refuse, naming the change and why", () => {
+    const suggestion = proposedIn(known(), [{ kind: "rename-person", person: "depot", name: "Nome Sugerido" }]);
+    const removedTwice: readonly Change[] = [
+      { kind: "remove-identifier", person: "depot", identifier: depotTax },
+      { kind: "remove-identifier", person: "depot", identifier: depotTax },
+    ];
+
+    expect(deciding(suggestion, "correct", "who-is-who", removedTwice)).toEqual(
+      changeRefused(1, { reason: "identifier-not-held", identifier: depotTax, person: "depot" }),
+    );
+    expect(
+      deciding(suggestion, "correct", "who-is-who", [{ kind: "rename-person", person: "client", name: "Cliente" }]),
+    ).toEqual(changeRefused(0, { reason: "unknown-person", person: "client" }));
+    expect(
+      deciding(suggestion, "correct", "who-is-who", [{ kind: "record-person", person: { ...depot, identifiers: [] } }]),
+    ).toEqual(changeRefused(0, { reason: "repeated-person", person: "depot" }));
   });
 });
