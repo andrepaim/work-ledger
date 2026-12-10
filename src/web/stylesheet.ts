@@ -6,8 +6,8 @@ import { fontFaces, fontPath } from "./fonts.ts";
 /** The stylesheet: the tokens, a rule for each font the application knows, then the pages' rules. */
 export function stylesheet(): string {
   return (
-    `${tokens()}${fontRules()}${base()}${shell()}${surfaces()}${documents()}${money()}${home()}${review()}` +
-    `${narrow()}`
+    `${tokens()}${fontRules()}${base()}${shell()}${surfaces()}${documents()}${money()}${jobs()}${home()}` +
+    `${review()}${narrow()}`
   );
 }
 
@@ -321,6 +321,25 @@ tfoot tr:last-child td { border-bottom: 0; }
 }
 
 /**
+ * The jobs: in the list, a job's line under its name, muted; on a job's page, the section of the receipts under its own
+ * heading, its figure in the first column of the figures' grid, the line of what waits and the table ruled as the
+ * money page's, a link to each document of an item kept on one line.
+ */
+function jobs(): string {
+  return `
+.rows .job { display: grid; gap: 2px; min-width: 0; }
+.rows .sub { font-size: 13px; font-weight: 400; color: var(--ink-2); }
+.job-items { display: grid; gap: 16px; min-width: 0; margin-top: 32px; }
+h1 + .job-items { margin-top: 0; }
+.section-title { font-size: 18px; line-height: 1.3; }
+.job-items .figure { margin: 4px 0 2px; }
+.job-items .line { margin: 0; }
+table.items td.desc, table.items td.who { overflow-wrap: anywhere; }
+table.items td.docs a { white-space: nowrap; }
+`;
+}
+
+/**
  * Hoje: the day in words under the title; the two figures, each a sheet that is a link, with a hover and a focus; and
  * two columns, one below 1100 px, of sheets with a head: what waits by kind, the sources and the latest movements.
  */
@@ -463,13 +482,15 @@ function review(): string {
 .done-line a:hover { color: #fff; }
 .done-line a:focus-visible { outline-color: #9FD8C1; }
 .done-line form { margin-left: auto; }
+.done-line .to-job { color: #fff; font-weight: 600; }
 .done-line .btn {
   min-height: 32px; padding: 0 12px; border-color: rgba(255, 255, 255, .45); background: transparent; color: #fff;
   font-weight: 600;
 }
 .done-line .btn:hover { background: rgba(255, 255, 255, .12); border-color: rgba(255, 255, 255, .45); }
 .done-line .btn:focus-visible { outline-color: #9FD8C1; }
-.q-detail .undo, .q-detail .undo-none { margin: -16px 0 0; }
+.q-detail .undo, .q-detail .undo-none, .q-detail .to-job-line { margin: -16px 0 0; }
+.to-job-line { font-size: 14px; font-weight: 500; }
 .undo-none { font-size: 14px; color: var(--ink-2); }
 .q-detail .question { font-size: 22px; line-height: 1.3; overflow-wrap: anywhere; }
 .q-section { display: grid; gap: 12px; min-width: 0; }
@@ -586,6 +607,26 @@ function narrow(): string {
   }
   table.money tfoot td:first-child { flex-basis: 100%; }
   table.money .word { display: inline; font-weight: 400; color: var(--ink-2); }
+  table.items, table.items tbody, table.items tfoot { display: block; min-width: 0; }
+  table.items thead {
+    position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+  }
+  table.items tbody tr {
+    display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 4px 12px; padding: 12px 16px;
+    grid-template-areas: "desc desc amount" "date who who" "docs docs docs"; border-bottom: 1px solid var(--rule);
+  }
+  table.items tbody tr:last-child { border-bottom: 0; }
+  table.items td { display: block; height: auto; min-width: 0; padding: 0; border: 0; }
+  table.items td:empty, table.items td .muted { display: none; }
+  table.items td.desc { grid-area: desc; }
+  table.items td.num { grid-area: amount; white-space: nowrap; text-align: right; }
+  table.items td.date { grid-area: date; font-size: 12px; }
+  table.items td.who { grid-area: who; font-size: 12px; color: var(--ink-2); }
+  table.items td.docs { grid-area: docs; font-size: 13px; }
+  table.items tfoot tr {
+    display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 16px; padding: 12px 16px;
+    border-top: 1px solid var(--rule-strong); background: var(--sheet-2); font-weight: 600;
+  }
   .rows a { padding: 8px 16px; }
   .figure-link { padding: 16px; }
   .sheet-head, .lead-line { padding-left: 16px; padding-right: 16px; }

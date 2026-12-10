@@ -369,12 +369,12 @@ describe("accept-file-served-by-content: the application sends a kept file as it
     );
   });
 
-  it("serves the documents without a business, and no summary", async () => {
+  it("serves the documents and the list of jobs without a business", async () => {
     const { store } = keptFriday();
     const running = await serving(store);
 
     expect(await ask(`${running.url}documentos`)).toMatchObject({ status: 200 });
-    expect((await ask(`${running.url}obras`)).body).toContain("Nenhum negócio foi informado");
+    expect((await ask(`${running.url}obras`)).body).toContain('<p class="sheet empty">Nenhuma obra ainda.</p>');
   });
 });
 
@@ -614,9 +614,29 @@ describe("accept-decide-answers: after a decision the browser goes on to the nex
     expect(next.status).toBe(200);
     expect(mainOf(next.body)).toContain(
       `<div class="done-line" role="status"><span>Decidido: Registrar.</span> <a href="/conferir/` +
-        `${encodeURIComponent(ids.gravel)}?tipo=itens">Registrar este recibo de R$ 480,00 em cozinha?</a>` +
+        `${encodeURIComponent(ids.gravel)}?tipo=itens">Registrar este recibo de R$ 480,00 em cozinha?</a> ` +
+        '<a class="to-job" href="/obras/cozinha">Ver na obra</a>' +
         `<form class="undo" method="post" action="/conferir/${encodeURIComponent(ids.gravel)}?tipo=itens">`,
     );
+  });
+
+  it("accept-item-seen-in-job: shows a confirmed item in its job's page, linked from the line of what was decided, and takes it out once undone", async () => {
+    const { own } = await deciding();
+
+    expect((await ask(`${own}/obras/cozinha`)).status).toBe(404);
+    await send(own, ids.gravel);
+    const job = mainOf((await ask(`${own}/obras/cozinha`)).body);
+
+    expect(job).toContain('<p class="count">1 recibo</p>');
+    expect(job).toContain(
+      '<td class="desc" role="cell">Brita 2 m³</td><td class="num" role="cell"><span class="amt"><span class="cur">R$ ' +
+        `</span>480,00</span></td><td class="docs" role="cell"><a href="/documentos/${contents.gravel}">Ver documento` +
+        "</a></td>",
+    );
+    expect(job).toContain("1 recibo lido desta obra espera sua decisão.");
+    await send(own, ids.gravel, { fields: { versao: "2", pedido: "pedido-2", acao: "desfazer" } });
+
+    expect((await ask(`${own}/obras/cozinha`)).status).toBe(404);
   });
 
   it.each([

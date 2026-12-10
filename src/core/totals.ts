@@ -1,6 +1,7 @@
 import {
   activeAllocations,
   available,
+  type Item,
   type Ledger,
   netAmount,
   openBalance,
@@ -73,8 +74,28 @@ function flow(ledger: Ledger, payments: readonly Payment[]): Flow {
   };
 }
 
-/** The jobs the ledger knows, each once, in the order it first appears among the payments and then the obligations. */
+/**
+ * The jobs the ledger knows, each once, in the order it first appears among the payments, then the obligations, then
+ * the items.
+ */
 export function jobs(ledger: Ledger): readonly string[] {
-  const named = [...ledger.payments, ...ledger.obligations].flatMap((entry) => entry.job ?? []);
+  const named = [...ledger.payments, ...ledger.obligations, ...ledger.items].flatMap((entry) => entry.job ?? []);
   return [...new Set(named)];
+}
+
+/** The items recorded for one job, as its page lists them, and what they add up to. */
+export type JobItems = { readonly items: readonly Item[]; readonly total: Centavos };
+
+/**
+ * The items of the ledger whose job is `job`: the most recent day first and those with no day after them, items of the
+ * same day, and those with none, in the order they are kept; and their sum. An item says nothing about who paid for it.
+ */
+export function jobItems(ledger: Ledger, job: string): JobItems {
+  const ofJob = ledger.items.filter((item) => item.job === job);
+  // A day is `YYYY-MM-DD`, so the order of its text is the order of the days; no day is the empty text, which comes
+  // before every day, and so after them once the order is reversed.
+  const dayOf = (item: Item) => item.day ?? "";
+  const days = [...new Set(ofJob.map(dayOf))].toSorted().toReversed();
+  const items = days.flatMap((day) => ofJob.filter((item) => dayOf(item) === day));
+  return { items, total: sum(items.map((item) => item.amount)) };
 }

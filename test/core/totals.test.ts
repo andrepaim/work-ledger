@@ -10,7 +10,7 @@ import {
   withdraw,
 } from "../../src/core/ledger.ts";
 import { centavos, sum } from "../../src/core/money.ts";
-import { type Flow, jobs, jobTotals } from "../../src/core/totals.ts";
+import { type Flow, jobItems, jobs, jobTotals } from "../../src/core/totals.ts";
 import { perTest } from "../per-test.ts";
 import { hashOf } from "./conversation-support.ts";
 import { accepted, allocation, bought, gravelReceipt, ledgerOf, owed, paid, reais, sandReceipt } from "./support.ts";
@@ -421,7 +421,7 @@ describe("accept-item-proves-no-payment: a receipt recorded as an item is no pay
   });
 });
 
-describe("the jobs of a ledger", () => {
+describe("accept-jobs-from-items: the jobs of a ledger", () => {
   it("lists each job once, in the order it first appears among payments and then obligations", () => {
     const ledger = ledgerOf(
       [paid("a", 1, { job: "bathroom" }), paid("b", 1, { job: undefined }), paid("c", 1)],
@@ -435,9 +435,122 @@ describe("the jobs of a ledger", () => {
     expect(jobs(ledgerOf([], []))).toEqual([]);
   });
 
-  it("lists no job that only an item names", () => {
-    expect(jobs(ledgerOf([paid("a", 1)], [], [], [bought("tiles-receipt", 60, { job: "bathroom" })]))).toEqual([
+  it("lists after them the jobs only an item names, in the order the items are kept, each once", () => {
+    const items = [
+      bought("tiles-receipt", 60, { job: "bathroom" }),
+      bought("paint-receipt", 30, { job: "porch" }),
+      bought("sand-receipt", 20, { job: "roof" }),
+      bought("lime-receipt", 10, { job: "porch" }),
+      bought("nails-receipt", 5),
+    ];
+
+    expect(jobs(ledgerOf([paid("a", 1)], [owed("b", 1, { job: "garden" })], [], items))).toEqual([
       "kitchen",
+      "garden",
+      "bathroom",
+      "porch",
+      "roof",
     ]);
+    expect(jobs(ledgerOf([], [], [], items))).toEqual(["bathroom", "porch", "roof", "kitchen"]);
+  });
+
+  it("lists exactly the jobs any payment, obligation or item names, each once", () => {
+    const job = fc.constantFrom("kitchen", "bathroom", "garden", "roof");
+    const ledgers = fc
+      .record({
+        payments: fc.array(fc.option(job, { nil: undefined }), { maxLength: 4 }),
+        obligations: fc.array(job, { maxLength: 4 }),
+        items: fc.array(job, { maxLength: 4 }),
+      })
+      .map(({ payments, obligations, items }) =>
+        ledgerOf(
+          payments.map((each, index) => paid(`p${index}`, 1, { job: each })),
+          obligations.map((each, index) => owed(`o${index}`, 1, { job: each })),
+          [],
+          items.map((each, index) => bought(`i${index}`, 1, { job: each })),
+        ),
+      );
+
+    fc.assert(
+      fc.property(ledgers, (ledger) => {
+        const named = [...ledger.payments, ...ledger.obligations, ...ledger.items].flatMap((each) => each.job ?? []);
+
+        expect(jobs(ledger).toSorted()).toEqual([...new Set(named)].toSorted());
+      }),
+    );
+  });
+});
+
+describe("accept-job-items: the items of a job, the most recent day first", () => {
+  it("lists the job's items by day, the most recent first, those with no day last, each day's in the order kept, and adds them up", () => {
+    const items = [
+      bought("a", 10, { day: "2026-01-08" }),
+      bought("b", 20),
+      bought("c", 30, { day: "2026-01-14" }),
+      bought("elsewhere", 40, { job: "bathroom", day: "2026-01-20" }),
+      bought("d", 50, { day: "2026-01-08" }),
+      bought("e", 60),
+      bought("f", 70, { day: "2025-12-31" }),
+    ];
+    const listed = jobItems(ledgerOf([], [], [], items), "kitchen");
+
+    expect(listed.items.map((each) => each.id)).toEqual(["c", "a", "d", "f", "b", "e"]);
+    expect(listed.total).toBe(reais(240));
+  });
+
+  it("lists none, adding up to zero, for a job with no item and for a job the ledger does not know", () => {
+    const ledger = ledgerOf([paid("a", 1)], [], [], [bought("tiles", 60, { job: "bathroom" })]);
+
+    expect(jobItems(ledger, "kitchen")).toEqual({ items: [], total: reais(0) });
+    expect(jobItems(ledger, "garden")).toEqual({ items: [], total: reais(0) });
+  });
+
+  const someItems = fc
+    .array(
+      fc.record({
+        job: fc.constantFrom("kitchen", "bathroom"),
+        amount: fc.integer({ min: 1, max: 500_00 }),
+        day: fc.option(fc.constantFrom("2025-12-31", "2026-01-08", "2026-01-14", "2026-02-01"), { nil: undefined }),
+      }),
+      { maxLength: 12 },
+    )
+    .map((drawn) =>
+      ledgerOf(
+        [],
+        [],
+        [],
+        drawn.map(({ job, amount, day }, index) => bought(`i${index}`, amount / 100, { job, day })),
+      ),
+    );
+
+  it("lists exactly the ledger's items of the job, each once, and gives their sum as the total", () => {
+    fc.assert(
+      fc.property(someItems, fc.constantFrom("kitchen", "bathroom", "garden"), (ledger, job) => {
+        const ofJob = ledger.items.filter((each) => each.job === job);
+        const listed = jobItems(ledger, job);
+
+        expect(listed.items.toSorted((a, b) => a.id.localeCompare(b.id))).toEqual(
+          ofJob.toSorted((a, b) => a.id.localeCompare(b.id)),
+        );
+        expect(listed.total).toBe(sum(ofJob.map((each) => each.amount)));
+      }),
+    );
+  });
+
+  it("puts a more recent day before an older one, a day before none, and keeps the order kept otherwise", () => {
+    fc.assert(
+      fc.property(someItems, fc.constantFrom("kitchen", "bathroom"), (ledger, job) => {
+        const listed = jobItems(ledger, job).items;
+        const kept = (id: string) => ledger.items.findIndex((each) => each.id === id);
+        for (const [earlier, later] of listed.slice(1).map((each, index) => [listed[index], each] as const)) {
+          const [before, after] = [earlier?.day ?? "", later.day ?? ""];
+
+          expect(before >= after).toBe(true);
+          if (before === after) {
+            expect(kept(earlier?.id ?? "")).toBeLessThan(kept(later.id));
+          }
+        }
+      }),
+    );
   });
 });

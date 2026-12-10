@@ -16,9 +16,9 @@ export type Running = {
 };
 
 /**
- * What `serve` serves: the business whose view a job's summary shows, when one is named; the port; how to read a kept
- * file by its hash, without which no file is found; the fonts, read once by the program that starts it, without
- * which no font is found and the pages show the fonts of the system; the clock, read once for each request, by
+ * What `serve` serves: the business whose view of the money a job's page shows, when one is named; the port; how to
+ * read a kept file by its hash, without which no file is found; the fonts, read once by the program that starts it,
+ * without which no font is found and the pages show the fonts of the system; the clock, read once for each request, by
  * default the machine's; and the secret of this run, which the forms of its pages carry and a decision must bring
  * back, by default 32 random bytes made as it starts, written in hexadecimal: a test fixes it.
  */

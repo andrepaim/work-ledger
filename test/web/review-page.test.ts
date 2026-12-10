@@ -1070,6 +1070,9 @@ const restingOnGravel = (records: Records): Records => ({
 
 const gravelQuestion = `Registrar este recibo de R$${nbsp}480,00 em cozinha?`;
 
+/** The link from a confirmed item of the kitchen to the kitchen's page. */
+const seenInJob = '<a class="to-job" href="/obras/cozinha">Ver na obra</a>';
+
 describe("accept-undo-from-screen: the line of what was decided, and a decided proposal's page, offer Desfazer when the engine allows it", () => {
   it("ends the line of a confirmation, a rejection and a leaving for later with the form that undoes it, at the version now, keeping the filter", async () => {
     for (const [action, said] of [
@@ -1080,9 +1083,10 @@ describe("accept-undo-from-screen: the line of what was decided, and a decided p
       const records = takenOn(queue(), proposals.gravel.id, action);
       const href = at(proposals.gravel.id, "?tipo=itens");
       const done = keptOf(records, proposals.gravel.id);
+      const toJob = action === "confirm" ? ` ${seenInJob}` : "";
 
       expect(await mainAt(`/conferir?tipo=itens&feito=${encodeURIComponent(proposals.gravel.id)}`, records)).toContain(
-        doneLine(said, href, gravelQuestion, undoFormOf(done, href)),
+        doneLine(said, href, gravelQuestion, `${toJob}${undoFormOf(done, href)}`),
       );
     }
   });
@@ -1091,7 +1095,7 @@ describe("accept-undo-from-screen: the line of what was decided, and a decided p
     const records = restingOnGravel(takenOn(queue(), proposals.gravel.id, "confirm"));
 
     expect(await mainAt(`/conferir?feito=${encodeURIComponent(proposals.gravel.id)}`, records)).toContain(
-      doneLine("Decidido: Registrar.", at(proposals.gravel.id), gravelQuestion),
+      doneLine("Decidido: Registrar.", at(proposals.gravel.id), gravelQuestion, ` ${seenInJob}`),
     );
   });
 

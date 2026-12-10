@@ -1,7 +1,7 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import type { Change, Proposal, ProposalState } from "../../src/core/proposals.ts";
-import { waitingByKind, waitingKindOf, waitingKinds, waits } from "../../src/core/waiting.ts";
+import { waitingByKind, waitingItemsFor, waitingKindOf, waitingKinds, waits } from "../../src/core/waiting.ts";
 import { allocation, bought, owed, paid, reais } from "./support.ts";
 
 // Proposals as the store keeps them, each made of invented changes: their kinds are all that is read here, so the
@@ -152,5 +152,41 @@ describe("accept-home-waiting: what waits for a decision, counted by kind", () =
         }
       }),
     );
+  });
+});
+
+describe("accept-job-waiting-items: how many proposals of an item of a job wait for a decision", () => {
+  /** A proposal in `state` that records an item of each job of `jobs`, in that order, then the changes of `more`. */
+  const itemsOf = (id: string, jobs: readonly string[], state: ProposalState = "suggested", more: Change[] = []) => ({
+    ...proposal([], state, id),
+    changes: [
+      ...jobs.map((job, index): Change => ({ kind: "record-item", item: bought(`${id}-${index}`, 10, { job }) })),
+      ...more,
+    ],
+  });
+
+  it("counts each proposal that waits, suggested or left pending, with an item of the job among its changes, once", () => {
+    const proposals = [
+      itemsOf("a", ["kitchen"]),
+      itemsOf("b", ["kitchen"], "pending"),
+      itemsOf("c", ["bathroom", "kitchen", "kitchen"]),
+      itemsOf("d", ["bathroom"]),
+      itemsOf("e", ["kitchen"], "suggested", [changesByKind().allocate]),
+      proposal(["assign-job"], "suggested", "f"),
+    ];
+
+    expect(waitingItemsFor(proposals, "kitchen")).toBe(4);
+    expect(waitingItemsFor(proposals, "bathroom")).toBe(2);
+    expect(waitingItemsFor(proposals, "garden")).toBe(0);
+    expect(waitingItemsFor([], "kitchen")).toBe(0);
+  });
+
+  it("counts no proposal decided, confirmed, corrected or rejected", () => {
+    const decided = (["confirmed", "corrected", "rejected"] as const).map((state) =>
+      itemsOf(state, ["kitchen"], state),
+    );
+
+    expect(waitingItemsFor(decided, "kitchen")).toBe(0);
+    expect(waitingItemsFor([...decided, itemsOf("waits", ["kitchen"])], "kitchen")).toBe(1);
   });
 });

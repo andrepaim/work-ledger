@@ -7,6 +7,7 @@ import type { Records } from "../store/rows.ts";
 import { documentsOf } from "./documents.ts";
 import { formatInstant, writtenAtUtc } from "./format.ts";
 import { escapeHtml, icon } from "./markup.ts";
+import { jobPath } from "./pages.ts";
 import { type ReviewFilter, reviewAddress } from "./review-query.ts";
 import { answerWords, detailWords, kindIcons, mutedWords, questionWords } from "./review-questions.ts";
 import type { Page } from "./shell.ts";
@@ -191,6 +192,7 @@ function detail(
       ? `${proposal.state === "pending" ? `<p class="later">${later}</p>` : ""}` +
         `${detailWords(question, documentsOf(records))}${bar(proposal, question, review.filter, keys)}`
       : `<p class="decided-line">Já decidida: ${howDecided(decision)}</p>` +
+        `${seenInJob(records, proposal, question, (link) => `<p class="to-job-line">${link}</p>`)}` +
         `${undoPart(records, proposal, question, review.filter, keys)}`;
   const alert = review.alert === undefined ? "" : `<p class="alert" role="alert">${review.alert}</p>`;
   return (
@@ -323,8 +325,21 @@ function doneLine(records: Records, appearances: readonly Appearance[], review: 
   const undo = whyNotUndone(records, proposal, question) === undefined ? undoForm(proposal, review.filter, keys) : "";
   return (
     `<div class="done-line" role="status">${icon("done")}<span>${said}</span> ` +
-    `<a href="${escapeHtml(reviewAddress(review.filter, proposal.id))}">${questionWords(question)}</a>${undo}</div>`
+    `<a href="${escapeHtml(reviewAddress(review.filter, proposal.id))}">${questionWords(question)}</a>` +
+    `${seenInJob(records, proposal, question, (link) => ` ${link}`)}${undo}</div>`
   );
+}
+
+/**
+ * The link to the page of the job of the item a confirmed proposal recorded, as `placed` puts it, when the ledger holds
+ * that item now, its job as the ledger keeps it; nothing for any other proposal.
+ */
+function seenInJob(records: Records, proposal: Proposal, question: Question, placed: (link: string) => string): string {
+  const item =
+    proposal.state === "confirmed" && question.as === "item"
+      ? records.ledger.items.find(({ id }) => id === question.item.id)
+      : undefined;
+  return item === undefined ? "" : placed(`<a class="to-job" href="${escapeHtml(jobPath(item.job))}">Ver na obra</a>`);
 }
 
 /** `words` ended with a full stop, unless they end with one already, as a name such as `Marina L.` does. */

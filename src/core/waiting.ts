@@ -43,6 +43,15 @@ export function waitingKindOf(proposal: Proposal): WaitingKind {
   return rules.find(([, fits]) => fits(proposal.changes))?.[0] ?? "others";
 }
 
+/**
+ * How many of `proposals` wait for a decision and record an item of `job` among their changes, each counted once; a
+ * decided one is not counted.
+ */
+export function waitingItemsFor(proposals: readonly Proposal[], job: string): number {
+  const ofJob = (change: Change) => change.kind === "record-item" && change.item.job === job;
+  return proposals.filter((proposal) => waits(proposal) && proposal.changes.some(ofJob)).length;
+}
+
 /** How many of `proposals` wait for a decision, and how many of those are of each kind; a decided one is not counted. */
 export function waitingByKind(proposals: readonly Proposal[]): Waiting {
   const kinds = proposals.filter(waits).map(waitingKindOf);

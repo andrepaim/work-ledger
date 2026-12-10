@@ -6,6 +6,7 @@ import type { Records } from "../../src/store/rows.ts";
 import { respond } from "../../src/web/respond.ts";
 import { fetchedFile } from "../core/conversation-support.ts";
 import { failedFile, readFile } from "../core/reading-support.ts";
+import { ledgerOf } from "../core/support.ts";
 import { bankOf, invented, recordsWith } from "./money-support.ts";
 import {
   contents,
@@ -443,6 +444,104 @@ describe("accept-pages-show-text-as-text: what a bank movement holds is shown on
         expect(tagsOf(page)).toEqual(tagsOf(neutral));
         expect(page).toContain(`<span class="who">${asText(bankTexts.counterparty)}</span>`);
         expect(page).toContain(`<span class="who">${asText(bankTexts.description)}</span>`);
+      }),
+    );
+  });
+});
+
+/** Every text the jobs' pages show from an item: its job, its supplier and its description. */
+type ItemTexts = { readonly job: string; readonly supplierName: string; readonly description: string };
+
+/**
+ * The list of jobs, the job's page, and A conferir's line of the confirmation of its item and the item's decided page,
+ * of one item recorded for a job, holding `texts`, confirmed from the gravel's receipt, while another waits for it.
+ */
+async function jobPagesOf(texts: ItemTexts): Promise<readonly string[]> {
+  const item = proposedItem(contents.gravel, texts);
+  const confirmed: Proposal = {
+    ...itemProposal(item, "confirmed"),
+    version: 2,
+    decisions: [
+      {
+        id: "confirm",
+        proposal: itemProposal(item).id,
+        expectedVersion: 1,
+        author: "owner",
+        at: "2026-12-10T17:05:00.000Z",
+        action: "confirm",
+      },
+    ],
+  };
+  const records: Records = {
+    ...recordsOf({ proposals: [confirmed, itemProposal(proposedItem(contents.sand, { job: texts.job }))] }),
+    ledger: ledgerOf([], [], [], [item]),
+  };
+  const id = encodeURIComponent(confirmed.id);
+  const addresses = ["/obras", `/obras/${encodeURIComponent(texts.job)}`, `/conferir/${id}`, `/conferir?feito=${id}`];
+  const answers = await Promise.all(
+    addresses.map((address) => {
+      const [path = "", query = ""] = address.split(/(?=\?)/);
+      return respond(
+        records,
+        { business: "Empreiteiro", file: holding({}), today: "2026-01-10", keys },
+        {
+          method: "GET",
+          path,
+          query,
+        },
+      );
+    }),
+  );
+  return answers.map(({ body }) => String(body));
+}
+
+/** The tags of a page, each address of a job's page, which holds the job, made one. */
+const jobTagsOf = (page: string) => tagsOf(page.replace(/ href="\/obras\/[^"]*"/g, ' href="/obras/…"'));
+
+describe("accept-pages-show-text-as-text: what an item holds is shown on the jobs' pages as text, never as markup", () => {
+  it("shows markup in a job, a supplier and a description as the text it is", async () => {
+    const [list = "", job = "", decided = "", done = ""] = await jobPagesOf({
+      job: hostile,
+      supplierName: "<u>Depósito</u>",
+      description: '"><iframe src="//elsewhere.example">',
+    });
+    const link = "/obras/%3Cscript%3Ealert(%22x%22)%3C%2Fscript%3E%20%26%20&#39;co&#39;";
+
+    expect(list).toContain(`<li><a href="${link}"><span class="job">${written}<span class="sub">1 recibo`);
+    expect(job).toContain(`<h1>${written}</h1>`);
+    expect(job).toContain(
+      '<td class="who" role="cell">&lt;u&gt;Depósito&lt;/u&gt;</td><td class="desc" role="cell">&quot;&gt;' +
+        "&lt;iframe src=&quot;//elsewhere.example&quot;&gt;</td>",
+    );
+    for (const page of [decided, done]) {
+      expect(page).toContain(`<a class="to-job" href="${link}">Ver na obra</a>`);
+    }
+    for (const page of [list, job, decided, done]) {
+      expect(page).not.toMatch(/<script|<u>|<iframe src="\/\//);
+    }
+  });
+
+  it("shows any text of an item as itself, only in the content of an element, leaving the pages' markup as it is", async () => {
+    const neutral = await jobPagesOf({ job: "x", supplierName: "y", description: "z" });
+    const jobText = fc
+      .string({ unit: fc.constantFrom("<", ">", "&", '"', "'", "/", "=", " ", "%", "?", "#", "a", "é"), minLength: 1 })
+      .filter((text) => text.trim() !== "");
+    const texts = fc.record({ job: jobText, supplierName: someText(200), description: someText(200) });
+
+    await fc.assert(
+      fc.asyncProperty(texts, async (itemTexts) => {
+        const pages = await jobPagesOf(itemTexts);
+
+        expect(pages.map(jobTagsOf)).toEqual(neutral.map(jobTagsOf));
+        expect(pages[0]).toContain(`<span class="job">${asText(itemTexts.job)}<span class="sub">`);
+        expect(pages[1]).toContain(`<h1>${asText(itemTexts.job)}</h1>`);
+        expect(pages[1]).toContain(`<td class="who" role="cell">${asText(itemTexts.supplierName)}</td>`);
+        expect(pages[1]).toContain(`<td class="desc" role="cell">${asText(itemTexts.description)}</td>`);
+        for (const page of pages.slice(2)) {
+          expect(page).toContain(
+            `<a class="to-job" href="${asText(`/obras/${encodeURIComponent(itemTexts.job)}`)}">Ver na obra</a>`,
+          );
+        }
       }),
     );
   });

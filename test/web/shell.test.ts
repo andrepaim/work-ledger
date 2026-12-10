@@ -7,13 +7,20 @@ import { emptyRecords, type Records } from "../../src/store/rows.ts";
 import { respond, type View } from "../../src/web/respond.ts";
 import { ledgerOf, owed } from "../core/support.ts";
 import { week } from "./money-support.ts";
-import { contents, friday, gif, holding, jpeg, keys, pdf, png } from "./support.ts";
+import { contents, friday, gif, holding, jpeg, keys, pdf, png, proposedItem } from "./support.ts";
 
 // The records here are invented: the demonstration's Friday, whose ledger has a job, with the invented Friday's
 // documents and the invented week at the bank beside it, so that every kind of page the application has is there.
 
-/** The demonstration's ledger, the documents of the invented Friday and the invented week at the bank, together. */
-const everything = (): Records => ({ ...friday(), ledger: demoFriday.ledger, bank: week() });
+/**
+ * The demonstration's ledger, with an item of the kitchen read from the quote, for which the gravel's proposal waits,
+ * the documents of the invented Friday and the invented week at the bank, together.
+ */
+const everything = (): Records => ({
+  ...friday(),
+  ledger: { ...demoFriday.ledger, items: [...demoFriday.ledger.items, proposedItem(contents.quote)] },
+  bank: week(),
+});
 
 const fridayFiles = () =>
   holding({ [contents.gravel]: png, [contents.quote]: pdf, [contents.proof]: gif, [contents.late]: jpeg });
@@ -149,6 +156,7 @@ describe("accept-shell-on-every-page: every page carries the navigation, marks i
         "/documentos",
         "/obras",
         "/obras/Reforma%20da%20cozinha",
+        "/obras/cozinha",
         ...[contents.gravel, contents.sand, contents.quote, contents.proof, contents.late].map(
           (hash) => `/documentos/${hash}`,
         ),

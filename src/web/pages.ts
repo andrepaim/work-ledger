@@ -1,55 +1,142 @@
+import type { Item, Ledger } from "../core/ledger.ts";
 import type { Centavos } from "../core/money.ts";
-import type { Flow, JobTotals } from "../core/totals.ts";
+import { type Flow, type JobItems, type JobTotals, jobItems, jobs } from "../core/totals.ts";
+import { documentPath } from "./document-pages.ts";
+import { formatDay } from "./format.ts";
 import { amount, escapeHtml, icon } from "./markup.ts";
+import { reviewAddress } from "./review-query.ts";
 import type { Page } from "./shell.ts";
 
-// The pages of the jobs, in Portuguese. Everything that comes from the data goes through `escapeHtml` before it enters
-// a page.
+// The pages of the jobs, in Portuguese. Everything that comes from the data, a job, a supplier or a description, goes
+// through `escapeHtml` before it enters a page, and is only ever the content of an element; a job's name in an address
+// goes through `encodeURIComponent` too.
 
-/** The address of a job's summary. */
+/** The address of a job's page. */
 export function jobPath(job: string): string {
   return `/obras/${encodeURIComponent(job)}`;
 }
 
 /**
- * The list of the jobs, at `/obras`: each links to its summary; or, when no business is named, how to name the one
- * whose view the summaries show.
+ * The list of the jobs the ledger knows, at `/obras`, in the order `jobs` gives: each a row that opens its page, with,
+ * when it has items, how many and what they add up to.
  */
-export function jobsPage(jobs: readonly string[] | undefined): Page {
-  return { title: "Obras", screen: "jobs", content: `<h1>Obras</h1>${jobsList(jobs)}` };
+export function jobsPage(ledger: Ledger): Page {
+  const rows = jobs(ledger).map((job) => jobRow(job, jobItems(ledger, job)));
+  const listed =
+    rows.length === 0
+      ? '<p class="sheet empty">Nenhuma obra ainda.</p>'
+      : `<ul class="sheet rows">${rows.join("")}</ul>`;
+  return { title: "Obras", screen: "jobs", content: `<h1>Obras</h1>${listed}` };
 }
 
-function jobsList(jobs: readonly string[] | undefined): string {
-  if (jobs === undefined) {
-    return (
-      '<p class="sheet empty">Nenhum negócio foi informado: para ver o resumo das obras, abra a aplicação com ' +
-      "--business e o nome do negócio.</p>"
-    );
-  }
-  const links = jobs.map(
-    (job) => `<li><a href="${escapeHtml(jobPath(job))}">${escapeHtml(job)}${icon("right")}</a></li>`,
+function jobRow(job: string, { items, total }: JobItems): string {
+  const line = items.length === 0 ? "" : `<span class="sub">${receipts(items.length)} · ${amount(total)}</span>`;
+  return (
+    `<li><a href="${escapeHtml(jobPath(job))}"><span class="job">${escapeHtml(job)}${line}</span>` +
+    `${icon("right")}</a></li>`
   );
-  return links.length === 0
-    ? '<p class="sheet empty">Nenhuma obra ainda.</p>'
-    : `<ul class="sheet rows">${links.join("")}</ul>`;
 }
 
-/** The summary of a job: what was received, what was paid and the advances to recover, side by side, never added. */
-export function summaryPage(job: string, totals: JobTotals): Page {
-  const costs = totals.paid.total === 0 ? "Cobertura dos custos ainda não informada." : "Custos registrados até agora.";
+/** How many receipts, in words: `1 recibo`, `3 recibos`. */
+function receipts(count: number): string {
+  return `${count} ${count === 1 ? "recibo" : "recibos"}`;
+}
+
+/**
+ * What a job's page shows besides its name: what the business received and paid, when one is named; the items
+ * recorded for it; and how many proposals of an item of it wait for a decision.
+ */
+export type JobView = { readonly totals: JobTotals | undefined; readonly items: JobItems; readonly waiting: number };
+
+/**
+ * A job's page: when a business is named, what it received, what it paid and the advances to recover, side by side,
+ * never added; then the receipts recorded for the job, with what waits counted apart and never in them; and, when no
+ * business is named, how to name one.
+ */
+export function jobPage(job: string, { totals, items, waiting }: JobView): Page {
   return {
     title: job,
     screen: "jobs",
     content:
-      `<a class="back" href="/obras">${icon("left")}Obras</a><h1>${escapeHtml(job)}</h1><div class="figures">` +
-      `<section class="sheet"><h2>Recebido</h2>${flow(totals.received, "Material reembolsado")}</section>` +
-      `<section class="sheet"><h2>Pago a fornecedores e equipe</h2>${flow(totals.paid, "Reembolsos pagos")}` +
-      `<p class="note">${costs}</p></section>` +
-      `<section class="sheet"><h2>Adiantamentos a recuperar</h2>` +
-      `<p class="figure">${amount(totals.advancesToRecover)}</p>` +
-      `<p class="note">Material que você pagou e ainda não foi reembolsado.</p></section></div>` +
-      `<p class="after">Recebido e pago aparecem lado a lado e não são somados em um resultado.</p>`,
+      `<a class="back" href="/obras">${icon("left")}Obras</a><h1>${escapeHtml(job)}</h1>` +
+      `${totals === undefined ? "" : summary(totals)}${receiptsSection(items, waiting)}` +
+      `${totals === undefined ? withoutBusiness : ""}`,
   };
+}
+
+const withoutBusiness =
+  '<p class="after">Para ver o que foi recebido e pago nesta obra, abra a aplicação com --business e o nome do ' +
+  "negócio.</p>";
+
+/** What the business received, what it paid and the advances to recover, side by side, never added. */
+function summary(totals: JobTotals): string {
+  const costs = totals.paid.total === 0 ? "Cobertura dos custos ainda não informada." : "Custos registrados até agora.";
+  return (
+    `<div class="figures"><section class="sheet"><h2>Recebido</h2>${flow(totals.received, "Material reembolsado")}` +
+    `</section><section class="sheet"><h2>Pago a fornecedores e equipe</h2>${flow(totals.paid, "Reembolsos pagos")}` +
+    `<p class="note">${costs}</p></section>` +
+    `<section class="sheet"><h2>Adiantamentos a recuperar</h2>` +
+    `<p class="figure">${amount(totals.advancesToRecover)}</p>` +
+    `<p class="note">Material que você pagou e ainda não foi reembolsado.</p></section></div>` +
+    `<p class="after">Recebido e pago aparecem lado a lado e não são somados em um resultado.</p>`
+  );
+}
+
+/**
+ * The receipts recorded for the job: their total, how many and what they show, then the line of what waits, when any
+ * does, then the table; or, with none, a line that says so, then the line of what waits.
+ */
+function receiptsSection({ items, total }: JobItems, waiting: number): string {
+  const shown =
+    items.length === 0
+      ? `<p class="sheet empty">Nenhum recibo registrado nesta obra ainda.</p>${waitingLine(waiting)}`
+      : `<div class="figures"><div class="sheet figure-sheet"><p class="figure">${amount(total)}</p>` +
+        `<p class="count">${receipts(items.length)}</p><p class="note">O que os recibos confirmados mostram que foi ` +
+        `comprado para esta obra. Não dizem quem pagou.</p></div></div>${waitingLine(waiting)}${table(items, total)}`;
+  return `<section class="job-items"><h2 class="section-title">Recibos registrados</h2>${shown}</section>`;
+}
+
+/** How many proposals of an item of the job wait for a decision, linking to the items in A conferir; none at zero. */
+function waitingLine(waiting: number): string {
+  if (waiting === 0) {
+    return "";
+  }
+  const said =
+    waiting === 1
+      ? "1 recibo lido desta obra espera sua decisão."
+      : `${waiting} recibos lidos desta obra esperam sua decisão.`;
+  return `<p class="line warn">${icon("clock")}${said} <a href="${reviewAddress("items")}">Ver em A conferir</a></p>`;
+}
+
+/**
+ * The items as a ruled table, in the order given, with the foot row of their total. The table says the role of each of
+ * its parts, so that it is still read as a table on a phone, where its rows are drawn stacked.
+ */
+function table(items: readonly Item[], total: Centavos): string {
+  return (
+    '<div class="sheet table"><table class="items" role="table"><thead role="rowgroup"><tr role="row">' +
+    '<th role="columnheader">Data</th><th role="columnheader">Fornecedor</th><th role="columnheader">Descrição</th>' +
+    '<th class="num" role="columnheader">Valor</th>' +
+    '<th role="columnheader"><span class="sr-only">Documentos</span></th></tr></thead>' +
+    `<tbody role="rowgroup">${items.map(row).join("")}</tbody>` +
+    `<tfoot role="rowgroup"><tr role="row"><td colspan="3" role="cell">Total, ${receipts(items.length)}</td>` +
+    `<td class="num" role="cell">${amount(total)}</td><td role="cell"></td></tr></tfoot></table></div>`
+  );
+}
+
+const dash = '<span class="muted">—</span>';
+
+/** An item: its day, its supplier, each or a dash, what it is, its amount, and a link to each of its documents. */
+function row({ day, supplierName, description, amount: value, evidence }: Item): string {
+  const links = evidence.map(
+    (hash, index) => `<a href="${documentPath(hash)}">Ver documento${index === 0 ? "" : ` ${index + 1}`}</a>`,
+  );
+  return (
+    `<tr role="row"><td class="date" role="cell">${day === undefined ? dash : formatDay(day)}</td>` +
+    `<td class="who" role="cell">${supplierName === undefined ? dash : escapeHtml(supplierName)}</td>` +
+    `<td class="desc" role="cell">${escapeHtml(description)}</td><td class="num" role="cell">${amount(value)}</td>` +
+    `<td class="docs" role="cell">${links.join(" ")}</td></tr>`
+  );
 }
 
 /** The page for an address the application does not know, which belongs to no screen. */

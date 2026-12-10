@@ -65,7 +65,8 @@ describe("accept-summary-shows-friday: the summary page shows the invented Frida
 
   it("says that received and paid are not added into one result", async () => {
     expect(await contentAt(summary)).toContain(
-      '</div><p class="after">Recebido e pago aparecem lado a lado e não são somados em um resultado.</p></main>',
+      '</div><p class="after">Recebido e pago aparecem lado a lado e não são somados em um resultado.</p>' +
+        '<section class="job-items">',
     );
   });
 
@@ -124,8 +125,8 @@ describe("accept-summary-shows-friday: the summary page shows the invented Frida
   });
 });
 
-describe("the list of jobs, at /obras", () => {
-  it("links to the summary of each job, in the order they first appear, each a row of a sheet", async () => {
+describe("accept-jobs-from-items: the list of jobs, at /obras", () => {
+  it("links to the page of each job, in the order they first appear, each a row of a sheet", async () => {
     const ledger = ledgerOf(
       [paid("early", 10, { job: "a b" })],
       [owed("later", 10), owed("again", 10, { job: "a b" })],
@@ -135,14 +136,16 @@ describe("the list of jobs, at /obras", () => {
     expect(page.status).toBe(200);
     expect(page.body).toContain("<title>Obras · Work Ledger</title>");
     expect(mainOf(String(page.body))).toBe(
-      '<main id="conteudo"><h1>Obras</h1><ul class="sheet rows"><li><a href="/obras/a%20b">a b</a></li>' +
-        '<li><a href="/obras/kitchen">kitchen</a></li></ul></main>',
+      '<main id="conteudo"><h1>Obras</h1><ul class="sheet rows">' +
+        '<li><a href="/obras/a%20b"><span class="job">a b</span></a></li>' +
+        '<li><a href="/obras/kitchen"><span class="job">kitchen</span></a></li></ul></main>',
     );
   });
 
-  it("marks each row with a mark that it opens, after the job's name", async () => {
+  it("marks each row with a mark that it opens, after the job's name and its line", async () => {
     expect((await get("/obras")).body).toContain(
-      '<li><a href="/obras/Reforma%20da%20cozinha">Reforma da cozinha<svg class="ic" viewBox="0 0 24 24" ' +
+      '<li><a href="/obras/Reforma%20da%20cozinha"><span class="job">Reforma da cozinha<span class="sub">3 recibos · ' +
+        `${reais("R$ 950,00")}</span></span><svg class="ic" viewBox="0 0 24 24" ` +
         'aria-hidden="true" focusable="false"><path d="m9 6 6 6-6 6"/></svg></a></li>',
     );
   });
@@ -153,12 +156,9 @@ describe("the list of jobs, at /obras", () => {
     );
   });
 
-  it("leaves the jobs and their summaries out when no business is named, saying how to name one", async () => {
-    expect(mainOf(String((await unnamed("/obras")).body))).toBe(
-      '<main id="conteudo"><h1>Obras</h1><p class="sheet empty">Nenhum negócio foi informado: para ver o resumo das ' +
-        "obras, abra a aplicação com --business e o nome do negócio.</p></main>",
-    );
-    expect(await unnamed(summary)).toMatchObject({ status: 404 });
+  it("lists the jobs and opens their pages when no business is named too", async () => {
+    expect(mainOf(String((await unnamed("/obras")).body))).toBe(await contentAt("/obras"));
+    expect(await unnamed(summary)).toMatchObject({ status: 200 });
   });
 });
 
@@ -169,7 +169,9 @@ describe("accept-page-shows-data-as-text: what comes from the data is shown as t
     const written = "&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt; &amp; &#39;co&#39;";
     const link = "/obras/%3Cscript%3Ealert(%22x%22)%3C%2Fscript%3E%20%26%20&#39;co&#39;";
 
-    expect(await contentAt("/obras", records)).toContain(`<li><a href="${link}">${written}</a></li>`);
+    expect(await contentAt("/obras", records)).toContain(
+      `<li><a href="${link}"><span class="job">${written}</span></a></li>`,
+    );
     expect((await get(`/obras/${encodeURIComponent(hostile)}`, records)).body).toContain(`<h1>${written}</h1>`);
     expect((await get(`/obras/${encodeURIComponent(hostile)}`, records)).body).toContain(
       `<title>${written} · Work Ledger</title>`,

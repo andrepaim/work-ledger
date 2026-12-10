@@ -1,8 +1,8 @@
 import { type DocumentType, documentTypeOf } from "../core/document-type.ts";
 import type { Outcome } from "../core/outcome.ts";
 import type { Proposal } from "../core/proposals.ts";
-import { jobs, jobTotals } from "../core/totals.ts";
-import { waitingByKind } from "../core/waiting.ts";
+import { jobItems, jobs, jobTotals } from "../core/totals.ts";
+import { waitingByKind, waitingItemsFor } from "../core/waiting.ts";
 import type { Records } from "../store/rows.ts";
 import { documentPage, documentsPage } from "./document-pages.ts";
 import { documentsOf } from "./documents.ts";
@@ -10,7 +10,7 @@ import { type FontName, type Fonts, fontFaces, fontPath } from "./fonts.ts";
 import { homePage } from "./home-page.ts";
 import { moneyPage } from "./money-page.ts";
 import { moneyQueryOf } from "./money-query.ts";
-import { jobsPage, notFoundPage, summaryPage } from "./pages.ts";
+import { jobPage, jobsPage, notFoundPage } from "./pages.ts";
 import { periodQueryOf } from "./period-query.ts";
 import { type FormKeys, reviewPage } from "./review-page.ts";
 import { reviewDoneOf, reviewFilterOf } from "./review-query.ts";
@@ -40,9 +40,10 @@ export type Response =
 export type FileReader = (hash: string) => Promise<Outcome<Uint8Array, unknown>>;
 
 /**
- * What the application shows: the business whose view a job's summary is, when one is named, the kept files, the
- * fonts, without which no font is found, the day it is in the job's time zone, `YYYY-MM-DD`, on which the periods the
- * owner picks end, and what a form of the page carries: the secret of this run and a new id for the decision it sends.
+ * What the application shows: the business whose view of the money a job's page shows, when one is named, the kept
+ * files, the fonts, without which no font is found, the day it is in the job's time zone, `YYYY-MM-DD`, on which the
+ * periods the owner picks end, and what a form of the page carries: the secret of this run and a new id for the
+ * decision it sends.
  */
 export type View = {
   readonly business: string | undefined;
@@ -79,7 +80,7 @@ export async function respond(records: Records, view: View, request: Request): P
     return reviewAnswer(records, view, frame, reviewed, request.query);
   }
   if (path === "/obras") {
-    return page(frame, jobsPage(view.business === undefined ? undefined : jobs(records.ledger)));
+    return page(frame, jobsPage(records.ledger));
   }
   if (path === "/dinheiro") {
     return page(frame, moneyPage(records.bank, moneyQueryOf(request.query, view.today)));
@@ -95,7 +96,7 @@ export async function respond(records: Records, view: View, request: Request): P
   if (file !== undefined) {
     return fileAnswer(records, view, frame, file);
   }
-  return summaryAnswer(records, view, frame, path);
+  return jobAnswer(records, view, frame, path);
 }
 
 /** What the shell of every page shows of `records` and `view`: the business, and how many decisions wait. */
@@ -176,15 +177,25 @@ async function shownFile(file: FileReader, hash: string) {
     : ({ state: "shown", type, bytes: read.value } as const);
 }
 
-/** The summary of the job `path` names, when a business is named whose view it shows and the job is one. */
-function summaryAnswer(records: Records, view: View, frame: Frame, path: string): Response {
+/**
+ * The page of the job `path` names, when it is one the ledger knows: with what the business received and paid when one
+ * is named, the items recorded for it, and how many proposals of an item of it wait.
+ */
+function jobAnswer(records: Records, view: View, frame: Frame, path: string): Response {
   const encoded = after(path, "/obras/");
   const job = encoded === undefined ? undefined : decoded(encoded);
-  const { business } = view;
-  if (business === undefined || job === undefined || !jobs(records.ledger).includes(job)) {
+  if (job === undefined || !jobs(records.ledger).includes(job)) {
     return notFound(frame);
   }
-  return page(frame, summaryPage(job, jobTotals(records.ledger, business, job)));
+  const { business } = view;
+  return page(
+    frame,
+    jobPage(job, {
+      totals: business === undefined ? undefined : jobTotals(records.ledger, business, job),
+      items: jobItems(records.ledger, job),
+      waiting: waitingItemsFor(records.proposals, job),
+    }),
+  );
 }
 
 /** The text a part of an address writes through `encodeURIComponent`, when it can be decoded. */

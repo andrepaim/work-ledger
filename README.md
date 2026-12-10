@@ -50,7 +50,7 @@ out.
 
 ## Seeing it
 
-`npm run demo` serves the summary of an invented job at <http://127.0.0.1:4320/obras/Reforma%20da%20cozinha>, under the
+`npm run demo` serves the page of an invented job, with what was received and paid for it and its receipts, at <http://127.0.0.1:4320/obras/Reforma%20da%20cozinha>, under the
 list of jobs at <http://127.0.0.1:4320/obras>, with the fonts `npm run serve` uses. The
 data is made up, lives in memory and is gone when the program stops. The interface is in Portuguese.
 
@@ -175,9 +175,13 @@ and apart what only moved between your own accounts, such as a card's bill paid 
 filters for each; the period and the filter are in its address, so a view can be kept as a bookmark. When the period
 goes past the last day imported it says so, with a link to everything imported. The page
 *Documentos* lists every document read or tried, in the order of the messages that brought them, and each opens
-beside what the model read from it, with the messages that brought it and the item proposed from it. With
-`--business` the page *Obras*, at `/obras`, lists the jobs, each opening its summary as that business sees it; without it the
-summaries are left out. The stylesheet and its fonts, IBM Plex Sans and IBM Plex
+beside what the model read from it, with the messages that brought it and the item proposed from it. The page
+*Obras*, at `/obras`, lists the jobs the payments, the obligations and the items recorded name, each with how many
+receipts were recorded for it and their total, and opens the page of each: the receipts confirmed for it, the most
+recent first, with their total and a link to each document, and how many items read for it still wait in *A conferir*;
+with `--business` it shows above them what that business received and paid for the job, and without it says how to see
+that. Confirming an item in *A conferir* puts it in its job, linked from there as *Ver na obra*, and undoing it takes it
+out. The stylesheet and its fonts, IBM Plex Sans and IBM Plex
 Mono, which it reads once at start from the packages `@fontsource/ibm-plex-sans` and `@fontsource/ibm-plex-mono`, come
 from the application itself: a page asks no other machine for anything. It reaches neither wacli nor OpenAI, and
 stops with Ctrl-C. It listens on 127.0.0.1 only, but any program of the machine can reach that address, read what it

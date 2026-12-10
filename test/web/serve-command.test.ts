@@ -100,6 +100,7 @@ describe("accept-serve-kept-database: npm run serve serves the database kept in 
 
     expect(url).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/$/);
     expect(run.output).toContain(`Database: ${join(folder, "work-ledger.db")}`);
+    expect(run.output).not.toContain("No --business");
     expect((await get(`${url}documentos`)).body.toString("utf8")).toContain(
       `<a href="/documentos/${photoHash()}">Recibo</a>`,
     );
@@ -113,15 +114,18 @@ describe("accept-serve-kept-database: npm run serve serves the database kept in 
     expect(await ended).toBe(0);
   });
 
-  it("in a dry run, serves the folder WORK_LEDGER_DATA names, saying so, and with no business no summary", async () => {
+  it("in a dry run, serves the folder WORK_LEDGER_DATA names, saying so, and with no business the list of jobs", async () => {
     const folder = dataFolder();
     const run = await started(["--dry-run", "--port", "0"], { WORK_LEDGER_DATA: folder, HOME: root });
 
     expect(run.output).toContain("Dry run: the database of the folder WORK_LEDGER_DATA names, never the real one.");
+    expect(run.output).toContain("No --business named: a job's page leaves out what was received and paid.");
     expect((await get(`${run.url ?? ""}documentos/${photoHash()}`)).body.toString("utf8")).toContain(
       `<img src="/arquivos/${photoHash()}" alt="O documento">`,
     );
-    expect((await get(`${run.url ?? ""}obras`)).body.toString("utf8")).toContain("Nenhum negócio foi informado");
+    expect((await get(`${run.url ?? ""}obras`)).body.toString("utf8")).toContain(
+      '<p class="sheet empty">Nenhuma obra ainda.</p>',
+    );
   });
 
   it("refuses a dry run with no folder of its own, before opening or creating anything", async () => {
