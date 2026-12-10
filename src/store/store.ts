@@ -20,11 +20,16 @@ type Connection = InstanceType<typeof Database>;
 
 type Row = Readonly<Record<string, string | number | null>>;
 
-type Columns = { readonly key: readonly string[]; readonly rest: readonly string[] };
+/**
+ * The columns that identify a row of a table and the rest of its columns, and whether the table is written whole: its
+ * rows all removed and written again, so that one may go.
+ */
+type Columns = { readonly key: readonly string[]; readonly rest: readonly string[]; readonly whole?: true };
 
 /**
- * Each table with the columns that identify a row and the rest of its columns, in the order rows must be written
- * for a row to exist before another refers to it.
+ * Each table with its columns, in the order rows must be written for a row to exist before another refers to it. The
+ * identifiers of people are written whole: one given by mistake is taken away, and one taken from a person and given to
+ * another, or to the same one again, comes after the identifiers that person had.
  */
 function tables(): Readonly<Record<keyof Rows, Columns>> {
   return {
@@ -124,6 +129,8 @@ function tables(): Readonly<Record<keyof Rows, Columns>> {
       rest: ["state", "hash", "bytes", "mime_type", "status", "at"],
     },
     readings: { key: ["hash"], rest: ["state", "reading", "model", "problem", "field", "at"] },
+    people: { key: ["id"], rest: ["name"] },
+    person_identifiers: { key: ["kind", "value"], rest: ["person", "source"], whole: true },
   };
 }
 
@@ -192,28 +199,33 @@ function read(connection: Connection): Records {
     message_observations: select("message_observations"),
     attachments: select("attachments"),
     readings: select("readings"),
+    people: select("people"),
+    person_identifiers: select("person_identifiers"),
   });
 }
 
 /**
  * Writes every row of `after`: a new one is added and an existing one takes its new values. Nothing is ever removed,
- * so `after` must still hold every row of `before`.
+ * so `after` must still hold every row of `before`, except in a table written whole, whose rows are all removed and
+ * added again, in the order of `after`, so that the database refuses two rows under the same key there too.
  */
 function write(connection: Connection, before: Rows, after: Rows): void {
   const layout = tables();
   for (const name of Object.keys(layout) as readonly (keyof Rows)[]) {
-    const { key, rest } = layout[name];
+    const { key, rest, whole } = layout[name];
     const keyOf = (row: Row) => JSON.stringify(key.map((column) => row[column]));
     const kept = new Set(after[name].map(keyOf));
-    if (before[name].some((row) => !kept.has(keyOf(row)))) {
+    if (whole) {
+      connection.prepare(`DELETE FROM ${name}`).run();
+    } else if (before[name].some((row) => !kept.has(keyOf(row)))) {
       throw new Error(`${name}: a stored row is missing from the new records`);
     }
     const columns = [...key, ...rest];
-    const onConflict =
+    const update =
       rest.length === 0 ? "NOTHING" : `UPDATE SET ${rest.map((column) => `${column} = excluded.${column}`).join(", ")}`;
+    const onConflict = whole ? "" : `ON CONFLICT (${key.join(", ")}) DO ${update}`;
     const upsert = connection.prepare(
-      `INSERT INTO ${name} (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})
-       ON CONFLICT (${key.join(", ")}) DO ${onConflict}`,
+      `INSERT INTO ${name} (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")}) ${onConflict}`,
     );
     for (const row of after[name] as readonly Row[]) {
       upsert.run(...columns.map((column) => row[column]));

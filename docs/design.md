@@ -155,7 +155,7 @@ client and the contractor is one payment, even when both later supply their own 
 | Record | Essential fields and relations |
 |---|---|
 | Business, job and participation | The job's customer, covered period, participants and roles. A stage is optional and, when present, holds the **agreed amount**, which is what answers "how much is left to receive for this stage". |
-| Party | A person or company that pays, receives, sells or provides a service. It holds the identifiers by which it appears in the sources: name on the statement, tax number when available, payment key, phone and chat name. A transfer received in a third person's account becomes one more identifier of the party once the operator confirms it. |
+| Party | A person or company that pays, receives, sells or provides a service. It holds the identifiers by which it appears in the sources: name on the statement, tax number when available, payment key, phone and chat name. A transfer received in a third person's account becomes one more identifier of the party once the operator confirms it. As built (slice 14a), a party is a person: an id, the name shown for them, and the identifiers they appear under, each held by one person at most: a chat sender by the id its source gives, the key of a name as a statement or a document writes it, and a tax number. The payment key and the phone are not identifiers yet, a person has no role, and nothing ties a person to a payment, an obligation, an item or a job. |
 | Source and scope | Owner, connector, local reference of the account or conversation, and the authorised range. Each import records its range and the accounts asked for, the time of the query, when the source last completed a synchronisation with the bank, how many rows it returned and left out, and the result: transactions added, changed, found missing and returned. |
 | Evidence | Source, external key, version, date, minimal fields, reference to the attachment, and whether it is private or assigned to the job. A message, a document and a statement line can all support the same fact. A bank transaction is kept as an observation under its source and transaction id, with the import that first brought it, the import that first found it gone while it is, and in place of a version the earlier contents it had under the same id. |
 | Economic item | A purchase, a service or a contract instalment: amount, category, stage, date of the fact, who bears the cost, supplier and evidence. A purchase may have several lines when categories differ. As built (slice 11a), an item is a purchase for a job: its amount, what was bought, the day of the purchase when it is known, the supplier's name and tax number when they are known, and its evidence, the readings that support it, each by the SHA-256 of the content read. The category, the stage and who bears the cost come with the screens that need them; services, instalments and lines by category are not items yet. An item says nothing about who paid. |
@@ -842,6 +842,61 @@ proposal there is the next slice.
   every document read is shown. A corrected proposal would show the item first proposed, not the correction; nothing
   corrects one yet. A document whose kind was not read waits for a person to give it on the next slice's screen.
 
+**People, and the ways they appear, as built.** Slice 14a keeps the people the business deals with and says who
+appears where in what is kept. It decides nothing and shows nothing: saying that two appearances are the same person is
+for a person to do, on a proposal of the next slice. The real data says why. The owner's data, measured in counts
+only: the one chat sender's display name matches nothing in the bank or the documents; the 46 documents read hold 23
+distinct names, of which 6 equal a bank counterparty's name once case, accents
+and punctuation are set aside; 9 tax numbers were read with a name, one of them with two different names; and 173 of
+415 bank movements carry a counterparty. So a name matches across the sources only sometimes, a tax number does not
+always come with the same name, and most movements name nobody: names alone cannot decide who is who.
+
+- *An identifier* (`src/core/people.ts`, pure) is one way of appearing: a chat sender, by the source and the id it
+  gives the sender; the key of a name; or a tax number, its 11 or 14 digits. Two identifiers are the same when kind,
+  value and, for a chat sender, source are.
+- *The key of a name* (`nameKey`) is what stays the same across the ways a name is written: the name in lower case,
+  decomposed and without its combining marks, so without accents; cut into words at everything that is not a letter or
+  a digit; without the words that close it to say what kind of company it is, `ltda`, `me`, `mei`, `epp`, `eireli` and
+  `sa`, and `s` followed by `a`, `S/A` written apart, taken away from the end for as long as one closes it; unless
+  those are all its words, which are then kept; joined by one space. `Depósito Exemplo Ltda.` and `DEPOSITO EXEMPLO`
+  are `deposito exemplo`, `ACME LTDA - ME` is `acme`, and `S.A.` alone is `s a`. Such words at the start or in the
+  middle stay, because there they are not the kind of company: `Sá Carvalho Ltda` is `sa carvalho`, `João Sá Carvalho`
+  is `joao sa carvalho`, and `Me Leva Transportes ME` is `me leva transportes`. A name with no letter or digit, such as
+  `***`, has none. The key of a key is itself. The rule is blunt on purpose: a name that ends in the surname Sá loses
+  it, `Maria Sá` is `maria`, because a statement writes it `MARIA SA` and that cannot be told from a company; and
+  `STRASSE` and `Straße` differ. A key only suggests, and a person decides who is who.
+- *A person* has an id, the name shown for them, not blank and at most 200 characters as a reading's names, and their
+  identifiers, in the order given; a person or a company, never the business's own side. An identifier belongs to one
+  person at most. Recording a person, giving a person an identifier, taking one away, the correction of a mistake, and
+  renaming a person each return the people as they become or a refusal by name: a person not known, an id taken, a
+  name blank or too long, an identifier malformed (a name's that is not its own key, a tax number that is not 11 or 14
+  digits, a blank chat sender), one held already, saying by whom, also by the same person, and one to take away that
+  the person does not hold. `personOf` says who holds an identifier.
+- *The appearances* (`appearancesOf` in `src/core/appearances.ts`) are everyone who appears in what is kept, once per
+  way of appearing. In the chat, each sender id among the messages still in their conversations and not the owner's,
+  with the names the source showed for it, each once, the most recent first; how many messages; the first and last
+  instants; and the conversations, in the order of their first message. In the bank, each key of a counterparty's
+  name among the movements the bank still brings, with the texts it was written as, how many movements, what came in
+  and went out, and the first and last dates. In the documents, each receiver or payer of a reading that was read,
+  under its tax number when read, else under the key of its name, with the names read, the tax number, how many times
+  as receiver and as payer, and the files; under a tax number, the key of each name read with it is one more
+  identifier. A message with no sender id, a movement with no counterparty or one whose name has no key, and a party
+  with neither read are counted apart. The order is fixed: the chat, the bank, the documents, each the most frequent
+  first, then by the value of the identifier they are listed under.
+- *Whom an appearance belongs to* (`knownAs`) is the person who holds one or more of its identifiers; nobody when none
+  is held; or, when more than one person holds them, ambiguous, naming those people. Nothing guesses.
+- *The store* keeps people in `people` and their identifiers in `person_identifiers`, whose kind and value are unique,
+  which is the identifier whole while a chat sender's source can only be wacli, with a foreign key to the person; the
+  rest of a person's rules that SQL can state are checks. A key that is not its own key is a rule SQL cannot state, so
+  the store reads people back through the core, recording each in turn, and rows that break a rule fail the read,
+  naming the person and the rule. The identifiers are the one table the store writes whole, removing its rows and adding
+  them again in order, so that an identifier taken away is gone and one given again comes after the others; nothing
+  else is ever removed. The ninth migration step adds both tables, and an earlier database has no people.
+- *Known limits.* Nothing proposes or records a person yet, and no screen shows them: the next slice proposes who is
+  who from the appearances, for a person to confirm. An identifier taken away leaves no trace of having been given;
+  the proposal that gave it will keep that. A person's phone, payment key and roles are not kept, and no payment,
+  obligation or item names a person yet.
+
 **Matching.** The system narrows candidates by job, owner, parties, direction and dates. The agent may suggest that a
 description such as "sand and gravel from that delivery" corresponds to two receipts. The core checks the arithmetic in
 centavos and that the amounts are still available. A combination that adds up exactly can be a coincidence. In the pilot
@@ -977,17 +1032,20 @@ nothing reaches. Rules a database can state are constraints as well as code.
 | 11b. Proposing items from receipts (done) | For a conversation's range and a job the operator names, one proposal of an item from each receipt read with its total among the range's fetched images and documents, by the same rule of range, missing and distinct content as the files to read. The item comes from the reading alone: the total, the date when read and never the message's day, the receiver's name and tax number, each when read, the lines' descriptions joined in order or, with no line, the words that say what the document is, cut to 200 characters with an ellipsis and never through a character, and the content read as its evidence; it is always one the ledger accepts. A quote, a proof of payment, another document, a document whose kind was not read and a receipt with no total are not proposed, and are counted by why. The proposal's and the item's identifiers derive from the SHA-256 of the content read, so a content is proposed once, whatever the run, the conversation or the job, and a rejected proposal is not made again. The intake suggests them in one transaction, all or none, refuses a blank job by name and reports counts only; the store needed nothing new. The reading's line is now the type `Line`, apart from the ledger's `Item`. Nothing is recorded until a person confirms, no screen shows the proposals, nothing ties a conversation to a job, and no payment, obligation or match is proposed. | `accept-item-proposed-from-receipt`, `accept-item-proposal-only-receipts`, `accept-item-proposed-once`, `accept-item-proposal-confirms` |
 | 12a. One run from a conversation to its proposals (done) | The operation that runs the import of a conversation's range, the fetching of its attachments, the reading of the files fetched and the proposing of items for a job, in that order and none with a limit, and reports each step as it gave it. A step that refuses stops the run and is named, with the reports of the steps before it; a fetch or a reading that stopped part-way does not, and what was read is proposed, also after the model access stopped the reading; a blank job is refused before anything runs. The period is two days of the job's time zone, both included, turned in the core into the range of instants the sources take, by the zone's own rules for each day. The database `work-ledger.db` and the folder `attachments` are kept in the data folder for their owner only, and refused by path when anyone else may use them. `npm run conversations` lists the conversations for the operator to find the job's group, and `npm run import` runs a period on the kept database and the kept sign-in, printing counts only, step by step, and how many proposals wait for a decision; both have a dry run on an invented archive and the stand-in. No screen shows the proposals yet, and nothing ties a conversation to a job. | `accept-run-steps-in-order`, `accept-run-stops-at-refusal`, `accept-run-goes-on-with-what-there-is`, `accept-run-repeatable`, `accept-period-in-job-time-zone`, `accept-database-private` |
 | 13a. The documents read, on screen (done) | Read-only screens over the kept database. `/documentos` lists every file read or tried, once, in the order of the messages that brought it, with the day in São Paulo and the sender of its first message, its kind or what became of the reading, its total, its date, and the state of the item proposed from it, and says how many there are of each kind; the home page links to it. `/documentos/<hash>` shows the document beside its reading: the file as a picture or as a PDF in a frame with a plain link, or that it is not there or of another type; each field with its value and excerpt or its state, the lines and whether they add up, with the difference, the remarks, or why the reading failed or the file can never be read; every message that brought it; the model; the proposal and its item; and the previous and next documents. `/arquivos/<hash>` serves a file only for a hash the records hold as fetched, only while its content has that hash and only as the PNG, JPEG or PDF its content shows, never cached or sniffed; the signature check moved from the reader to the core. Every text of a reading, a message or a proposal is escaped and kept out of attributes. The server takes the way to read a kept file as an option, since the web cannot reach the file system. `npm run serve` serves the kept database, with a dry run on the folder `WORK_LEDGER_DATA` names; the business of the summaries is an option until a screen writes. Nothing is decided on the screen yet. | `accept-documents-listed`, `accept-document-beside-reading`, `accept-file-served-by-content`, `accept-pages-show-text-as-text`, `accept-serve-kept-database` |
+| 14a. People, and the ways they appear (done) | The party as a person in the core and the store: an id, the name shown and the identifiers they appear under, a chat sender, the key of a name and a tax number, each held by one person at most, giving one held already refused by who holds it; recording a person, giving and taking away an identifier and renaming, each checked and refused by name. The key of a name sets aside case, accents, punctuation, spacing and the words that close a name to say what kind of company it is. Everyone who appears in the kept conversations, bank movements and readings is listed once per way of appearing, with how often and when, in a fixed order, and what has no identity is counted apart; an appearance belongs to the person who holds one of its identifiers, to nobody, or is ambiguous between people. A ninth migration step adds the two tables, the identifiers unique there too, and people are read back through the core's rules. Nothing guesses who is who, nothing proposes or records a person, and no screen shows them. | `accept-person-identifiers`, `accept-name-key`, `accept-appearances`, `accept-appearance-known-as`, `accept-people-kept`, and an example added to `accept-store-refuses-invalid-rows` |
 
 After the summary screen the order is coarse and is settled at each review. Rule 7 is now complete, conversations are
 read and kept, the attachments of a range are fetched and the state of each is kept, the model can be reached with a
 sign-in kept between runs and takes photos, PDFs and a schema for its answer, one document can be read into checked
 fields and remarks, the fetched files of a range are read and what each gave is kept by its content, the ledger keeps the items
 that receipts show, which reimbursements point at, an item is proposed from each receipt read, and one run takes a
-conversation's period from wacli to those proposals on a database kept in the data folder, and a screen shows each
-document read beside its reading; what follows is deciding a proposal on that screen (13b), the application's first
+conversation's period from wacli to those proposals on a database kept in the data folder, a screen shows each
+document read beside its reading, and the people the business deals with are kept with the identifiers they appear
+under, beside everyone who appears in the chat, the bank and the documents; what follows is proposing who is who from
+those appearances for a person to confirm (14b), and then deciding proposals on the screen (13b), the application's first
 write over the web, which needs each request checked as coming from its own page, and where a document whose kind was
 not read gets its kind from a person; reading the messages of a conversation, which is where a reimbursement request
-and who paid up front come from; the parties, and matching payments to the bank; the rest of the API and one screen at
+and who paid up front come from; matching payments to the bank, among the parties; the rest of the API and one screen at
 a time; and the pilot run on a real closed period, with its data kept outside the repository.
 
 ## 9. Planned acceptance claims

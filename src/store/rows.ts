@@ -19,13 +19,15 @@ import {
   type Refund,
 } from "../core/ledger.ts";
 import { centavos } from "../core/money.ts";
+import { type Identifier, type People, recordPerson } from "../core/people.ts";
 import type { Action, Change, Command, Proposal, ProposalState } from "../core/proposals.ts";
 import { readingOf } from "../core/reading.ts";
 import type { Line, Settlement, SettlementState } from "../core/settlements.ts";
 
 /**
  * Everything the application keeps: the ledger, the proposals about it, the settlements, what reads of the bank and of
- * conversations brought, and what reading the files fetched gave, by their content.
+ * conversations brought, what reading the files fetched gave, by their content, and the people with the identifiers
+ * they appear under.
  */
 export type Records = {
   readonly ledger: Ledger;
@@ -34,6 +36,7 @@ export type Records = {
   readonly bank: Bank;
   readonly conversations: Conversations;
   readonly readings: readonly ReadingRecord[];
+  readonly people: People;
 };
 
 export const emptyRecords: Records = {
@@ -43,6 +46,7 @@ export const emptyRecords: Records = {
   bank: emptyBank,
   conversations: emptyConversations,
   readings: [],
+  people: [],
 };
 
 type PaymentRow = {
@@ -237,6 +241,14 @@ type ReadingRow = { readonly hash: string; readonly at: string } & (
     }
 );
 
+type PersonRow = { readonly id: string; readonly name: string };
+
+/** One identifier of a person. Only a chat sender has a source. */
+type PersonIdentifierRow = { readonly person: string; readonly value: string } & (
+  | { readonly kind: "chat-sender"; readonly source: Message["source"] }
+  | { readonly kind: "name" | "tax-number"; readonly source: null }
+);
+
 /** The records as rows, one list per table. The names are the tables' and the fields are their columns. */
 export type Rows = {
   readonly payments: readonly PaymentRow[];
@@ -257,9 +269,11 @@ export type Rows = {
   readonly message_observations: readonly MessageObservationRow[];
   readonly attachments: readonly AttachmentRow[];
   readonly readings: readonly ReadingRow[];
+  readonly people: readonly PersonRow[];
+  readonly person_identifiers: readonly PersonIdentifierRow[];
 };
 
-export function toRows({ ledger, proposals, settlements, bank, conversations, readings }: Records): Rows {
+export function toRows({ ledger, proposals, settlements, bank, conversations, readings, people }: Records): Rows {
   return {
     payments: ledger.payments.map(({ job, ...payment }) => ({ ...payment, job: job ?? null })),
     items: ledger.items.map(itemRow),
@@ -306,14 +320,21 @@ export function toRows({ ledger, proposals, settlements, bank, conversations, re
     message_observations: conversations.observations.map(messageObservationRow),
     attachments: conversations.attachments.map(attachmentRow),
     readings: readings.map(readingRow),
+    people: people.map(({ id, name }) => ({ id, name })),
+    person_identifiers: people.flatMap(({ id, identifiers }) =>
+      identifiers.map((identifier) =>
+        identifier.kind === "chat-sender" ? { person: id, ...identifier } : { person: id, ...identifier, source: null },
+      ),
+    ),
   };
 }
 
 /**
  * The records the rows hold. The text of a JSON column was written by `toRows`, so it is read back as the type it was
  * written from, except a reading, which is evidence kept whole: it is read back only when the core takes it for a
- * reading, and a row whose reading is not one fails the whole read. A field that was `undefined` when written comes back
- * absent.
+ * reading, and a row whose reading is not one fails the whole read. The people are read back only as the core records
+ * them, each with their identifiers in order, so rows that break a rule of a person fail the whole read too. A field
+ * that was `undefined` when written comes back absent.
  */
 export function fromRows(rows: Rows): Records {
   return {
@@ -368,7 +389,27 @@ export function fromRows(rows: Rows): Records {
       attachments: rows.attachments.map(attachmentRecord),
     },
     readings: rows.readings.map(readingRecord),
+    people: peopleOf(rows.people, rows.person_identifiers),
   };
+}
+
+/** The people the rows hold, each recorded in turn by the core's rules, with the identifiers rows name for them. */
+function peopleOf(people: readonly PersonRow[], identifiers: readonly PersonIdentifierRow[]): People {
+  return people.reduce<People>((kept, { id, name }) => {
+    const recorded = recordPerson(kept, {
+      id,
+      name,
+      identifiers: identifiers.filter((row) => row.person === id).map(identifierOf),
+    });
+    if (!recorded.ok) {
+      throw new Error(`people: what is kept of the person ${id} breaks a rule: ${JSON.stringify(recorded.refusal)}`);
+    }
+    return recorded.value;
+  }, []);
+}
+
+function identifierOf({ kind, source, value }: PersonIdentifierRow): Identifier {
+  return kind === "chat-sender" ? { kind, source, value } : { kind, value };
 }
 
 function itemRow({ id, job, amount, description, day, supplierName, supplierTaxNumber }: Item): ItemRow {

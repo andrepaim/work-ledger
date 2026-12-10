@@ -102,4 +102,5 @@ export const friday: Records = {
   bank: emptyBank,
   conversations: emptyConversations,
   readings: [],
+  people: [],
 };

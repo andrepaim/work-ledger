@@ -299,4 +299,26 @@ export const migrations: readonly string[] = [
   `
   UPDATE readings SET reading = json_insert(reading, '$.remarks', json('[]')) WHERE reading IS NOT NULL;
   `,
+  // People, and the identifiers each appears under. An identifier belongs to one person at most: its kind and value are
+  // unique, which is the identifier whole while a chat sender's source can only be wacli; a second source widens both.
+  // Whether a name's value is its own key is a rule SQL cannot state, so the store reads people back through the core,
+  // which refuses one that breaks it. No earlier version kept people, so a database brought forward has none.
+  `
+  CREATE TABLE people (
+    position INTEGER PRIMARY KEY,
+    id       TEXT NOT NULL UNIQUE,
+    name     TEXT NOT NULL CHECK (length(name) <= 200 AND trim(name) <> '')
+  ) STRICT;
+
+  CREATE TABLE person_identifiers (
+    position INTEGER PRIMARY KEY,
+    person   TEXT NOT NULL REFERENCES people (id),
+    kind     TEXT NOT NULL CHECK (kind IN ('chat-sender', 'name', 'tax-number')),
+    source   TEXT CHECK (source = 'wacli'),
+    value    TEXT NOT NULL CHECK (trim(value) <> ''),
+    UNIQUE (kind, value),
+    CHECK ((kind = 'chat-sender') = (source IS NOT NULL)),
+    CHECK (kind <> 'tax-number' OR (length(value) IN (11, 14) AND value NOT GLOB '*[^0-9]*'))
+  ) STRICT;
+  `,
 ];

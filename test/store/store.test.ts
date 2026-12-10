@@ -27,6 +27,14 @@ import {
 } from "../../src/core/ledger.ts";
 import { centavos } from "../../src/core/money.ts";
 import { accepted, type Outcome, refused } from "../../src/core/outcome.ts";
+import {
+  addIdentifier,
+  type Identifier,
+  type People,
+  recordPerson,
+  removeIdentifier,
+  renamePerson,
+} from "../../src/core/people.ts";
 import { type Action, type Books, type Change, type Command, decide, suggest } from "../../src/core/proposals.ts";
 import { checkedReading, type Draft, type Reading } from "../../src/core/reading.ts";
 import { close, newSettlement, reopen, type Settlement } from "../../src/core/settlements.ts";
@@ -327,6 +335,42 @@ const readingSteps = (): readonly Step[] => [
   onReading(readFile(hashOf(2), readingOf(receipt), { at: nextSaturday })),
 ];
 
+// Then someone says who is who: the contractor by the chat; the client by the chat and the key of their name; the depot
+// by its tax number; and an electrician by nothing yet. The depot's name is given to the contractor by mistake, taken
+// back and given to the depot; the key of the client's name is moved to the electrician, who was recorded after it was
+// first given; and the depot is renamed.
+
+const onPeople =
+  (change: (people: People) => Outcome<People, unknown>): Step =>
+  (records) => {
+    const outcome = change(records.people);
+    return outcome.ok ? accepted({ ...records, people: outcome.value }) : outcome;
+  };
+
+const contractorChat: Identifier = { kind: "chat-sender", source: "wacli", value: "5500000000001@s.whatsapp.net" };
+const clientChat: Identifier = { kind: "chat-sender", source: "wacli", value: "5500000000009@s.whatsapp.net" };
+const clientName: Identifier = { kind: "name", value: "cliente inventado" };
+const depotName: Identifier = { kind: "name", value: "deposito exemplo" };
+const depotTax: Identifier = { kind: "tax-number", value: "00000000000191" };
+
+const peopleSteps: readonly Step[] = [
+  onPeople((people) =>
+    recordPerson(people, { id: "contractor", name: "Empreiteiro Inventado", identifiers: [contractorChat] }),
+  ),
+  onPeople((people) =>
+    recordPerson(people, { id: "client", name: "Cliente Inventado", identifiers: [clientName, clientChat] }),
+  ),
+  onPeople((people) => recordPerson(people, { id: "depot", name: "Depósito Exemplo", identifiers: [depotTax] })),
+  onPeople((people) => recordPerson(people, { id: "electrician", name: "Eletricista Inventado", identifiers: [] })),
+  onPeople((people) => addIdentifier(people, "contractor", depotName)),
+  onPeople((people) => removeIdentifier(people, "contractor", depotName)),
+  onPeople((people) => addIdentifier(people, "depot", depotName)),
+  onPeople((people) => addIdentifier(people, "electrician", { kind: "tax-number", value: "00000000011" })),
+  onPeople((people) => removeIdentifier(people, "client", clientName)),
+  onPeople((people) => addIdentifier(people, "electrician", clientName)),
+  onPeople((people) => renamePerson(people, "depot", "Depósito Exemplo Ltda")),
+];
+
 describe("accept-store-round-trip: what is written to the database is read back the same", () => {
   it("starts with nothing", () => {
     const store = openStore(":memory:");
@@ -347,6 +391,7 @@ describe("accept-store-round-trip: what is written to the database is read back 
       bank: { imports: [], observations: [] },
       conversations: { imports: [], observations: [], attachments: [] },
       readings: [],
+      people: [],
     });
     store.close();
   });
@@ -952,6 +997,126 @@ describe("accept-store-round-trip: what is written to the database is read back 
   });
 });
 
+describe("accept-people-kept: people and their identifiers are kept and read back as they were", () => {
+  it("reads back the people after every step, and after the database is closed and opened again", () => {
+    const file = newFile();
+    const store = openStore(file);
+    let expected = emptyRecords;
+
+    for (const step of peopleSteps) {
+      expected = run([step], expected);
+
+      expect(store.change(step).ok).toBe(true);
+      expect(store.read()).toEqual(expected);
+    }
+    store.close();
+    const reopened = openStore(file);
+
+    expect(reopened.read()).toEqual(expected);
+    expect(reopened.read().people).toStrictEqual(expected.people);
+    expect(expected.people).toEqual([
+      { id: "contractor", name: "Empreiteiro Inventado", identifiers: [contractorChat] },
+      { id: "client", name: "Cliente Inventado", identifiers: [clientChat] },
+      { id: "depot", name: "Depósito Exemplo Ltda", identifiers: [depotTax, depotName] },
+      {
+        id: "electrician",
+        name: "Eletricista Inventado",
+        identifiers: [{ kind: "tax-number", value: "00000000011" }, clientName],
+      },
+    ]);
+    reopened.close();
+  });
+
+  it("reads back an identifier taken away and given again to the same person in one change, after the others", () => {
+    const store = openStore(":memory:");
+    for (const step of peopleSteps) {
+      store.change(step);
+    }
+    const steps = [
+      onPeople((people) => removeIdentifier(people, "depot", depotTax)),
+      onPeople((people) => addIdentifier(people, "depot", depotTax)),
+    ];
+
+    expect(store.change((records) => accepted(run(steps, records))).ok).toBe(true);
+    expect(store.read().people[2]).toEqual({
+      id: "depot",
+      name: "Depósito Exemplo Ltda",
+      identifiers: [depotName, depotTax],
+    });
+    store.close();
+  });
+
+  it("reads back the same as a plain run of any sequence of changes to the people, several in one change", () => {
+    const pool: readonly Identifier[] = [contractorChat, clientChat, clientName, depotName, depotTax];
+    const change = fc
+      .record({ kind: fc.nat(3), person: fc.nat(2), identifier: fc.nat(pool.length - 1) })
+      .map(({ kind, person, identifier }) => {
+        const id = `p${person}`;
+        const given = pool[identifier] as Identifier;
+        const changes = [
+          onPeople((people) => recordPerson(people, { id, name: `Pessoa ${person}`, identifiers: [given] })),
+          onPeople((people) => addIdentifier(people, id, given)),
+          onPeople((people) => removeIdentifier(people, id, given)),
+          onPeople((people) => renamePerson(people, id, `Pessoa Renomeada ${identifier}`)),
+        ];
+        return changes[kind] as Step;
+      });
+    const together = fc.array(change, { minLength: 1, maxLength: 3 }).map(
+      (steps): Step =>
+        (records) =>
+          accepted(run(steps, records)),
+    );
+
+    fc.assert(
+      fc.property(fc.array(together, { minLength: 1, maxLength: 8 }), (steps) => {
+        const store = openStore(":memory:");
+        let expected = emptyRecords;
+        for (const step of steps) {
+          expected = run([step], expected);
+          store.change(step);
+
+          expect(store.read()).toEqual(expected);
+        }
+        store.close();
+      }),
+      // Each run writes and reads a database up to eight times, and mutation testing repeats it for every mutant.
+      { numRuns: 25 },
+    );
+  });
+
+  it("writes none of a change whose identifiers the database refuses, and keeps those it held", () => {
+    const store = openStore(":memory:");
+    for (const step of peopleSteps) {
+      store.change(step);
+    }
+    const before = store.read();
+    const twice: Step = (records) =>
+      accepted({
+        ...records,
+        people: records.people.map((person) =>
+          person.id === "electrician" ? { ...person, identifiers: [...person.identifiers, depotTax] } : person,
+        ),
+      });
+
+    expect(() => store.change(twice)).toThrow(/UNIQUE/);
+    expect(store.read()).toEqual(before);
+    store.close();
+  });
+
+  it("refuses a change that would drop a person already stored", () => {
+    const store = openStore(":memory:");
+    for (const step of peopleSteps) {
+      store.change(step);
+    }
+    const before = store.read();
+    const dropping: Step = (records) => accepted({ ...records, people: records.people.slice(1) });
+
+    expect(() => store.change(dropping)).toThrow("people: a stored row is missing from the new records");
+    expect(store.read()).toEqual(before);
+    store.close();
+  });
+});
+
 describe("accept-store-all-or-nothing: a change is written whole, or not at all", () => {
   const seeded = () => {
     const store = openStore(":memory:");
@@ -1200,6 +1365,8 @@ describe("accept-store-refuses-invalid-rows: the database refuses rows that brea
       field: null,
       at: readAt,
     },
+    people: { id: "p", name: "Pessoa Inventada" },
+    person_identifiers: { person: "electrician", kind: "tax-number", source: null, value: "00000000000353" },
   };
 
   const unavailableRow: Row = { state: "unavailable", hash: null, bytes: null, mime_type: null, status: 403 };
@@ -1211,7 +1378,7 @@ describe("accept-store-refuses-invalid-rows: the database refuses rows that brea
     const file = newFile();
     const store = openStore(file);
     const steps = [...fridaySteps, ...evidenceSteps, ...conversationSteps, ...attachmentSteps.slice(0, 3)];
-    for (const step of [...steps, ...readingSteps()]) {
+    for (const step of [...steps, ...readingSteps(), ...peopleSteps]) {
       store.change(step);
     }
     store.close();
@@ -1331,6 +1498,26 @@ describe("accept-store-refuses-invalid-rows: the database refuses rows that brea
     const database = direct();
 
     expect(() => insert(database, "readings", changed)).not.toThrow();
+    database.close();
+  });
+
+  it.each<[string, Row]>([
+    ["a chat sender", { kind: "chat-sender", source: "wacli", value: "5500000000004@s.whatsapp.net" }],
+    ["the key of a name", { kind: "name", value: "outra pessoa" }],
+    ["the key of a name whose value is a tax number another person holds", { kind: "name", value: "00000000000191" }],
+    ["a tax number of 11 digits", { value: "00000000022" }],
+    ["one more identifier of a person who has others", { person: "depot" }],
+  ])("admits %s as the identifier of a person", (_what, changed) => {
+    const database = direct();
+
+    expect(() => insert(database, "person_identifiers", changed)).not.toThrow();
+    database.close();
+  });
+
+  it("admits a person whose name has 200 characters", () => {
+    const database = direct();
+
+    expect(() => insert(database, "people", { name: "n".repeat(200) })).not.toThrow();
     database.close();
   });
 
@@ -1571,6 +1758,45 @@ describe("accept-store-refuses-invalid-rows: the database refuses rows that brea
     ["a reading whose time is in whole seconds", "readings", { at: "2026-01-10T13:30:00Z" }],
     ["a reading whose time has an offset", "readings", { at: "2026-01-10T10:30:00.000-03:00" }],
     ["a reading without its time", "readings", { at: null }],
+    ["a second person under the same identifier", "people", { id: "depot" }],
+    ["a person without an identifier", "people", { id: null }],
+    ["a person without a name", "people", { name: null }],
+    ["a person with an empty name", "people", { name: "" }],
+    ["a person with a blank name", "people", { name: "   " }],
+    ["a person whose name has 201 characters", "people", { name: "n".repeat(201) }],
+    ["an identifier of a person not kept", "person_identifiers", { person: "missing" }],
+    ["an identifier of no person", "person_identifiers", { person: null }],
+    ["an identifier of an unknown kind", "person_identifiers", { kind: "phone" }],
+    ["an identifier without its kind", "person_identifiers", { kind: null }],
+    ["an identifier without its value", "person_identifiers", { value: null }],
+    ["the key of a name that is empty", "person_identifiers", { kind: "name", value: "" }],
+    ["the key of a name that is blank", "person_identifiers", { kind: "name", value: "  " }],
+    [
+      "a chat sender without its source",
+      "person_identifiers",
+      { kind: "chat-sender", value: "5500000000004@s.whatsapp.net" },
+    ],
+    [
+      "a chat sender of another source",
+      "person_identifiers",
+      { kind: "chat-sender", source: "elsewhere", value: "5500000000004@s.whatsapp.net" },
+    ],
+    ["a blank chat sender", "person_identifiers", { kind: "chat-sender", source: "wacli", value: " " }],
+    ["the key of a name with a source", "person_identifiers", { kind: "name", source: "wacli", value: "outra" }],
+    ["a tax number with a source", "person_identifiers", { source: "wacli" }],
+    ["a tax number of 10 digits", "person_identifiers", { value: "0".repeat(10) }],
+    ["a tax number of 12 digits", "person_identifiers", { value: "0".repeat(12) }],
+    ["a tax number of 13 digits", "person_identifiers", { value: "0".repeat(13) }],
+    ["a tax number of 15 digits", "person_identifiers", { value: "0".repeat(15) }],
+    ["a tax number as it is printed", "person_identifiers", { value: "00.000.000/0003-53" }],
+    ["a tax number with a letter", "person_identifiers", { value: "0000000035x" }],
+    ["a tax number another person holds", "person_identifiers", { value: "00000000000191" }],
+    ["a tax number its person holds already", "person_identifiers", { person: "depot", value: "00000000000191" }],
+    [
+      "a chat sender another person holds",
+      "person_identifiers",
+      { kind: "chat-sender", source: "wacli", value: "5500000000001@s.whatsapp.net" },
+    ],
   ])("refuses %s", (_what, table, changed) => {
     const database = direct();
 
@@ -1607,6 +1833,77 @@ describe("accept-store-refuses-invalid-rows: the database refuses rows that brea
   ])("refuses to read a database whose kept reading is %s, naming the field", (_what, reading, field) => {
     const store = openStore(holdingReading({ reading: JSON.stringify(reading) }));
     const refusal = `readings: what is kept as the reading of ${hashOf(7)} is not a reading, at ${field}`;
+
+    expect(() => store.read()).toThrow(refusal);
+    expect(() => store.change((records) => accepted(records))).toThrow(refusal);
+    store.close();
+  });
+
+  /** A new database holding the person `p`, named `name`, with `identifiers`, written there directly. */
+  function holdingPerson(name: string, identifiers: readonly Row[]): string {
+    const file = newFile();
+    openStore(file).close();
+    const database = new Database(file);
+    insert(database, "people", { name });
+    for (const each of identifiers) {
+      insert(database, "person_identifiers", { person: "p", ...each });
+    }
+    database.close();
+    return file;
+  }
+
+  it("accept-people-kept: reads people written by another program, when they keep to the rules of a person", () => {
+    const store = openStore(
+      holdingPerson("Pessoa Inventada", [
+        { kind: "name", value: "pessoa inventada" },
+        { kind: "chat-sender", source: "wacli", value: "5500000000004@s.whatsapp.net" },
+        {},
+      ]),
+    );
+
+    expect(store.read().people).toEqual([
+      {
+        id: "p",
+        name: "Pessoa Inventada",
+        identifiers: [
+          { kind: "name", value: "pessoa inventada" },
+          { kind: "chat-sender", source: "wacli", value: "5500000000004@s.whatsapp.net" },
+          { kind: "tax-number", value: "00000000000353" },
+        ],
+      },
+    ]);
+    store.close();
+  });
+
+  it.each<[string, string, readonly Row[], unknown]>([
+    [
+      "the key of a name that is not its own key",
+      "Pessoa Inventada",
+      [{ kind: "name", value: "Pessoa Inventada" }],
+      { reason: "malformed-identifier", identifier: { kind: "name", value: "Pessoa Inventada" } },
+    ],
+    [
+      "the key of a name with a space before it",
+      "Pessoa Inventada",
+      [{ kind: "name", value: " pessoa" }],
+      { reason: "malformed-identifier", identifier: { kind: "name", value: " pessoa" } },
+    ],
+    [
+      "a chat sender that is a tab",
+      "Pessoa Inventada",
+      [{ kind: "chat-sender", source: "wacli", value: "\t" }],
+      { reason: "malformed-identifier", identifier: { kind: "chat-sender", source: "wacli", value: "\t" } },
+    ],
+    ["a name that is a tab", "\t", [], { reason: "malformed-name", person: "p" }],
+    [
+      "a name of 101 characters that JavaScript counts as 202",
+      "\u{1F477}".repeat(101),
+      [],
+      { reason: "malformed-name", person: "p" },
+    ],
+  ])("accept-people-kept: refuses to read a database whose person has %s, naming it", (_what, name, rows, why) => {
+    const store = openStore(holdingPerson(name, rows));
+    const refusal = `people: what is kept of the person p breaks a rule: ${JSON.stringify(why)}`;
 
     expect(() => store.read()).toThrow(refusal);
     expect(() => store.change((records) => accepted(records))).toThrow(refusal);
@@ -1903,6 +2200,20 @@ describe("accept-store-migrates: a database made by an earlier version opens int
     return file;
   }
 
+  /** A database as the eighth version of the schema made it, from the seventh, holding what the seventh held. */
+  function versionEight(): string {
+    const file = versionSeven();
+    const database = new Database(file);
+    database.transaction(() => {
+      for (const step of migrations.slice(7, 8)) {
+        database.exec(step);
+      }
+    })();
+    database.pragma("user_version = 8");
+    database.close();
+    return file;
+  }
+
   /** The row of a reading of the content `hash`, kept as `reading` written as JSON. */
   const keptReading = (hash: string, reading: unknown): Inserts[number] => [
     "readings (hash, state, reading, model, problem, field, at)",
@@ -1945,7 +2256,7 @@ describe("accept-store-migrates: a database made by an earlier version opens int
     reopened.close();
     const database = new Database(file);
 
-    expect(database.pragma("user_version", { simple: true })).toBe(8);
+    expect(database.pragma("user_version", { simple: true })).toBe(9);
     database.close();
   });
 
@@ -1998,7 +2309,7 @@ describe("accept-store-migrates: a database made by an earlier version opens int
     reopened.close();
     const database = new Database(file);
 
-    expect(database.pragma("user_version", { simple: true })).toBe(8);
+    expect(database.pragma("user_version", { simple: true })).toBe(9);
     database.close();
   });
 
@@ -2045,7 +2356,7 @@ describe("accept-store-migrates: a database made by an earlier version opens int
     reopened.close();
     const database = new Database(file);
 
-    expect(database.pragma("user_version", { simple: true })).toBe(8);
+    expect(database.pragma("user_version", { simple: true })).toBe(9);
     database.close();
   });
 
@@ -2095,7 +2406,7 @@ describe("accept-store-migrates: a database made by an earlier version opens int
     reopened.close();
     const database = new Database(file);
 
-    expect(database.pragma("user_version", { simple: true })).toBe(8);
+    expect(database.pragma("user_version", { simple: true })).toBe(9);
     database.close();
   });
 
@@ -2128,7 +2439,7 @@ describe("accept-store-migrates: a database made by an earlier version opens int
     reopened.close();
     const database = new Database(file);
 
-    expect(database.pragma("user_version", { simple: true })).toBe(8);
+    expect(database.pragma("user_version", { simple: true })).toBe(9);
     database.close();
   });
 
@@ -2175,7 +2486,7 @@ describe("accept-store-migrates: a database made by an earlier version opens int
     reopened.close();
     const database = new Database(file);
 
-    expect(database.pragma("user_version", { simple: true })).toBe(8);
+    expect(database.pragma("user_version", { simple: true })).toBe(9);
     database.close();
   });
 
@@ -2242,6 +2553,35 @@ describe("accept-store-migrates: a database made by an earlier version opens int
     },
   );
 
+  it("accept-people-kept: opens a database of the eighth version with its records intact, and no people", () => {
+    const store = openStore(versionEight());
+    const records = store.read();
+
+    expect(records.people).toEqual([]);
+    expect(records.readings).toEqual([readFile(hashOf(1), readingOf(receipt))]);
+    expect(records.ledger.payments).toEqual([reimbursed(), paid("instalment", 5000)]);
+    store.close();
+  });
+
+  it("accept-people-kept: brings it to the latest version, which keeps people across a reopening", () => {
+    const file = versionEight();
+    const store = openStore(file);
+    const before = store.read();
+    for (const step of peopleSteps) {
+      expect(store.change(step).ok).toBe(true);
+    }
+    store.close();
+    const reopened = openStore(file);
+
+    expect(reopened.read()).toEqual(run(peopleSteps, before));
+    expect(reopened.read().people).toHaveLength(4);
+    reopened.close();
+    const database = new Database(file);
+
+    expect(database.pragma("user_version", { simple: true })).toBe(9);
+    database.close();
+  });
+
   it("gives a migrated database the same schema as a new one", () => {
     const migrated = [
       versionOne(),
@@ -2251,6 +2591,7 @@ describe("accept-store-migrates: a database made by an earlier version opens int
       versionFive(),
       versionSix(),
       versionSeven(),
+      versionEight(),
     ];
     for (const file of migrated) {
       openStore(file).close();
@@ -2272,6 +2613,8 @@ describe("accept-store-migrates: a database made by an earlier version opens int
         "items",
         "item_evidence",
         "obligations",
+        "people",
+        "person_identifiers",
       ]),
     );
   });
@@ -2285,7 +2628,7 @@ describe("opening a database", () => {
     database.pragma("user_version = 99");
     database.close();
 
-    expect(() => openStore(file)).toThrow("the database is at schema version 99; this program knows up to version 8");
+    expect(() => openStore(file)).toThrow("the database is at schema version 99; this program knows up to version 9");
   });
 
   it("cannot be used once it is closed", () => {
