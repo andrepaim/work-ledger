@@ -1,7 +1,10 @@
+import type { DayReading } from "../core/asks.ts";
+import type { Day } from "../core/conversation-day.ts";
 import { type DocumentType, documentTypeOf } from "../core/document-type.ts";
 import type { FailedProblem, UnsupportedProblem } from "../core/kept-readings.ts";
 import { accepted, type Outcome, refused } from "../core/outcome.ts";
 import { checkedReading, draftSchema, type NotWellFormed, type Reading } from "../core/reading.ts";
+import type { AskCheck, AskRefusal } from "./asks-check.ts";
 import type { Client } from "./chatgpt/client.ts";
 import type { Part, Problem, Request } from "./chatgpt/protocol.ts";
 import { type AnswerProblem, draftFrom } from "./reading-answer.ts";
@@ -33,10 +36,14 @@ export type ReadingProblem = Problem | Unread;
 export type Standing =
   | { readonly standing: "document"; readonly problem: UnsupportedProblem }
   | { readonly standing: "answer"; readonly problem: FailedProblem; readonly field: string | undefined }
+  | AccessStanding;
+
+/** The standing of a problem of the model access: of the access itself, or one that may pass. */
+export type AccessStanding =
   | {
       readonly standing: "access";
       readonly problem: Extract<
-        ReadingProblem["problem"],
+        Problem["problem"],
         | "not-entitled"
         | "usage-limit"
         | "unsupported-capability"
@@ -51,7 +58,7 @@ export type Standing =
     }
   | {
       readonly standing: "may-pass";
-      readonly problem: Extract<ReadingProblem["problem"], "no-answer" | "interrupted" | "timed-out" | "refused">;
+      readonly problem: Extract<Problem["problem"], "no-answer" | "interrupted" | "timed-out" | "refused">;
     };
 
 /**
@@ -62,6 +69,59 @@ export type Reader = {
   /** Reads `document`, the bytes of a photo or a PDF, or names what stopped it. `signal` interrupts it. */
   readonly read: (document: Uint8Array, signal: AbortSignal) => Promise<Outcome<Reading, ReadingProblem>>;
 };
+
+/**
+ * Why a day of a conversation was not read: the answer ended incomplete, with OpenAI's reason when it gave one; it
+ * completed with no text; it is not JSON or not of the schema's shape; or one of its asks failed a check against the
+ * day. None holds any part of the answer's text, only the name of a check and the path of a field.
+ */
+export type DayUnread =
+  | { readonly problem: "answer-empty" }
+  | { readonly problem: "answer-incomplete"; readonly reason: string | undefined }
+  | AnswerProblem
+  | AskRefusal;
+
+/** What stopped the reading of a day: the reader's own problem, or the model access's, passed on as it came. */
+export type DayProblem = Problem | DayUnread;
+
+/**
+ * What to do about a day a reader gave a problem for, as for a file (`Standing`), but that a day is never refused for
+ * what it is: a problem of the answer is to be recorded as failed, with the field at fault and the check it failed when
+ * it names them, and tried again later; one of the access stops a run; one that may pass is a moment's trouble.
+ */
+export type DayStanding =
+  | {
+      readonly standing: "answer";
+      readonly problem: DayUnread["problem"];
+      readonly field: string | undefined;
+      readonly check: AskCheck | undefined;
+    }
+  | AccessStanding;
+
+/**
+ * Reads what one day of a conversation asks into checked asks. What uses extraction depends on this only, so a scripted
+ * reader can stand in for the model in its tests.
+ */
+export type ConversationReader = {
+  /** Reads `day`, or names what stopped it. `signal` interrupts it. */
+  readonly read: (day: Day, signal: AbortSignal) => Promise<Outcome<DayReading, DayProblem>>;
+};
+
+/** The standing of `problem` about a day, with nothing of the problem but its name, its field and its check. */
+export function dayStandingOf(problem: DayProblem): DayStanding {
+  switch (problem.problem) {
+    case "answer-incomplete":
+    case "answer-empty":
+    case "answer-not-json":
+      return { standing: "answer", problem: problem.problem, field: undefined, check: undefined };
+    case "answer-of-another-shape":
+      return { standing: "answer", problem: problem.problem, field: problem.field, check: undefined };
+    case "ask-refused":
+      return { standing: "answer", problem: problem.problem, field: problem.field, check: problem.check };
+    default:
+      return accessStandingOf(problem);
+  }
+}
 
 /** The standing of `problem`: what to do about the file it is about, with nothing of the problem but its name and field. */
 export function standingOf(problem: ReadingProblem): Standing {
@@ -77,6 +137,14 @@ export function standingOf(problem: ReadingProblem): Standing {
     case "answer-of-another-shape":
     case "not-well-formed":
       return { standing: "answer", problem: problem.problem, field: problem.field };
+    default:
+      return accessStandingOf(problem);
+  }
+}
+
+/** The standing of a problem of the model access, with nothing of it but its name. */
+function accessStandingOf(problem: Problem): AccessStanding {
+  switch (problem.problem) {
     case "not-entitled":
     case "usage-limit":
     case "unsupported-capability":

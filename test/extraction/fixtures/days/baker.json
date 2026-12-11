@@ -1,0 +1,64 @@
+{
+  "day": "2026-02-05",
+  "messages": [
+    {
+      "id": "baker-01",
+      "at": "2026-02-04T22:10:00Z",
+      "owner": false,
+      "name": "Cliente Inventada",
+      "text": "Oi! Vocês fazem bolo de aniversário?"
+    },
+    {
+      "id": "baker-02",
+      "at": "2026-02-04T22:30:00Z",
+      "owner": true,
+      "text": "Fazemos sim! Me conta o tamanho e o sabor"
+    },
+    {
+      "id": "baker-03",
+      "at": "2026-02-05T12:15:00Z",
+      "owner": false,
+      "name": "Cliente Inventada",
+      "text": "Quero um bolo de chocolate para 30 pessoas, para sábado"
+    },
+    {
+      "id": "baker-04",
+      "at": "2026-02-05T12:20:00Z",
+      "owner": true,
+      "text": "Fica R$ 280,00. Pra reservar peço um sinal de 50%, 140,00 no PIX"
+    },
+    {
+      "id": "baker-05",
+      "at": "2026-02-05T12:22:00Z",
+      "owner": false,
+      "name": "Cliente Inventada",
+      "text": "Fechado!",
+      "quotes": "baker-04"
+    },
+    {
+      "id": "baker-06",
+      "at": "2026-02-05T12:40:00Z",
+      "owner": false,
+      "name": "Cliente Inventada",
+      "text": "Comprovante do sinal",
+      "attachment": {
+        "kind": "image",
+        "caption": "Comprovante do sinal",
+        "document": { "kind": "payment-proof", "total": 14000 }
+      }
+    },
+    {
+      "id": "baker-07",
+      "at": "2026-02-05T12:41:00Z",
+      "owner": false,
+      "name": "Cliente Inventada",
+      "text": "Pronto, mandei os 140 do sinal"
+    },
+    {
+      "id": "baker-08",
+      "at": "2026-02-05T12:45:00Z",
+      "owner": true,
+      "text": "Recebido, obrigada! A retirada é sábado às 10h"
+    }
+  ]
+}

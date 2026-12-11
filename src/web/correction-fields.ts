@@ -1,9 +1,9 @@
 import { isDay } from "../core/days.ts";
 import { collapsed, type ItemValues } from "../core/item-corrections.ts";
 import type { Item } from "../core/ledger.ts";
-import { type Centavos, centavos } from "../core/money.ts";
+import type { Centavos } from "../core/money.ts";
 import { accepted, type Outcome, refused } from "../core/outcome.ts";
-import { largestAmount } from "../core/reading.ts";
+import { writtenAmountOf } from "../core/written-amounts.ts";
 import { formatReais } from "./format.ts";
 
 // The fields of the form that corrects a receipt's item before confirming it, as the owner typed them, and read into
@@ -65,15 +65,10 @@ function said(text: string, field: "job" | "description"): Outcome<string, Corre
   return value === "" ? refused(field) : accepted(value);
 }
 
-/**
- * An amount written as the pages write it, without its whitespace at the ends: `1.234,56`, `1234,56`, `1234` or `1.234`,
- * a dot followed by exactly three digits being a mark of thousands, maybe after `R$` and whitespace; more than zero and
- * at most the largest amount of a reading, R$ 1 billion. Anything else is refused.
- */
+/** An amount written as the pages write it, as the core reads one whole (`writtenAmountOf`); anything else is refused. */
 export function amountOf(text: string): Outcome<Centavos, CorrectionField> {
-  const match = /^(?:R\$\s*)?(\d{1,3}(?:\.\d{3})+|\d+)(?:,(\d{2}))?$/u.exec(text.trim());
-  const value = match === null ? 0 : Number(String(match[1]).replaceAll(".", "")) * 100 + Number(match[2] ?? 0);
-  return value > 0 && value <= largestAmount ? accepted(centavos(value)) : refused("amount");
+  const value = writtenAmountOf(text);
+  return value === undefined ? refused("amount") : accepted(value);
 }
 
 /**

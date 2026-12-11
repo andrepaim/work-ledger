@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { createReadStream, existsSync, statSync } from "node:fs";
 import { chmod, mkdir, readFile, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
+import { type Day, daySent } from "../core/conversation-day.ts";
 import { accepted, type Outcome, refused } from "../core/outcome.ts";
 
 /** Why a kept file was not given: there is none under that hash, or it cannot be read, or its content has another. */
@@ -49,6 +50,15 @@ export async function keptFile(folder: string, hash: string): Promise<Outcome<Ui
   return createHash("sha256").update(bytes).digest("hex") === hash
     ? accepted(bytes)
     : refused({ problem: "content-differs" });
+}
+
+/**
+ * The SHA-256 in hex of the UTF-8 bytes of the text `daySent` sends for `day`, which the reading of the day is kept
+ * under, so that a day whose messages did not change is not read again and one that did is. It is made here, where the
+ * hash of a file's content is, since the core takes no hash.
+ */
+export function dayHash(day: Day): string {
+  return createHash("sha256").update(daySent(day)).digest("hex");
 }
 
 /** The SHA-256 of a file's content in hex, read a part at a time: a file can be larger than is sensible to hold whole. */

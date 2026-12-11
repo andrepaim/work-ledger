@@ -55,10 +55,28 @@ export function instantsOf(period: Period, zone: string): Outcome<Instants, Peri
  * zone is of the years 0000 to 9999.
  */
 export function dayIn(instant: string, zone: string): string {
+  return dayAt(Math.floor(wallClockOf(instant, zone) / dayLength));
+}
+
+/**
+ * The time of day on the wall clock of `zone` at the instant, as `HH:MM`, the seconds left out, for an instant as
+ * `dayIn` takes it: `2026-01-09T15:05:10Z` is `12:05` in São Paulo.
+ */
+export function timeIn(instant: string, zone: string): string {
+  const clock = wallClockOf(instant, zone);
+  const minutes = Math.floor((clock - Math.floor(clock / dayLength) * dayLength) / 60_000);
+  return `${padded(Math.floor(minutes / 60), 2)}:${padded(minutes % 60, 2)}`;
+}
+
+/**
+ * The instant, in milliseconds since 1970 began, at which the wall clock of `zone` would show, in UTC, what it shows at
+ * `instant`, whose milliseconds are left out.
+ */
+function wallClockOf(instant: string, zone: string): number {
   const seconds =
     Number(instant.slice(11, 13)) * 3600 + Number(instant.slice(14, 16)) * 60 + Number(instant.slice(17, 19));
   const time = midnightOf(instant) + seconds * 1000;
-  return dayAt(Math.floor((time + offsetAt(zone, time)) / dayLength));
+  return time + offsetAt(zone, time);
 }
 
 /**

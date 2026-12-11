@@ -100,6 +100,18 @@ runs the same code against the scripted stand-in on 127.0.0.1, on the invented s
 kept in the folder `WORK_LEDGER_DATA` names; the stand-in refuses the receipt's PDF, obeys the printed order, leaves the
 groups of the quote out and the terms of the two pages unread, so that each kind of line shows. Only the owner of the plan can run it for real: it is not one of the checks.
 
+`npm run check:asks [-- --model <slug>]` tries the reading of what a day of a conversation asks on your own ChatGPT
+plan, on the sign-in that `npm run sign-in` kept: it opens no browser and does not sign out, and when no sign-in is kept
+it says to run `npm run sign-in` and fails. It lists the models your account may use, picks the first one or the one
+named, and reads the three [invented days of conversation](test/extraction/fixtures/README.md#invented-days-of-conversation):
+a contractor and a client, with a receipt sent to be paid back, a supplier's quote and payment key forwarded to be paid,
+one payment said to cover three listed things and an amount settled for a stage; a baker taking an order with a
+deposit; and a day of greetings and logistics. For each it prints the text sent to the model, every line after `|`,
+then the asks read, each with its kind, the messages that say it, the attachments it is about, its amount and what it
+is for with the excerpts that say them, and the parts a payment lists, or the problem by its name, with the check and
+the field it names. It exits non-zero unless every day was read. It prints no token, code or anything about the
+account, and has no dry run. Only the owner of the plan can run it: it is not one of the checks.
+
 ### Importing a conversation
 
 `npm run conversations [-- --dry-run]` lists the direct and group conversations of the wacli installed on this machine,

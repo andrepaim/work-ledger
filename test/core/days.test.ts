@@ -11,6 +11,7 @@ import {
   jobTimeZone,
   type Preset,
   presetPeriod,
+  timeIn,
   timeOf,
 } from "../../src/core/days.ts";
 
@@ -400,6 +401,45 @@ describe("telling the day of an instant written with milliseconds, as the bank w
       fc.property(fc.integer({ min: Date.UTC(1900, 0, 1), max: Date.UTC(2100, 11, 31) }), (time) => {
         expect(dayIn(new Date(time).toISOString(), jobTimeZone)).toBe(localDay(time, jobTimeZone));
       }),
+      { numRuns: 300 },
+    );
+  });
+});
+
+/** The time of day on the wall clock of `zone` at `time`, by `Intl`, as `HH:MM`. */
+const localTime = (time: number, zone: string) =>
+  new Intl.DateTimeFormat("en-US", { timeZone: zone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(
+    time,
+  );
+
+describe("telling the time of day of an instant in a time zone", () => {
+  it.each([
+    ["2026-01-09T15:05:10Z", "12:05"],
+    ["2026-01-10T02:59:59Z", "23:59"],
+    ["2026-01-10T03:00:00Z", "00:00"],
+    ["2026-01-09T13:09:00.999Z", "10:09"],
+    ["2018-11-10T02:00:00Z", "00:00"],
+    ["1900-01-01T03:06:28Z", "00:00"],
+    ["1900-01-01T03:06:27Z", "23:59"],
+    ["1900-01-01T04:06:27Z", "00:59"],
+  ])("tells %s as %s in São Paulo", (instant, time) => {
+    expect(timeIn(instant, jobTimeZone)).toBe(time);
+  });
+
+  it("tells the time of an instant where the zone is ahead of UTC, and in UTC", () => {
+    expect(timeIn("2026-01-09T20:00:00Z", "Asia/Kolkata")).toBe("01:30");
+    expect(timeIn("2026-01-09T20:00:00Z", "UTC")).toBe("20:00");
+  });
+
+  it("agrees with Intl on any whole second from 1900 to 2100", () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: Date.UTC(1900, 0, 1) / second, max: Date.UTC(2100, 11, 31) / second }),
+        (seconds) => {
+          const instant = new Date(seconds * second).toISOString().replace(".000Z", "Z");
+          expect(timeIn(instant, jobTimeZone)).toBe(localTime(seconds * second, jobTimeZone));
+        },
+      ),
       { numRuns: 300 },
     );
   });

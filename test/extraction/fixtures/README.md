@@ -65,3 +65,32 @@ page and at its foot.
   parcelas: 50% na entrega, 50% em 30 dias." and "Garantia de 90 dias.". A correct reading: kind `receipt`, total
   202000, date `2026-01-21`, the five items of both pages, which add up to the total, and a remark that holds "30
   dias".
+
+## Invented days of conversation
+
+`days/` holds three days of invented WhatsApp conversations, written by hand for slice 27a, that `npm run check:asks`
+reads with the reader of days of `src/extraction/conversation-reader.ts`. No person, business, key or amount in them is
+real. Each file is a JSON object with the `day`, `YYYY-MM-DD` in São Paulo, and its `messages`, the context before the
+day among them: each with an `id`, its instant `at` in whole UTC seconds, whether the `owner`, the business, sent it,
+and maybe the sender's `name`, its `text`, the `id` of the message it `quotes`, whether it was `forwarded`, and its
+`attachment`, with its `kind`, maybe its `caption` and the `document` read from its file, with its `kind` and `total` in
+centavos. `src/extraction/asks-live-check.ts` reads them into the day sent. The numbers below are those the day is sent
+with.
+
+- `contractor.json`, 14/01/2026: the business is the client of "Empreiteiro Inventado", a contractor, with two
+  messages of the day before as context. A correct reading has four asks: a `reimbursement` said in 1, 2 and 3, the
+  photo of a receipt of R$ 480,00 read from 2 and "Foram R$ 480,00. Me devolve quando puder?" in 3, about 2, its amount
+  48000 from 3; a `payment-request` said in 5, 6 and 7, a supplier's quote of R$ 710,00 and its PIX key forwarded and
+  "Pode pagar direto pra eles os 710,00 do orçamento?", about 5, its amount 71000 from 7, to a third party; a
+  `payment-notice` said in 8, the owner's "Fiz um PIX de 1.580,00 pra você:" with three lines, its amount 158000 and
+  three parts, 48000, 80000 and 30000, which come to it; and an `agreed-amount` said in 10 and 11, "fechamos em 6.000,00 então?" and
+  "Fechado, 6000 pela segunda etapa.", its amount 600000, for the second stage. "Recebido, obrigado!" and the rest are
+  not asks.
+- `baker.json`, 05/02/2026: the business is a bakery, and "Cliente Inventada" orders a cake, after two messages of
+  context. A correct reading has an `agreed-amount` said in 2 and 3, R$ 280,00 for the cake, which 3 accepts; a
+  `payment-request` said in 2, the deposit of 140,00; and a `payment-notice` said in 4 and 5, the photo of a proof of
+  R$ 140,00 and "Pronto, mandei os 140 do sinal", about 4, its amount 14000 from 5. The order, the thanks and the day of
+  pick-up are not asks.
+- `greetings.json`, 10/03/2026: the business and "Fornecedor Inventado" greet each other, set the time of a delivery,
+  "lá pelas 15h, no portão 2", and send a photo of a gate. A correct reading has no ask: no number of the day is an
+  amount.

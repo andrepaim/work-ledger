@@ -1,0 +1,41 @@
+{
+  "day": "2026-03-10",
+  "messages": [
+    {
+      "id": "greetings-01",
+      "at": "2026-03-10T11:00:00Z",
+      "owner": false,
+      "name": "Fornecedor Inventado",
+      "text": "Bom dia! Tudo bem?"
+    },
+    { "id": "greetings-02", "at": "2026-03-10T11:05:00Z", "owner": true, "text": "Bom dia, tudo ótimo" },
+    {
+      "id": "greetings-03",
+      "at": "2026-03-10T11:07:00Z",
+      "owner": false,
+      "name": "Fornecedor Inventado",
+      "text": "A entrega de amanhã fica para a tarde, lá pelas 15h, no portão 2"
+    },
+    {
+      "id": "greetings-04",
+      "at": "2026-03-10T11:10:00Z",
+      "owner": true,
+      "text": "Sem problema, o portão fica aberto"
+    },
+    {
+      "id": "greetings-05",
+      "at": "2026-03-10T11:12:00Z",
+      "owner": false,
+      "name": "Fornecedor Inventado",
+      "text": "É esse o portão?",
+      "attachment": { "kind": "image", "caption": "É esse o portão?" }
+    },
+    {
+      "id": "greetings-06",
+      "at": "2026-03-10T11:13:00Z",
+      "owner": true,
+      "text": "Isso! Obrigado",
+      "quotes": "greetings-05"
+    }
+  ]
+}
