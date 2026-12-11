@@ -107,6 +107,14 @@ export function movementDay(bank: Bank, evidence: Key | undefined, zone: string)
 }
 
 /**
+ * The day in `zone` of the payment `payment` of `ledger`, as the pages name a payment's day: that of the movement that
+ * is its current bank evidence (`movementDay`); none when it has no bank evidence or `bank` keeps no such movement.
+ */
+export function paymentDay(ledger: Ledger, bank: Bank, payment: string, zone: string): string | undefined {
+  return movementDay(bank, bankEvidenceOf(ledger, payment).at(-1), zone);
+}
+
+/**
  * A document a payment names, by the SHA-256 of its content, with the record of its reading when one is kept and, when
  * it was read, the day it is looked for by (`lookedFor`), the one the line of likeness names it by: its registered
  * item's day, else the date read; none when there is none.
@@ -133,10 +141,20 @@ export function movementPayments(ledger: Ledger, readings: readonly ReadingRecor
   return (movement) => {
     const link = currentLinkTo(ledger, movement);
     const payment = link === undefined ? undefined : ledger.payments.find(({ id }) => id === link.payment);
-    return payment === undefined
-      ? undefined
-      : { payment, documents: payment.documents.map((hash) => paidDocument(ledger, readings, hash)) };
+    return payment === undefined ? undefined : { payment, documents: paidDocuments(ledger, readings, payment) };
   };
+}
+
+/**
+ * The documents of `payment`, in its order, each with its record among `readings` when kept and its day on `ledger`
+ * (`PaidDocument`), as a movement that pays them names them.
+ */
+export function paidDocuments(
+  ledger: Ledger,
+  readings: readonly ReadingRecord[],
+  payment: Payment,
+): readonly PaidDocument[] {
+  return payment.documents.map((hash) => paidDocument(ledger, readings, hash));
 }
 
 /**

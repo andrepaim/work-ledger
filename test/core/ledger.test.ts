@@ -17,9 +17,11 @@ import {
   recordPayment,
   recordRefund,
   reimbursement,
+  removeAllocation,
   removeObligation,
   removePayment,
   sameObligation,
+  unassignJob,
   withdraw,
 } from "../../src/core/ledger.ts";
 import { centavos } from "../../src/core/money.ts";
@@ -1017,5 +1019,150 @@ describe("accept-obligation-removed: an obligation is taken out only as it was r
       refusal: { reason: "obligation-rested-on", obligation: "stage", allocation: "first" },
     });
     expect(accepted(removeObligation(elsewhere, stage())).obligations).toEqual([other]);
+  });
+});
+
+describe("accept-allocation-removed: an allocation is taken out, and a payment's job taken back, only as they were made and while nothing rests on them", () => {
+  const transfer = perTest(() => paid("transfer", 800, { job: undefined }));
+  const stage = perTest(() => owed("stage", 500, { debtor: "client", creditor: "contractor" }));
+  const wall = perTest(() => owed("wall", 300, { debtor: "client", creditor: "contractor" }));
+  /** The transfer confirmed to the kitchen, with the stage and the wall owed. */
+  const confirmed = perTest(() =>
+    accepted(assignJob(ledgerOf([transfer()], [stage(), wall()]), "transfer", "kitchen")),
+  );
+  const toStage = perTest(() => allocation(transfer(), stage(), 500));
+  const toWall = perTest(() => allocation(transfer(), wall(), 300));
+
+  it("takes out the allocation, the others keeping their order, giving back the ledger before it was made", () => {
+    const one = accepted(allocate(confirmed(), toStage()));
+    const two = accepted(allocate(one, toWall()));
+
+    expect(removeAllocation(one, toStage())).toEqual({ ok: true, value: confirmed() });
+    expect(removeAllocation(two, toWall())).toEqual({ ok: true, value: one });
+    expect(accepted(removeAllocation(two, toStage())).allocations).toEqual([toWall()]);
+    expect(available(accepted(removeAllocation(two, toStage())), { ...transfer(), job: "kitchen" })).toBe(reais(500));
+    expect(openBalance(accepted(removeAllocation(two, toStage())), stage())).toBe(reais(500));
+  });
+
+  it("refuses an allocation the ledger does not hold", () => {
+    expect(removeAllocation(confirmed(), toStage())).toEqual({
+      ok: false,
+      refusal: { reason: "unknown-allocation", id: "transfer-to-stage" },
+    });
+  });
+
+  it.each<[string, Partial<ReturnType<typeof toStage>>]>([
+    ["another payment", { payment: "other" }],
+    ["another obligation", { obligation: "wall" }],
+    ["another amount", { amount: reais(499.99) }],
+  ])("refuses an allocation kept with %s than it was made with", (_what, fields) => {
+    const ledger = { ...accepted(allocate(confirmed(), toStage())) };
+
+    expect(removeAllocation(ledger, { ...toStage(), ...fields })).toEqual({
+      ok: false,
+      refusal: { reason: "allocation-changed", allocation: "transfer-to-stage" },
+    });
+  });
+
+  it("refuses an allocation withdrawn, which the ledger keeps as its history, and leaves it as it was", () => {
+    const withdrawn = accepted(withdraw(accepted(allocate(confirmed(), toStage())), "transfer-to-stage"));
+
+    expect(removeAllocation(withdrawn, toStage())).toEqual({
+      ok: false,
+      refusal: { reason: "allocation-withdrawn", allocation: "transfer-to-stage" },
+    });
+  });
+
+  it("takes back a payment's job, giving back the ledger before it was confirmed, the other payments as they were", () => {
+    const before = ledgerOf([paid("first", 10), transfer(), paid("last", 20)], []);
+    const assigned = accepted(assignJob(before, "transfer", "kitchen"));
+
+    expect(unassignJob(assigned, "transfer", "kitchen")).toEqual({ ok: true, value: before });
+    expect(accepted(unassignJob(assigned, "transfer", "kitchen")).payments[1]?.job).toBeUndefined();
+  });
+
+  it("refuses to take back the job of a payment the ledger does not hold, or whose job is not the one given", () => {
+    expect(unassignJob(confirmed(), "absent", "kitchen")).toEqual({
+      ok: false,
+      refusal: { reason: "unknown-payment", id: "absent" },
+    });
+    expect(unassignJob(confirmed(), "transfer", "bathroom")).toEqual({
+      ok: false,
+      refusal: { reason: "job-changed", payment: "transfer", job: "kitchen" },
+    });
+    expect(unassignJob(ledgerOf([transfer()], []), "transfer", "kitchen")).toEqual({
+      ok: false,
+      refusal: { reason: "job-changed", payment: "transfer", job: undefined },
+    });
+  });
+
+  it("refuses to take back the job of a payment an allocation names, in force or withdrawn, naming the first", () => {
+    const allocated = accepted(allocate(accepted(allocate(confirmed(), toStage())), toWall()));
+    const withdrawn = accepted(withdraw(accepted(allocate(confirmed(), toWall())), "transfer-to-wall"));
+    const others = ledgerOf([paid("other", 100)], [stage()], [allocation(paid("other", 100), stage(), 100)]);
+    const elsewhere = accepted(assignJob(accepted(recordPayment(others, transfer())), "transfer", "kitchen"));
+
+    expect(unassignJob(allocated, "transfer", "kitchen")).toEqual({
+      ok: false,
+      refusal: { reason: "payment-rested-on", payment: "transfer", record: "allocation", id: "transfer-to-stage" },
+    });
+    expect(unassignJob(withdrawn, "transfer", "kitchen")).toEqual({
+      ok: false,
+      refusal: { reason: "payment-rested-on", payment: "transfer", record: "allocation", id: "transfer-to-wall" },
+    });
+    expect(accepted(unassignJob(elsewhere, "transfer", "kitchen")).payments.map(({ job }) => job)).toEqual([
+      "kitchen",
+      undefined,
+    ]);
+  });
+
+  it("says, of a payment whose job was confirmed and that an allocation names, what rests on it before how it changed", () => {
+    const allocated = accepted(allocate(confirmed(), toStage()));
+
+    expect(removePayment(allocated, transfer())).toEqual({
+      ok: false,
+      refusal: { reason: "payment-rested-on", payment: "transfer", record: "allocation", id: "transfer-to-stage" },
+    });
+    expect(removePayment(accepted(removeAllocation(allocated, toStage())), transfer())).toEqual({
+      ok: false,
+      refusal: { reason: "payment-changed", payment: "transfer" },
+    });
+  });
+
+  it("for any ledger, putting a payment towards an obligation and taking it out gives the ledger back, and an obligation or a payment is refused while it rests on them and taken out once it is gone", () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 1, max: 900 }),
+        fc.integer({ min: 1, max: 900 }),
+        fc.integer({ min: 1, max: 900 }),
+        fc.boolean(),
+        fc.subarray(["first", "second"]),
+        (paying, owing, putting, assigning, earlier) => {
+          const payment = paid("p", paying, { job: assigning ? undefined : "kitchen" });
+          const obligation = owed("o", owing);
+          const others = earlier.map((id) => paid(id, 10));
+          const before = ledgerOf([...others, payment], [obligation]);
+          const amount = Math.min(paying, owing, putting);
+          const each = allocation(payment, obligation, amount, "a");
+          const assigned = assigning ? accepted(assignJob(before, "p", "kitchen")) : before;
+          const allocated = accepted(allocate(assigned, each));
+          const taken = accepted(removeAllocation(allocated, each));
+
+          expect(taken).toEqual(assigned);
+          expect(assigning ? accepted(unassignJob(taken, "p", "kitchen")) : taken).toEqual(before);
+          expect(removeObligation(allocated, obligation)).toMatchObject({
+            ok: false,
+            refusal: { reason: "obligation-rested-on", allocation: "a" },
+          });
+          expect(removePayment(allocated, payment)).toMatchObject({
+            ok: false,
+            refusal: { reason: "payment-rested-on", record: "allocation", id: "a" },
+          });
+          expect(accepted(removeObligation(taken, obligation)).obligations).toEqual([]);
+          const unassigned = assigning ? accepted(unassignJob(taken, "p", "kitchen")) : taken;
+          expect(accepted(removePayment(unassigned, payment)).payments).toEqual(others);
+        },
+      ),
+    );
   });
 });

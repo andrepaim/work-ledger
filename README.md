@@ -177,7 +177,7 @@ recorded. Such a decision can be undone
 from the line that says what was just decided or from the proposal's page, found under the chip *Decididas*, which
 lists what was decided, the latest first: *Desfazer* takes back what the decision recorded and puts the question back
 in the queue, unless something recorded since rests on it, which the page then says. A decision, an undo among them, a
-registration, a rename or an agreement from *Pessoas* and a payment said from a document's page or from *Pagamentos* are the only things the application writes: a decision is written to the database with its history, in one transaction, against the version of the
+registration, a rename, an agreement or a payment said of one from *Pessoas* and a payment said from a document's page or from *Pagamentos* are the only things the application writes: a decision is written to the database with its history, in one transaction, against the version of the
 proposal the page showed, the same form sent twice counting once, and a decision made meanwhile in another window is
 refused with the proposal shown again. All of them are taken only from the application's own page, as the browser tells it and as
 a secret made each time the server starts, carried by the page's form, shows; any other request that is not a GET is
@@ -226,7 +226,15 @@ for which job, and how much of it was received or paid so far, or *Quitado*. *No
 pays, the value and the job, the job offering those already known; it is recorded the same way, opens their page
 saying *Combinado registrado.* with *Desfazer*, is listed under *Decididas* as *Combinado registrado:* and what was
 agreed, and once undone waits in *A conferir*, under *Outras*, as *Registrar este combinado?*. An agreement is undone
-before the registration of its person, and a job named only by an agreement is a job. The page
+before the registration of its person, and a job named only by an agreement is a job. Under each agreement are the
+payments put towards it, each with the day of its movement, the amount put and its documents, and, in a closed
+disclosure, the payments recorded with the person that may be of it: from the side that owes to the side owed, with
+something of it left, counting for the agreement's job or for none. *É deste combinado* puts one towards it, confirming
+the payment to the agreement's job first when it is confirmed to none, as much as both have left; it is recorded the
+same way, opens their page saying *Pagamento ligado ao combinado.* with *Desfazer*, is listed under *Decididas* as
+*Pagamento ligado:*, the amount, the day, the person and the job, and once undone waits in *A conferir*, under
+*Pagamentos*, as *Este pagamento é deste combinado?*, the person's page saying so under the payment. Neither the
+agreement nor the payment is undone while a payment is put towards it. The page
 *Obras*, at `/obras`, lists the jobs the payments count for and the obligations and the items recorded name, each with how many
 receipts were recorded for it and their total, and opens the page of each: what the business received and paid for the
 job, as the business `--business` names sees it or, by default, as the business's own side, the side the payments said

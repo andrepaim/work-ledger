@@ -1,4 +1,4 @@
-import { agreedParty, agreementAsked } from "./agreements.ts";
+import { agreedParty, agreementAsked, type SettlementAsked, settlementAsked } from "./agreements.ts";
 import type { Appearance } from "./appearances.ts";
 import { otherSideOf, type PaymentAsked, paymentAsked } from "./document-payments.ts";
 import { correctedItem } from "./item-corrections.ts";
@@ -25,6 +25,8 @@ import { isRegistration, isRenaming } from "./who-is-who.ts";
  * - a payment of a document: the proposal is one (`paymentAsked`), with what it pays and the other side, the person
  *   recorded under the other side's id, as recorded now, else the person it records, or none when there is neither, and
  *   whether the owner's first answer to it was that the movement did not pay the document;
+ * - a payment said of an agreement (`settlementAsked`), of the kind of a payment: the allocation it makes and the job it
+ *   confirms first, if it does, whose payment and obligation the ledger is asked for when it is said in words;
  * - an agreement by hand (`agreementAsked`), of the kind of any other: the obligation it records, and the person it is
  *   with, as recorded now, or none when they are no longer recorded;
  * - and for every other proposal, of whatever kind, its changes, in order.
@@ -58,6 +60,7 @@ export type Question =
       /** Whether the owner first said the movement did not pay the document (`declinePayment`). */
       readonly declined: boolean;
     } & PaymentAsked)
+  | ({ readonly kind: "payments"; readonly as: "settlement" } & SettlementAsked)
   | {
       readonly kind: "others";
       readonly as: "agreement";
@@ -119,6 +122,14 @@ export function questionOf(proposal: Proposal, people: People, appearances: read
       };
     }
   }
+  return moneyQuestion(proposal, people) ?? { kind: waitingKindOf(proposal), as: "changes", changes };
+}
+
+/**
+ * What `proposal` asks when it is about money the owner said by hand: a payment of a document, a payment said of an
+ * agreement or an agreement, as `questionOf` tells them; nothing for any other proposal.
+ */
+function moneyQuestion(proposal: Proposal, people: People): Question | undefined {
   const paid = paymentAsked(proposal);
   if (paid !== undefined) {
     const party = otherSideOf(paid.payment);
@@ -130,12 +141,16 @@ export function questionOf(proposal: Proposal, people: People, appearances: read
       declined: proposal.decisions[0]?.action === "reject",
     };
   }
-  const obligation = agreementAsked(proposal);
-  if (obligation !== undefined) {
-    const party = agreedParty(obligation);
-    return { kind: "others", as: "agreement", obligation, person: people.find(({ id }) => id === party) };
+  const settling = settlementAsked(proposal);
+  if (settling !== undefined) {
+    return { kind: "payments", as: "settlement", ...settling };
   }
-  return { kind: waitingKindOf(proposal), as: "changes", changes };
+  const obligation = agreementAsked(proposal);
+  if (obligation === undefined) {
+    return undefined;
+  }
+  const party = agreedParty(obligation);
+  return { kind: "others", as: "agreement", obligation, person: people.find(({ id }) => id === party) };
 }
 
 /** The proposals of `proposals` that wait for a decision, in the order they are kept, each with what it asks. */

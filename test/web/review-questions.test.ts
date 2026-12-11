@@ -17,7 +17,7 @@ import { failedFile, readFile } from "../core/reading-support.ts";
 import { readingOf, readKind } from "./support.ts";
 
 /** Nothing kept: no reading and an empty bank, which the words of who is who do not read. */
-const kept = { readings: [], bank: emptyBank };
+const kept = { readings: [], bank: emptyBank, ledger: emptyLedger, people: [] };
 
 // The words of who is who for appearances the invented Friday does not have: someone in the chat with no name who
 // wrote once over several days, a counterparty of the bank written two ways that moved once, and parties of documents
@@ -65,8 +65,8 @@ const question: Extract<Question, { readonly as: "new-person" }> = {
 
 describe("accept-review-who-is-who: why a registration undone is asked", () => {
   it("says the owner registered the person and undid it, the rest of the question as for any new person", () => {
-    const registered = detailWords({ ...question, registered: true }, [], emptyBank, emptyLedger);
-    const engines = detailWords(question, [], emptyBank, emptyLedger);
+    const registered = detailWords({ ...question, registered: true }, [], kept);
+    const engines = detailWords(question, [], kept);
 
     expect(registered).toContain(
       '<h3 class="label">Por que estou perguntando</h3><p>Você registrou esta pessoa e depois desfez. Confirme para ' +
@@ -84,7 +84,7 @@ describe("accept-review-who-is-who: the words of who is who for every kind of ap
   });
 
   it("says a chat with no name has none, and counts one message and one movement in the singular", () => {
-    const detail = detailWords(question, [], emptyBank, emptyLedger);
+    const detail = detailWords(question, [], kept);
 
     expect(detail).toContain(
       '<span class="t">Na conversa</span><span class="m">Sem nome</span><span class="m">1 mensagem</span>',
@@ -96,7 +96,7 @@ describe("accept-review-who-is-who: the words of who is who for every kind of ap
   });
 
   it("gives the first and last days in São Paulo, every way the bank wrote the name, and documents no longer kept", () => {
-    expect(detailWords(question, [], emptyBank, emptyLedger)).toContain(
+    expect(detailWords(question, [], kept)).toContain(
       '<ul class="facts"><li><span class="where"><strong>Na conversa</strong></span><span>De 05/01/2026 a 09/01/2026' +
         '</span></li><li><span class="where"><strong>No banco</strong>, como MARINA SOUZA</span><span>Em 06/01/2026' +
         '</span><span>Escrito como «MARINA SOUZA», «Marina Souza»</span></li><li><span class="where"><strong>Nos ' +
@@ -108,7 +108,7 @@ describe("accept-review-who-is-who: the words of who is who for every kind of ap
 
   it("titles the evidence of an appearance by its place and its first name, escaped", () => {
     const named = { ...documents("Marina L", 0xb1), names: ["<b>Marina</b>", "Marina Souza"] };
-    const detail = detailWords({ ...question, appearances: [named] }, [], emptyBank, emptyLedger);
+    const detail = detailWords({ ...question, appearances: [named] }, [], kept);
 
     expect(detail).toContain(
       '<li><span class="where"><strong>Nos documentos</strong>, como &lt;b&gt;Marina&lt;/b&gt;</span>',
@@ -118,7 +118,7 @@ describe("accept-review-who-is-who: the words of who is who for every kind of ap
 
 /** The numbers the card of `appearance` gives, alone in a question. */
 function numbersOf(appearance: Appearance): string | undefined {
-  const detail = detailWords({ ...question, appearances: [appearance] }, [], emptyBank, emptyLedger);
+  const detail = detailWords({ ...question, appearances: [appearance] }, [], kept);
   return /<span class="ev-text"><span class="t">[^<]*<\/span><span class="m">[^<]*<\/span><span class="m">(.*?)<\/span><\/span><\/div>/.exec(
     detail,
   )?.[1];

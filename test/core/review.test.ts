@@ -425,3 +425,31 @@ describe("accept-review-decided-and-unknown: a decided proposal says how and whe
     expect(decisionOf(proposalOf("p", changes, "corrected"))).toEqual({ state: "corrected", at: undefined });
   });
 });
+
+describe("accept-settled-shown: a payment said of an agreement asks, of the kind of a payment, its allocation and the job it confirms", () => {
+  const put = { id: "settlement:p", payment: "pix", obligation: "agreement:a", amount: centavos(350_00) };
+  const assign: Change = { kind: "assign-job", payment: "pix", job: "cozinha" };
+
+  it("asks, as a payment, with the allocation it makes and the job it confirms first, or none", () => {
+    expect(questionOf(proposalOf("settled:p", [assign, { kind: "allocate", allocation: put }]), [], [])).toEqual({
+      kind: "payments",
+      as: "settlement",
+      allocation: put,
+      job: "cozinha",
+    });
+    expect(questionOf(proposalOf("settled:p", [{ kind: "allocate", allocation: put }]), [], [])).toEqual({
+      kind: "payments",
+      as: "settlement",
+      allocation: put,
+      job: undefined,
+    });
+    expect(waitingKindOf(proposalOf("settled:p", [{ kind: "allocate", allocation: put }]))).toBe("payments");
+  });
+
+  it("asks for its changes, of the kind of any other, when its id is no settlement's", () => {
+    const changes: readonly Change[] = [assign, { kind: "allocate", allocation: put }];
+
+    expect(questionOf(proposalOf("p", changes), [], [])).toEqual({ kind: "others", as: "changes", changes });
+    expect(waitingKindOf(proposalOf("p", changes))).toBe("others");
+  });
+});

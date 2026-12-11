@@ -1,4 +1,4 @@
-import { agreementOf } from "../core/agreements.ts";
+import { agreementOf, settlementOf } from "../core/agreements.ts";
 import { type Appearances, appearancesOf } from "../core/appearances.ts";
 import { dayIn, jobTimeZone } from "../core/days.ts";
 import {
@@ -199,7 +199,8 @@ function unidentifiedLine({ messages, movements, parties }: Appearances["unident
 
 /**
  * What an entry's page shows besides what the records hold: its money in the period `query` asks for; what its forms
- * carry; what the address says was just done from it, the person registered or renamed or an agreement recorded; after
+ * carry; what the address says was just done from it, the person registered or renamed, an agreement recorded or a
+ * payment said of one; after
  * a registration or a rename refused for its name, the name as it was typed, which the form's field then holds and says
  * cannot be taken; after an agreement whose fields cannot be taken, what was chosen and typed in its form and which
  * fields cannot be taken; and, after one refused for anything else, the alert that says why.
@@ -252,24 +253,27 @@ function pageOf(records: Records, entry: Someone, waiting: readonly Waiting[], s
 /**
  * What the line of what was just done says of each thing done from a person's page, how the proposal that did it is
  * found in the records, and whether the line ends with the form that undoes it: `Registrada.`, the proposal that
- * recorded them, never undone from here; `Nome mudado.`, their rename by hand in force (`renameOf`); and `Combinado
- * registrado.`, their agreement by hand in force (`agreementOf`).
+ * recorded them, never undone from here; `Nome mudado.`, their rename by hand in force (`renameOf`); `Combinado
+ * registrado.`, their agreement by hand in force (`agreementOf`); and `Pagamento ligado ao combinado.`, the last payment
+ * said of one of their agreements that stands (`settlementOf`).
  */
 const dones: Readonly<
-  Record<
-    EntryDone,
-    readonly [string, (proposals: readonly Proposal[], person: string) => Proposal | undefined, boolean]
-  >
+  Record<EntryDone, readonly [string, (records: Records, person: string) => Proposal | undefined, boolean]>
 > = {
-  registered: ["Registrada.", recordingOf, false],
-  renamed: ["Nome mudado.", renameOf, true],
-  agreed: ["Combinado registrado.", agreementOf, true],
+  registered: ["Registrada.", ({ proposals }, person) => recordingOf(proposals, person), false],
+  renamed: ["Nome mudado.", ({ proposals }, person) => renameOf(proposals, person), true],
+  agreed: ["Combinado registrado.", ({ proposals }, person) => agreementOf(proposals, person), true],
+  settled: [
+    "Pagamento ligado ao combinado.",
+    ({ proposals, ledger }, person) => settlementOf(proposals, ledger, person),
+    true,
+  ],
 };
 
 /**
  * For a person whose page the address says something was just done from, the line of what was just done, as A conferir
- * draws it (`dones`): what was done and a link to the proposal that did it, and at its end, for a rename or an
- * agreement, the form that undoes it, when the engine says it can be undone; each proposal found in the records, never
+ * draws it (`dones`): what was done and a link to the proposal that did it, and at its end, for a rename, an agreement
+ * or a payment said of one, the form that undoes it, when the engine says it can be undone; each proposal found in the records, never
  * in the address. Nothing for any other entry or address, or when no such proposal stands.
  */
 function doneLine(records: Records, entry: Someone, shown: EntryShown): string {
@@ -277,7 +281,7 @@ function doneLine(records: Records, entry: Someone, shown: EntryShown): string {
     return "";
   }
   const [said, find, undoable] = dones[shown.done];
-  const proposal = find(records.proposals, entry.person.id);
+  const proposal = find(records, entry.person.id);
   if (proposal === undefined) {
     return "";
   }

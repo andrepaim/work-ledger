@@ -1,25 +1,37 @@
+import { agreementsWith, maySettle, settlementProposalOf } from "../core/agreements.ts";
+import { jobTimeZone } from "../core/days.ts";
+import { paidDocuments, paymentDay } from "../core/document-payments.ts";
 import { knownJobs } from "../core/item-corrections.ts";
-import { type Obligation, openBalance, ownSide } from "../core/ledger.ts";
-import { centavos } from "../core/money.ts";
+import { activeAllocations, available, type Obligation, openBalance, ownSide, type Payment } from "../core/ledger.ts";
+import { type Centavos, centavos } from "../core/money.ts";
 import type { Person } from "../core/people.ts";
+import { waits } from "../core/waiting.ts";
 import type { Records } from "../store/rows.ts";
-import { type Agreeing, agreeAction, payerField, payerValues } from "./agreement-fields.ts";
+import { addressCode } from "./address-code.ts";
+import { type Agreeing, agreeAction, payerField, payerValues, settleAction, settleFields } from "./agreement-fields.ts";
 import { correctionField, jobList } from "./correction-form.ts";
-import { type FormKeys, requestFields } from "./form-fields.ts";
+import { paidDocumentName } from "./document-pages.ts";
+import { type FormKeys, hiddenField, requestFields } from "./form-fields.ts";
+import { formatDay } from "./format.ts";
 import { amount, escapeHtml, icon } from "./markup.ts";
 import { jobPath } from "./pages.ts";
 import { personPath } from "./people-query.ts";
+import { proposalCode, reviewAddress } from "./review-query.ts";
 import { owedWords, reais } from "./review-questions.ts";
 
 // Combinados, in Portuguese: on a recorded person's page, what was agreed with them, each agreement with how much of it
-// was paid as the ledger says, and the form that says a new one; on a job's page, what was agreed for it, each with whom. Every job goes through `escapeHtml`, and is only ever
-// the content of an element or the value of a field; a job's address holds the code of its name.
+// was paid as the ledger says, the payments put towards it, the payments recorded with the person that may be of it,
+// each with the button that says it is, and the form that says a new one; on a job's page, what was agreed for it, each
+// with whom. Every job goes through `escapeHtml`, and is only ever the content of an element or the value of a field; a
+// job's address holds the code of its name, and an agreement and a payment are named in a form by the codes of their
+// ids, never by the ids.
 
 /**
  * The section `Combinados` of the page of `person`, recorded: the obligations of the ledger between them and the
- * business's own side, the newest first, as a ruled sheet, or the line that says there is none; then the disclosure
- * `Novo combinado`, closed unless `agreeing` says what was typed in its form that could not be taken. Its form is sent
- * to `path`, the person's own address, with the hidden fields of every form (`keys`).
+ * business's own side (`agreementsWith`), the newest first, as a ruled sheet, each with the payments put towards it and
+ * those that may be of it (`settlementLines`), or the line that says there is none; then the disclosure `Novo
+ * combinado`, closed unless `agreeing` says what was typed in its form that could not be taken. Its forms are sent to
+ * `path`, the person's own address, with the hidden fields of every form (`keys`).
  */
 export function agreementsPart(
   records: Records,
@@ -28,16 +40,12 @@ export function agreementsPart(
   keys: FormKeys,
   agreeing: Agreeing | undefined,
 ): string {
-  const agreed = records.ledger.obligations
-    .filter(
-      ({ debtor, creditor }) =>
-        (debtor === person.id && creditor === ownSide) || (debtor === ownSide && creditor === person.id),
-    )
-    .toReversed();
+  const agreed = agreementsWith(records.ledger, person.id).toReversed();
+  const rows = agreed.map((each) => row(records, each, jobLink(each), settlementLines(records, each, path, keys)));
   const listed =
     agreed.length === 0
       ? '<p class="sheet empty">Nenhum combinado com esta pessoa.</p>'
-      : `<ul class="sheet agreements">${agreed.map((each) => row(records, each, jobLink(each))).join("")}</ul>`;
+      : `<ul class="sheet agreements">${rows.join("")}</ul>`;
   return (
     `<section class="person-part"><h2 class="section-title">Combinados</h2>${listed}` +
     `${agreeForm(records, path, keys, agreeing)}</section>`
@@ -56,7 +64,7 @@ export function jobAgreementsPart(records: Records, job: string): string {
   return agreed.length === 0
     ? ""
     : `<section class="job-agreements"><h2 class="section-title">Combinados</h2><ul class="sheet agreements">` +
-        `${agreed.map((each) => row(records, each, withWhom(records, each))).join("")}</ul></section>`;
+        `${agreed.map((each) => row(records, each, withWhom(records, each), "")).join("")}</ul></section>`;
 }
 
 /** The job of an agreement on a person's page, a link to the job's page. */
@@ -77,10 +85,10 @@ function withWhom(records: Records, { debtor, creditor }: Obligation): string {
 
 /**
  * An agreement as a row: its tag, `A receber` when the other side owes the business and `A pagar` when the business
- * owes them; its amount; `what` it is, its job on a person's page and with whom on a job's; and under them what was paid
- * of it, by the allocations in force, and what is left (`openBalance`), or that nothing is.
+ * owes them; its amount; `what` it is, its job on a person's page and with whom on a job's; under them what was paid
+ * of it, by the allocations in force, and what is left (`openBalance`), or that nothing is; and then `below`.
  */
-function row(records: Records, obligation: Obligation, what: string): string {
+function row(records: Records, obligation: Obligation, what: string, below: string): string {
   const open = openBalance(records.ledger, obligation);
   const out = obligation.debtor === ownSide;
   const paid = `${out ? "Pago" : "Recebido"} ${reais(centavos(obligation.amount - open))}`;
@@ -88,7 +96,88 @@ function row(records: Records, obligation: Obligation, what: string): string {
   return (
     `<li class="agreement"><span class="tag ${out ? "owe" : "due"}">${owedWords({ obligation })}</span>` +
     `<span class="agreed">${amount(obligation.amount)}</span>${what}` +
-    `<span class="progress">${paid} · ${left}</span></li>`
+    `<span class="progress">${paid} · ${left}</span>${below}</li>`
+  );
+}
+
+/**
+ * Under an agreement on a person's page: the payments put towards it, by the allocations in force that name it, in the
+ * ledger's order of the payments and then of the allocations, each one quiet line (`paymentLine`) of the amount put
+ * towards it; then, when any payment of the ledger
+ * may be of it (`maySettle`), in the ledger's order, a closed disclosure that says how many, holding a line of each, of
+ * the amount it has available, and what may be done of it (`settleChoice`). Nothing of either when there is none.
+ */
+function settlementLines(records: Records, obligation: Obligation, path: string, keys: FormKeys): string {
+  const { ledger } = records;
+  const put = activeAllocations(ledger).filter((each) => each.obligation === obligation.id);
+  const putLines = ledger.payments.flatMap((payment) =>
+    put
+      .filter((each) => each.payment === payment.id)
+      .map((each) => `<li>${paymentLine(records, payment, each.amount)}</li>`),
+  );
+  const offered = ledger.payments.filter((payment) => maySettle(ledger, payment, obligation));
+  const offeredLines = offered.map(
+    (payment) =>
+      `<li><span class="offered-what">${paymentLine(records, payment, available(ledger, payment))}</span>` +
+      `${settleChoice(records, payment, obligation, path, keys)}</li>`,
+  );
+  const said =
+    offered.length === 1
+      ? "1 pagamento pode ser deste combinado"
+      : `${offered.length} pagamentos podem ser deste combinado`;
+  return (
+    `${putLines.length === 0 ? "" : `<ul class="settled-lines">${putLines.join("")}</ul>`}` +
+    `${
+      offeredLines.length === 0
+        ? ""
+        : `<details class="disclosure offered"><summary>${icon("right")}${said}</summary>` +
+          `<ul class="offered-lines">${offeredLines.join("")}</ul></details>`
+    }`
+  );
+}
+
+/**
+ * A payment as one line under an agreement, given `part`, the amount of it the line is about: the day of its movement
+ * (`paymentDay`), when it has one; `part`, followed, when it is not the payment's amount, by `de um pagamento de` and
+ * that amount; and each of its documents as the line of what a movement pays names them (`paidDocumentName`), in its
+ * order; the parts apart by a middle dot.
+ */
+function paymentLine(records: Records, payment: Payment, part: Centavos): string {
+  const day = paymentDay(records.ledger, records.bank, payment.id, jobTimeZone);
+  const whole = part === payment.amount ? "" : ` de um pagamento de ${reais(payment.amount)}`;
+  const documents = paidDocuments(records.ledger, records.readings, payment).map(paidDocumentName);
+  return [...(day === undefined ? [] : [formatDay(day)]), `${reais(part)}${whole}`, ...documents].join(" · ");
+}
+
+/**
+ * What may be done of a payment that may be of an agreement, as the document's page does of a movement near it: when a
+ * proposal that says the payment is of that agreement waits (`settlementProposalOf`), one muted line that its question
+ * waits in A conferir, linking to it; when the owner refused it, one muted line that they said it is not, linking to the
+ * decision; else a form of its own, sent to `path`, the person's own address, with the hidden fields of every form and
+ * the codes of the agreement's id and the payment's, whose one secondary button, `É deste combinado`, sends
+ * `acao=quitar`.
+ */
+function settleChoice(
+  records: Records,
+  payment: Payment,
+  obligation: Obligation,
+  path: string,
+  keys: FormKeys,
+): string {
+  const asked = settlementProposalOf(records.proposals, payment.id, obligation.id);
+  if (asked !== undefined && waits(asked)) {
+    const question = reviewAddress(undefined, proposalCode(asked));
+    return `<span class="pay-note">A pergunta sobre este pagamento espera em <a href="${question}">A conferir</a>.</span>`;
+  }
+  if (asked?.state === "rejected") {
+    const decision = reviewAddress(undefined, proposalCode(asked));
+    return `<span class="pay-note">Você disse que não é deste combinado. <a href="${decision}">Ver a decisão</a></span>`;
+  }
+  return (
+    `<form class="settle" method="post" action="${path}">${requestFields(keys)}` +
+    `${hiddenField(settleFields.agreement, addressCode(obligation.id))}` +
+    `${hiddenField(settleFields.payment, addressCode(payment.id))}` +
+    `<button class="btn small" name="acao" value="${settleAction}">É deste combinado</button></form>`
   );
 }
 

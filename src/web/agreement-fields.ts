@@ -9,6 +9,15 @@ import { amountOf, fieldNames, jobOf } from "./correction-fields.ts";
 /** What the button of the form of an agreement sends in `acao`. */
 export const agreeAction = "combinar";
 
+/** What the button that says a payment is of an agreement sends in `acao`. */
+export const settleAction = "quitar";
+
+/**
+ * The fields of the form that says a payment is of an agreement: the code of the agreement's obligation and the code of
+ * the payment, each the code of its id (`addressCode`), never the id.
+ */
+export const settleFields = { agreement: "combinado", payment: "pagamento" } as const;
+
 /** The field of the form of an agreement that says who pays. */
 export const payerField = "quem";
 

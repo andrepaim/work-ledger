@@ -20,7 +20,7 @@ import { bodyOf, type Running, serve } from "../../src/web/server.ts";
 import { fridayMessages } from "../connectors/wacli-support.ts";
 import { chatReading, fetchedFile } from "../core/conversation-support.ts";
 import { readFile } from "../core/reading-support.ts";
-import { accepted, reais } from "../core/support.ts";
+import { accepted, ledgerOf, owed, paid as paidBy, reais } from "../core/support.ts";
 import { invented } from "../intake/dry-run.ts";
 import { temporaryFolder } from "../temp.ts";
 import { week } from "./money-support.ts";
@@ -1823,6 +1823,111 @@ describe("accept-agree-refused: an agreement is refused as a registration is, fr
     store.close();
 
     expect(await agreeWithFulana(own, { quem: "ambos" })).toMatchObject({ status: 400, body: "Pedido malformado." });
+  });
+});
+
+// Saying, from Fulana's page over HTTP, that the R$ 2.000,00 she says she paid is of what she agreed to pay for the
+// kitchen, the secret fixed and the clock at `clock`.
+
+/** The street, Fulana owing the business R$ 5.000,00 for the kitchen, and a payment of R$ 2.000,00 from her, of no job. */
+async function settling() {
+  const store = openStore(":memory:");
+  const ledger = ledgerOf(
+    [paidBy("sinal", 2000, { payer: fulana.id, receiver: "own-side", job: undefined, origin: "statement" })],
+    [owed("agreement:x", 5000, { debtor: fulana.id, creditor: "own-side", job: "cozinha" })],
+  );
+  store.change(() => ({ ok: true, value: { ...street(), ledger } }));
+  const running = await serving(store, { secret, now: () => new Date(clock) });
+  const own = `http://127.0.0.1:${new URL(running.url).port}`;
+  const page = (await ask(`${own}${entryAt(streetKeys.fulana)}`)).body;
+  const fields = {
+    pedido: String(fieldIn(page, "pedido")),
+    chave: String(fieldIn(page, "chave")),
+    acao: "quitar",
+    combinado: String(fieldIn(page, "combinado")),
+    pagamento: String(fieldIn(page, "pagamento")),
+  };
+  return { store, own, page, fields };
+}
+
+/** A POST of the button `É deste combinado` of Fulana's page, with `fields`, and `options` as `register` takes. */
+const settleWithFulana = (
+  own: string,
+  fields: Readonly<Record<string, string>>,
+  options: Parameters<typeof register>[2] = {},
+) => register(own, streetKeys.fulana, { ...options, fields: { ...fields, ...options.fields } });
+
+describe("accept-settle-from-screen: a payment is said of an agreement from the person's page, written whole, once", () => {
+  it("puts it towards the agreement with the form her page draws, by the owner at the server's clock, and shows her page saying so", async () => {
+    const { store, own, page, fields } = await settling();
+
+    const answer = await settleWithFulana(own, fields);
+    const shown = mainOf((await ask(`${own}${String(answer.headers.location)}`)).body);
+
+    expect(page).toContain("1 pagamento pode ser deste combinado</summary>");
+    expect([fields.combinado, fields.pagamento]).toEqual([codeOf("agreement:x"), codeOf("sinal")]);
+    expect(answer).toMatchObject({ status: 303, headers: { location: `${entryAt(streetKeys.fulana)}?feito=ligado` } });
+    expect(store.read().ledger.allocations).toEqual([
+      { id: `settlement:${fields.pedido}`, payment: "sinal", obligation: "agreement:x", amount: reais(2000) },
+    ]);
+    expect(store.read().ledger.payments[0]?.job).toBe("cozinha");
+    expect(store.read().proposals.at(-1)?.decisions).toEqual([
+      {
+        id: fields.pedido,
+        proposal: `settled:${fields.pedido}`,
+        expectedVersion: 1,
+        author: "owner",
+        at: clock,
+        action: "confirm",
+      },
+    ]);
+    expect(shown).toContain("<span>Pagamento ligado ao combinado.</span>");
+    expect(shown).toContain("Recebido R$\u00a02.000,00 · falta R$\u00a03.000,00");
+  });
+
+  it("takes the same form sent twice as one decision, writing once", async () => {
+    const { store, own, fields } = await settling();
+    await settleWithFulana(own, fields);
+    const once = keptIn(store);
+
+    expect((await settleWithFulana(own, fields)).status).toBe(303);
+    expect(keptIn(store)).toBe(once);
+  });
+
+  it("answers a form sent once the payment is put towards the agreement under another request with 409, writing nothing", async () => {
+    const { store, own, fields } = await settling();
+    await settleWithFulana(own, fields);
+    const once = keptIn(store);
+    const answer = await settleWithFulana(own, { ...fields, pedido: "outro-pedido" });
+
+    expect(answer.status).toBe(409);
+    expect(answer.body).toContain("Isto mudou enquanto você olhava. Confira de novo.");
+    expect(keptIn(store)).toBe(once);
+  });
+});
+
+describe("accept-settle-from-screen: a payment said of an agreement is refused as a registration is, from anywhere but the application's own page", () => {
+  it.each(elsewhere)("refuses it with %s, reading and writing nothing", async (_what, headers) => {
+    const { store, own, fields } = await settling();
+    store.close();
+
+    await refusedUnread(settleWithFulana(own, fields, { headers: headers(own) }));
+  });
+
+  it.each(otherChaves)("refuses it with %s, reading and writing nothing", async (_what, chave) => {
+    const { store, own, fields } = await settling();
+    store.close();
+
+    await refusedUnread(settleWithFulana(own, fields, { fields: chave }));
+  });
+
+  it("refuses its form with no pagamento with 400, reading and writing nothing", async () => {
+    const { store, own, fields } = await settling();
+    const before = keptIn(store);
+    const { pagamento: _, ...rest } = fields;
+
+    expect(await register(own, streetKeys.fulana, { fields: rest })).toMatchObject({ status: 400 });
+    expect(keptIn(store)).toBe(before);
   });
 });
 

@@ -10,6 +10,7 @@ import {
   openBalance,
   ownSide,
   recordOfParty,
+  withdraw,
 } from "../../src/core/ledger.ts";
 import { type Outcome, refused } from "../../src/core/outcome.ts";
 import {
@@ -1073,10 +1074,15 @@ describe("accept-undo-is-a-decision: undoing takes back what the last decision a
       action: "undo",
     });
     expect(undoRefusal(confirmed, "absent")).toEqual({ reason: "unknown-proposal", id: "absent" });
-    expect(undoRefusal(decidedIn(suggested(), on("covers-both", 1, "click-1", "confirm")), "covers-both")).toEqual({
+    const refunding = proposedIn(
+      confirmed,
+      [{ kind: "refund", refund: { id: "back", payment: "transfer", amount: reais(10) } }],
+      "refund",
+    );
+    expect(undoRefusal(decidedIn(refunding, on("refund", 1, "click-2", "confirm")), "refund")).toEqual({
       reason: "no-reverse",
       index: 0,
-      kind: "allocate",
+      kind: "refund",
     });
   });
 });
@@ -1647,6 +1653,8 @@ const reversibleKinds = [
   "record-item",
   "record-payment",
   "record-obligation",
+  "allocate",
+  "assign-job",
   "link-bank-evidence",
   "record-person",
   "add-identifier",
@@ -1655,8 +1663,6 @@ const reversibleKinds = [
 
 /** Every other kind of change, which has no reverse; the type below fails to check when one is left out. */
 const irreversibleKinds = [
-  "allocate",
-  "assign-job",
   "withdraw",
   "refund",
   "relink-bank-evidence",
@@ -1694,7 +1700,7 @@ describe("accept-undo-no-reverse: an undo that would need the reverse of a chang
     },
   );
 
-  it("has a reverse for recording an item, a payment, an obligation or a person, linking bank evidence, giving an identifier and renaming a person, and for no other kind", () => {
+  it("accept-allocation-removed: has a reverse for recording an item, a payment, an obligation or a person, putting a payment towards an obligation, confirming a payment's job, linking bank evidence, giving an identifier and renaming a person, and for no other kind", () => {
     expect(everyKindListed).toEqual({});
     expect([...reversibleKinds, ...irreversibleKinds].toSorted()).toEqual(Object.keys(oneOfEachKind()).toSorted());
     for (const [kind, change] of Object.entries(oneOfEachKind())) {
@@ -1777,6 +1783,22 @@ describe("accept-undo-is-a-decision: for any books and any proposal they can dec
       .map(({ id, amount, ...fields }) => ({
         kind: "record-obligation" as const,
         obligation: owed(id, amount, fields),
+      })),
+    fc.record({
+      kind: fc.constant("assign-job" as const),
+      payment: fc.constantFrom("cash", "deposit", "transfer"),
+      job: fc.constantFrom("kitchen", "bathroom"),
+    }),
+    fc
+      .record({
+        id: fc.constantFrom("first-part", "second-part"),
+        payment: fc.constantFrom("cash", "deposit", "transfer"),
+        obligation: fc.constantFrom("stage-owed", "wall-owed", "gravel", "sand"),
+        amount: fc.constantFrom(100, 150),
+      })
+      .map(({ amount, ...fields }) => ({
+        kind: "allocate" as const,
+        allocation: { ...fields, amount: reais(amount) },
       })),
   );
   const anyChange: fc.Arbitrary<Change> = fc.oneof(
@@ -1886,5 +1908,66 @@ describe("accept-undo-is-a-decision: for any books and any proposal they can dec
         },
       ),
     );
+  });
+});
+
+describe("accept-allocation-removed: undoing takes back a payment put towards an obligation and its job confirmed, in the reverse order", () => {
+  const loose = perTest(() => paid("loose", 800, { job: undefined }));
+  const owing = perTest(() => owed("wall", 500));
+  const settling = perTest((): readonly Change[] => [
+    { kind: "assign-job", payment: "loose", job: "kitchen" },
+    { kind: "allocate", allocation: allocation(loose(), owing(), 500) },
+  ]);
+  const unsettled = perTest(
+    (): Books => ({ ledger: ledgerOf([loose()], [owing()]), bank: emptyBank, people: [], proposals: [] }),
+  );
+
+  it("takes out the allocation, then the job, giving back the ledger, and both again when confirmed again", () => {
+    const confirmed = decidedIn(proposedIn(unsettled(), settling(), "settled"), on("settled", 1, "click-1", "confirm"));
+    const undone = decidedIn(confirmed, on("settled", 2, "click-2"));
+    const again = decidedIn(undone, on("settled", 3, "click-3", "confirm"));
+
+    expect(confirmed.ledger.payments).toEqual([{ ...loose(), job: "kitchen" }]);
+    expect(openBalance(confirmed.ledger, owing())).toBe(0);
+    expect(undone.ledger).toEqual(unsettled().ledger);
+    expect(again.ledger).toEqual(confirmed.ledger);
+  });
+
+  it("refuses the undo whole, naming the change, while the allocation is withdrawn or the job was confirmed to another", () => {
+    const confirmed = decidedIn(proposedIn(unsettled(), settling(), "settled"), on("settled", 1, "click-1", "confirm"));
+    const withdrawn = { ...confirmed, ledger: accepted(withdraw(confirmed.ledger, "loose-to-wall")) };
+    const alone = decidedIn(
+      proposedIn(unsettled(), [{ kind: "assign-job", payment: "loose", job: "kitchen" }], "assigned"),
+      on("assigned", 1, "click-1", "confirm"),
+    );
+    const moved = {
+      ...alone,
+      ledger: { ...alone.ledger, payments: [{ ...loose(), job: "bathroom" }] },
+    };
+
+    expect(decide(withdrawn, on("settled", 2, "click-2"))).toEqual(
+      reverseRefused(1, { reason: "allocation-withdrawn", allocation: "loose-to-wall" }),
+    );
+    expect(decide(moved, on("assigned", 2, "click-2"))).toEqual(
+      reverseRefused(0, { reason: "job-changed", payment: "loose", job: "bathroom" }),
+    );
+  });
+
+  it("refuses to undo a job confirmed while an allocation made since rests on it, and the obligation recorded before it", () => {
+    const assigned = decidedIn(
+      proposedIn(unsettled(), [{ kind: "assign-job", payment: "loose", job: "kitchen" }], "assigned"),
+      on("assigned", 1, "click-1", "confirm"),
+    );
+    const allocated = decidedIn(
+      proposedIn(assigned, [settling()[1] as Change], "allocated"),
+      on("allocated", 1, "click-2", "confirm"),
+    );
+
+    expect(decide(allocated, on("assigned", 2, "click-3"))).toEqual(
+      reverseRefused(0, { reason: "payment-rested-on", payment: "loose", record: "allocation", id: "loose-to-wall" }),
+    );
+    expect(
+      accepted(decide(decidedIn(allocated, on("allocated", 2, "click-3")), on("assigned", 2, "click-4"))).ledger,
+    ).toEqual(unsettled().ledger);
   });
 });

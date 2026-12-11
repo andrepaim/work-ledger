@@ -13,6 +13,7 @@ import { paid, payingOf, paymentAnswer, paymentAt } from "./payment.ts";
 import { registered, registeringOf, registrationAnswer, registrationAt } from "./registration.ts";
 import { renamed, renamingAnswer } from "./renaming.ts";
 import { type FileReader, type Response, respond, type View } from "./respond.ts";
+import { settled, settlementAnswer } from "./settling.ts";
 
 /** The application while it is serving. */
 export type Running = {
@@ -40,8 +41,9 @@ const plain = "text/plain; charset=utf-8";
 
 /**
  * Serves the records of `store` as `options.business` sees them, and the kept files `options.file` reads, on the
- * loopback address only, and takes the decisions of A conferir, the people registered and renamed from Pessoas and
- * what was agreed with them, and the payments of documents said from their pages, sent from its own pages. A `port` of 0 takes any free port; `url` says which.
+ * loopback address only, and takes the decisions of A conferir, the people registered and renamed from Pessoas, what
+ * was agreed with them and the payments said of their agreements, and the payments of documents said from their pages,
+ * sent from its own pages. A `port` of 0 takes any free port; `url` says which.
  */
 export function serve(store: Store, options: ServeOptions): Promise<Running> {
   const secret = options.secret ?? randomBytes(32).toString("hex");
@@ -134,7 +136,8 @@ async function answerTo(
 /**
  * What takes the form of a POST to `path`, with the query `query`, at the instant `at`, if anything does: a decision on
  * the proposal whose code follows `/conferir/`, the registration of the entry whose code follows `/pessoas/`, the
- * rename of the person it is or what was agreed with them, as the form's `acao` says, or the payment of the document whose hash follows
+ * rename of the person it is, what was agreed with them or that a payment is of one of their agreements, as the form's
+ * `acao` says, or the payment of the document whose hash follows
  * `/documentos/`. Each reads its form, refused when it is not this page's or is malformed, and only then is taken, in
  * one transaction of the store that reads, takes and writes.
  */
@@ -167,6 +170,13 @@ function takenAt(
       }
       const asked = form.value;
       switch (asked.action) {
+        case "settle":
+          return settlementAnswer(
+            store.change((records) => settled(records, asked)),
+            asked,
+            view,
+            query,
+          );
         case "agree":
           return agreementAnswer(
             store.change((records) => agreed(records, asked)),

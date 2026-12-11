@@ -1,9 +1,17 @@
+import type { SettleRefusal } from "../core/agreements.ts";
 import { appearancesOf } from "../core/appearances.ts";
 import { everyone, type Someone } from "../core/everyone.ts";
 import { accepted, type Outcome, refused } from "../core/outcome.ts";
 import { type RegistrationRefusal, type RenamingRefusal, registerPerson, registrationUnder } from "../core/register.ts";
 import type { Records } from "../store/rows.ts";
-import { type Agreeing, type AgreementTyped, agreeAction, agreementTypedOf } from "./agreement-fields.ts";
+import {
+  type Agreeing,
+  type AgreementTyped,
+  agreeAction,
+  agreementTypedOf,
+  settleAction,
+  settleFields,
+} from "./agreement-fields.ts";
 import { formFrom, malformed, requestIdOf, seeOther } from "./own-form.ts";
 import { entryPageOf, renameAction } from "./people-pages.ts";
 import { entryCoded, registeredAddress } from "./people-query.ts";
@@ -13,9 +21,10 @@ import { after, frameOf, notFound, page, type Response, type View } from "./resp
 // A person registered from an entry's page of Pessoas: a POST of the page's form to the entry's own address, which holds
 // the code of its key, never the key. It is taken only from the application's own page, with the same checks as a
 // decision of A conferir (`own-form.ts`), under the id of the page's request, so the same form sent twice is one
-// registration. The forms that rename a person and that say what was agreed with them are posted to the same address
-// and read here too, told apart by their `acao` (`renaming.ts` and `agreeing.ts` take them). This module only works out
-// answers: the server reads the headers and the body, and runs `registered` in one transaction of the store.
+// registration. The forms that rename a person, that say what was agreed with them and that say a payment is of one of
+// their agreements are posted to the same address and read here too, told apart by their `acao` (`renaming.ts`,
+// `agreeing.ts` and `settling.ts` take them). This module only works out answers: the server reads the headers and the
+// body, and runs `registered` in one transaction of the store.
 
 /** The code, as the address writes it, of the entry a POST to `path` registers or renames; none for any other path. */
 export function registrationAt(path: string): string | undefined {
@@ -24,13 +33,14 @@ export function registrationAt(path: string): string | undefined {
 
 /**
  * What a form posted to an entry's address asks: to register the entry, or to rename the person it is, with the name
- * the form gives, as it was typed; or to record what was agreed with the person, with what was chosen and typed in its
- * fields; for the entry whose code its address names, under the id the form gives, at the instant the server's clock
- * said.
+ * the form gives, as it was typed; to record what was agreed with the person, with what was chosen and typed in its
+ * fields; or to say a payment is of one of their agreements, each named by the code the form gives; for the entry
+ * whose code its address names, under the id the form gives, at the instant the server's clock said.
  */
 export type Registering = { readonly code: string; readonly id: string; readonly at: string } & (
   | { readonly action: "register" | "rename"; readonly name: string }
   | { readonly action: "agree"; readonly typed: AgreementTyped }
+  | { readonly action: "settle"; readonly agreement: string; readonly payment: string }
 );
 
 /** What a form posted to an entry's address asks with a name: to register the entry, or to rename the person. */
@@ -39,9 +49,10 @@ export type Naming = Extract<Registering, { readonly action: "register" | "renam
 /**
  * What the form posted to an entry's address asks, each field by its first value: refused, before any field is used,
  * when its `chave` is not `secret` (`formFrom`); and refused as malformed when its `pedido` is not an id of a request
- * (`requestIdOf`), it has an `acao` other than the rename's or the agreement's, or, with the agreement's, its fields are
- * not the agreement's (`agreementTypedOf`), and with any other, it has no `nome`. With no `acao` it registers, with the
- * rename's it renames, with the agreement's it records what was agreed.
+ * (`requestIdOf`), it has an `acao` other than the rename's, the agreement's or the settlement's, or, with the
+ * agreement's, its fields are not the agreement's (`agreementTypedOf`), with the settlement's, it has no `combinado` or
+ * no `pagamento`, and with any other, it has no `nome`. With no `acao` it registers, with the rename's it renames, with
+ * the agreement's it records what was agreed, with the settlement's it says a payment is of an agreement.
  */
 export function registeringOf(
   posted: { readonly code: string; readonly body: Uint8Array },
@@ -61,31 +72,40 @@ export function registeringOf(
     const typed = agreementTypedOf(form.value);
     return typed === undefined ? refused(malformed) : accepted({ action, code: posted.code, id, typed, at });
   }
+  if (action === "settle") {
+    const agreement = form.value.get(settleFields.agreement);
+    const payment = form.value.get(settleFields.payment);
+    return agreement === null || payment === null
+      ? refused(malformed)
+      : accepted({ action, code: posted.code, id, agreement, payment, at });
+  }
   const name = form.value.get("nome");
   return name === null ? refused(malformed) : accepted({ action, code: posted.code, id, name, at });
 }
 
 /**
  * What each `acao` a form posted to an entry's address may send asks: none, to register; the rename's, to rename; the
- * agreement's, to record what was agreed.
+ * agreement's, to record what was agreed; the settlement's, to say a payment is of an agreement.
  */
 const actions = new Map<string | null, Registering["action"]>([
   [null, "register"],
   [renameAction, "rename"],
   [agreeAction, "agree"],
+  [settleAction, "settle"],
 ]);
 
 /**
- * Why a registration, a rename or an agreement was not taken, with the records as they are kept: no entry has the code;
- * the engine refused to register or rename the entry that has it, or to record the agreement, and why; or, for an
- * agreement with a person recorded, a field cannot be taken, with what was chosen and typed.
+ * Why a registration, a rename, an agreement or a payment said of an agreement was not taken, with the records as they
+ * are kept: no entry has the code; the engine refused to register or rename the entry that has it, to record the
+ * agreement or to put the payment towards it, and why; or, for an agreement with a person recorded, a field cannot be
+ * taken, with what was chosen and typed.
  */
 export type NotRegistered = { readonly records: Records } & (
   | { readonly reason: "unknown" }
   | {
       readonly reason: "refused";
       readonly entry: Someone;
-      readonly refusal: RegistrationRefusal | RenamingRefusal;
+      readonly refusal: RegistrationRefusal | RenamingRefusal | SettleRefusal;
     }
   | { readonly reason: "unreadable"; readonly entry: Someone; readonly agreeing: Agreeing }
 );
@@ -135,7 +155,8 @@ export function registrationAnswer(
 }
 
 /**
- * The answer to a registration, a rename or an agreement not taken: the page not found for an unknown entry; `422` with
+ * The answer to a registration, a rename, an agreement or a payment said of one not taken: the page not found for an
+ * unknown entry; `422` with
  * the entry's page, the name typed, `name`, in its field, marked as one that cannot be taken, with the line under it that
  * says how long a name may be, for a name the people refuse, as a correction's fields that cannot be taken are answered;
  * `422` with the person's page, the form of the agreement open holding what was chosen and typed, each field that

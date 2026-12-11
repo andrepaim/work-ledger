@@ -1,11 +1,12 @@
+import { agreedParty } from "../core/agreements.ts";
 import type { Appearance } from "../core/appearances.ts";
 import type { Bank } from "../core/bank.ts";
 import { dayIn, jobTimeZone } from "../core/days.ts";
-import { type DocumentPayment, documentPayment, movementDay } from "../core/document-payments.ts";
+import { type DocumentPayment, documentPayment, movementDay, paymentDay } from "../core/document-payments.ts";
 import type { ReadingRecord } from "../core/kept-readings.ts";
 import { type Item, type Ledger, ownSide } from "../core/ledger.ts";
 import { nearMovements } from "../core/near-movements.ts";
-import type { Identifier } from "../core/people.ts";
+import type { Identifier, People } from "../core/people.ts";
 import type { Change } from "../core/proposals.ts";
 import type { DocumentKind } from "../core/reading.ts";
 import type { Question } from "../core/review.ts";
@@ -54,8 +55,16 @@ const places: Readonly<Record<Appearance["in"], readonly [title: string, line: s
   documents: ["Nos documentos", "nos documentos", "documents"],
 };
 
-/** What the words of a question are told from besides the question: the readings kept and the bank kept. */
-export type Kept = { readonly readings: readonly ReadingRecord[]; readonly bank: Bank };
+/**
+ * What the words of a question are told from besides the question: the readings kept, the bank kept, and the ledger
+ * and the people as they are kept now.
+ */
+export type Kept = {
+  readonly readings: readonly ReadingRecord[];
+  readonly bank: Bank;
+  readonly ledger: Ledger;
+  readonly people: People;
+};
 
 /** The question a proposal asks, as text, given what is `kept`: the heading of the detail and the first line of its row. */
 export function questionWords(question: Question, kept: Kept): string {
@@ -85,6 +94,8 @@ export function questionWords(question: Question, kept: Kept): string {
       return paymentQuestion(kept.readings.find(({ hash }) => hash === question.document));
     case "agreement":
       return `Registrar este combinado? ${agreedWords(question, true)}`;
+    case "settlement":
+      return `Este pagamento é deste combinado? ${settledWords(question, kept)}`;
     case "changes":
       return question.kind === "relinks" ? "Religar um pagamento ao banco?" : `Uma proposta com ${changes(question)}`;
   }
@@ -154,6 +165,34 @@ export function agreementRecordedWords(question: AgreementQuestion): string {
   return `Combinado registrado: ${agreedWords(question, false)}`;
 }
 
+/** A question of a payment said of an agreement. */
+type SettlementQuestion = Extract<Question, { readonly as: "settlement" }>;
+
+/**
+ * What a payment said of an agreement puts towards it, as text, a sentence: `R$ 350,00 de 03/02/2026, no combinado com
+ * Casa do Cimento, em cozinha.`, the amount it puts; the day in São Paulo of the payment's movement as `kept` keeps it
+ * (`paymentDay`), left out when it keeps none; and the agreement's person by their name as recorded now, or as `uma
+ * pessoa que não está mais registrada`, and its job; or, once the ledger no longer keeps the agreement, `num combinado
+ * que não está mais registrado.`.
+ */
+export function settledWords(question: SettlementQuestion, kept: Kept): string {
+  const { allocation } = question;
+  const day = paymentDay(kept.ledger, kept.bank, allocation.payment, jobTimeZone);
+  const obligation = kept.ledger.obligations.find(({ id }) => id === allocation.obligation);
+  const of = day === undefined ? "" : ` de ${formatDay(day)}`;
+  if (obligation === undefined) {
+    return `${reais(allocation.amount)}${of}, num combinado que não está mais registrado.`;
+  }
+  const person = kept.people.find(({ id }) => id === agreedParty(obligation));
+  const who = person === undefined ? `uma ${goneWords}` : escapeHtml(person.name);
+  return `${reais(allocation.amount)}${of}, no combinado com ${who}, em ${escapeHtml(obligation.job)}.`;
+}
+
+/** What a payment said of an agreement did, as text: `Pagamento ligado: ` and what it puts (`settledWords`). */
+export function settlementRecordedWords(question: SettlementQuestion, kept: Kept): string {
+  return `Pagamento ligado: ${settledWords(question, kept)}`;
+}
+
 /** A question of a payment of a document. */
 type PaymentQuestion = Extract<Question, { readonly as: "payment" }>;
 
@@ -182,8 +221,8 @@ export type Answers = { readonly confirm: string | undefined; readonly reject: s
  * The answers of a question that can be decided on this screen: an item, a new person, said as the same person when it
  * appears more than once, identifiers for someone, named as the question names them, or, when that someone is no
  * longer recorded, only dismissing it, since the people would refuse to confirm it, a rename by hand, a payment of a
- * document and an agreement by hand, only dismissing it when the person it is with is no longer recorded; none for any
- * other proposal, which has no screen of its own.
+ * document, an agreement by hand, only dismissing it when the person it is with is no longer recorded, and a payment
+ * said of an agreement; none for any other proposal, which has no screen of its own.
  */
 export function answerWords(question: Question): Answers | undefined {
   switch (question.as) {
@@ -205,6 +244,8 @@ export function answerWords(question: Question): Answers | undefined {
       return question.person === undefined
         ? { confirm: undefined, reject: "Dispensar" }
         : { confirm: "Sim, registrar", reject: "Não registrar" };
+    case "settlement":
+      return { confirm: "Sim, é deste combinado", reject: "Não é" };
     case "changes":
       return undefined;
   }
@@ -214,7 +255,7 @@ export function answerWords(question: Question): Answers | undefined {
  * The muted line under a question in the list: for an item, its supplier and its day, each when known, or else what it
  * is; for who is who, where the appearances are; for a rename, that it is one; for a payment of a document, its other
  * side, when a person is it, its amount and the day of its movement as the bank `kept` keeps it (`paymentLine`); for an
- * agreement, that it is one; for the rest, how many changes.
+ * agreement, that it is one; for a payment said of an agreement, that it is one; for the rest, how many changes.
  */
 export function mutedWords(question: Question, kept: Kept): string {
   switch (question.as) {
@@ -238,6 +279,8 @@ export function mutedWords(question: Question, kept: Kept): string {
       );
     case "agreement":
       return "combinado";
+    case "settlement":
+      return "pagamento de um combinado";
     case "changes":
       return changes(question);
   }
@@ -246,15 +289,12 @@ export function mutedWords(question: Question, kept: Kept): string {
 /**
  * The detail of a proposal that waits, under its question: why it is asked, what confirming would record and the
  * evidence, each a section headed by its label; `documents` are the documents kept, in which an item's file is found,
- * `bank` the bank kept, whose movements near an item's document its evidence counts, and `ledger` the ledger kept,
- * whose payment of an item's document its evidence says in their place.
+ * and `kept` holds the bank kept, whose movements near an item's document its evidence counts, the ledger kept, whose
+ * payment of an item's document its evidence says in their place, and the people, by whom a payment said of an
+ * agreement names the agreement's person.
  */
-export function detailWords(
-  question: Question,
-  documents: readonly KeptDocument[],
-  bank: Bank,
-  ledger: Ledger,
-): string {
+export function detailWords(question: Question, documents: readonly KeptDocument[], kept: Kept): string {
+  const { bank, ledger } = kept;
   switch (question.as) {
     case "item": {
       const document = documents.find(({ record }) => record.hash === question.file);
@@ -307,6 +347,11 @@ export function detailWords(
           `<div class="to-line"><span>${agreedWords(question, true)}</span>` +
             `<span class="m">${owedWords(question)} na obra ${escapeHtml(question.obligation.job)}</span></div>`,
         )
+      );
+    case "settlement":
+      return (
+        section("Por que estou perguntando", `<p>${why.settled}</p>`) +
+        section("A proposta", `<div class="to-line"><span>${settledWords(question, kept)}</span></div>`)
       );
     case "changes": {
       const listed = question.changes.map((change) => `<li>${changeWords[change.kind]}</li>`);
@@ -361,6 +406,8 @@ const why = {
     "Você disse que este movimento do banco não pagou este documento e depois desfez. Confirme para registrar o " +
     "pagamento, ou recuse de novo.",
   agreed: "Você registrou este combinado e depois desfez. Confirme para registrar de novo, ou recuse.",
+  settled:
+    "Você disse que este pagamento é deste combinado e depois desfez. Confirme para ligar de novo, ou recuse se não é.",
   agreedGone:
     "Este combinado era com uma pessoa que foi retirada. Dispense a pergunta; se a pessoa voltar a ser registrada, " +
     "ela pode ser respondida.",

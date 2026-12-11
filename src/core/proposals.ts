@@ -16,9 +16,11 @@ import {
   recordOfParty,
   recordPayment,
   recordRefund,
+  removeAllocation,
   removeItem,
   removeObligation,
   removePayment,
+  unassignJob,
   withdraw,
 } from "./ledger.ts";
 import { accepted, type Outcome, refused } from "./outcome.ts";
@@ -310,7 +312,8 @@ function undone(books: Books, proposal: Proposal): Outcome<Changed, ProposalRefu
 /**
  * What takes back what `change` did, or nothing for a change that has no reverse yet. Recording an item is taken back
  * by taking it out (`removeItem`); recording a payment by taking it out (`removePayment`); recording an obligation by
- * taking it out (`removeObligation`); linking a payment's bank
+ * taking it out (`removeObligation`); putting a payment towards an obligation by taking that allocation out
+ * (`removeAllocation`); confirming a payment's job by taking the confirmation back (`unassignJob`); linking a payment's bank
  * evidence by taking that evidence out (`unlinkBankEvidence`); giving an identifier by taking it away
  * (`removeIdentifier`); recording a person by taking them out (`removePerson`), unless `others`, the other proposals,
  * hold one whose last decision applied a change that names the person, or unless the ledger, as the reverses before it
@@ -335,6 +338,10 @@ function reverseOf(change: Change, others: readonly Proposal[]): Reverse | undef
         replaced(changed, "people", renameFrom(changed.people, change.person, change.name, change.replaces));
     case "record-obligation":
       return (changed) => replaced(changed, "ledger", removeObligation(changed.ledger, change.obligation));
+    case "allocate":
+      return (changed) => replaced(changed, "ledger", removeAllocation(changed.ledger, change.allocation));
+    case "assign-job":
+      return (changed) => replaced(changed, "ledger", unassignJob(changed.ledger, change.payment, change.job));
     case "record-person": {
       const { person } = change;
       const naming = others.find((other) =>
@@ -350,8 +357,6 @@ function reverseOf(change: Change, others: readonly Proposal[]): Reverse | undef
           : refused({ reason: "person-rested-on", person: person.id, ...party });
       };
     }
-    case "allocate":
-    case "assign-job":
     case "withdraw":
     case "refund":
     case "relink-bank-evidence":

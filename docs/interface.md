@@ -257,7 +257,8 @@ deve" / "devo" / "em dia"), and actions: **Registrar pagamento em dinheiro** (op
 pays; saving adds a *Declarado* movement), secondary **Novo combinado**. As built so far (slice 25a) *Novo combinado*
 is a disclosure in a section *Combinados* of the person's page, between *Como aparece* and *Dinheiro*, for the simplest
 shape only: who pays, how much, for which job; the rows are a ruled sheet with a tag, the amount, the job and what is
-left, with no shape tag, bar or date yet.
+left, with no shape tag, bar or date yet. Since slice 25b a row also lists the payments put towards it and offers
+those that may be of it, each with *É deste combinado*.
 
 Tabs:
 
@@ -562,7 +563,7 @@ Each line is one or more slices of [design.md](design.md), section 8, built and 
 | 6 | More shapes: *Mensal* first, then *Conta*; *Pacote* and *Rateio* after | Parts that become owed by the calendar or by use |
 | 7 | *Perfil do negócio* | The business kept in the database: its words, shapes, modules, and its own identifiers |
 | 8 | *Agenda* | A calendar source, read only |
-| 9 | Asking, in the field (section 6.9), if the owner approves it | Reading a question into filters through the reading service |
+| 9 | Asking, in the field (section 6.9); the owner saw it in the prototype and approved it as designed, "for now", on 11 December 2026 | Reading a question into filters through the reading service |
 
 ## 13. The engine behind the words
 

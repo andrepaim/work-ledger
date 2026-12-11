@@ -4,6 +4,7 @@ import { appearancesOf } from "../../src/core/appearances.ts";
 import type { Message } from "../../src/core/conversation.ts";
 import { keyOf } from "../../src/core/entries.ts";
 import { everyone } from "../../src/core/everyone.ts";
+import { ownSide } from "../../src/core/ledger.ts";
 import { centavos } from "../../src/core/money.ts";
 import { type Identifier, nameKey } from "../../src/core/people.ts";
 import type { Change, Proposal } from "../../src/core/proposals.ts";
@@ -16,9 +17,10 @@ import { paid, payingOf, paymentAnswer } from "../../src/web/payment.ts";
 import { registered, registeringOf, registrationAnswer } from "../../src/web/registration.ts";
 import { renamed, renamingAnswer } from "../../src/web/renaming.ts";
 import { type Response, respond, type View } from "../../src/web/respond.ts";
+import { settled, settlementAnswer } from "../../src/web/settling.ts";
 import { fetchedFile } from "../core/conversation-support.ts";
 import { readFile } from "../core/reading-support.ts";
-import { ledgerOf } from "../core/support.ts";
+import { ledgerOf, paid as paidBy } from "../core/support.ts";
 import { bankOf, invented } from "./money-support.ts";
 import {
   codeOf,
@@ -98,7 +100,8 @@ const proposalOf = (id: string, changes: readonly Change[], decision?: "confirm"
  * one person; the sand's photo sent by a stranger with no name; a counterparty at the bank, one of whose movements is
  * of the gravel's total near its date, and a shop no question is about, which may be registered and which a proof of
  * payment sent late names, with one movement of its total near its date, a pair; an item recorded for a job from a
- * confirmed proposal and one recorded for another; and, waiting, an item for the job from the quote, a new person, an identifier for the person, a proposal of
+ * confirmed proposal and one recorded for another; a payment the business made to the person, by their word, of no
+ * job, which may be of an agreement the business pays them; and, waiting, an item for the job from the quote, a new person, an identifier for the person, a proposal of
  * no screen of its own beside a rejected one, and an item for the job from the gravel's receipt.
  */
 function recordsHolding(texts: Texts): Records {
@@ -148,7 +151,19 @@ function recordsHolding(texts: Texts): Records {
         itemProposal(proposedItem(contents.gravel, { job: texts.job })),
       ],
     }),
-    ledger: ledgerOf([], [], [], [recorded, confirmed]),
+    ledger: ledgerOf(
+      [
+        paidBy(`pagamento:${texts.personId}`, 700, {
+          payer: ownSide,
+          receiver: texts.personId,
+          job: undefined,
+          origin: "statement",
+        }),
+      ],
+      [],
+      [],
+      [recorded, confirmed],
+    ),
     bank: bankOf([
       invented("t-1", { counterparty: texts.counterparty }),
       invented("t-2", { counterparty: texts.counterparty, amount: centavos(480_00), date: "2026-01-11T15:00:00.000Z" }),
@@ -215,10 +230,12 @@ const postedIn = (page: string): readonly Posted[] =>
     movement: /name="movimento" value="([^"]*)"/.exec(String(match[2]))?.[1],
     back: /name="volta" value="([^"]*)"/.exec(String(match[2]))?.[1],
     fields: Object.fromEntries(
-      [...String(match[2]).matchAll(/ name="(obra|valor|data|descricao)" value="([^"]*)"/g)].map((field) => [
-        String(field[1]),
-        String(field[2]).replace(/&(amp|lt|gt|quot|#39);/g, (_, name: string) => String(references[name])),
-      ]),
+      [...String(match[2]).matchAll(/ name="(obra|valor|data|descricao|combinado|pagamento)" value="([^"]*)"/g)].map(
+        (field) => [
+          String(field[1]),
+          String(field[2]).replace(/&(amp|lt|gt|quot|#39);/g, (_, name: string) => String(references[name])),
+        ],
+      ),
     ),
   }));
 
@@ -351,8 +368,8 @@ async function register(
     return;
   }
   const asking = asked.value;
-  expect(asking.action).not.toBe("agree");
-  if (asking.action === "agree") {
+  expect(["agree", "settle"]).not.toContain(asking.action);
+  if (asking.action === "agree" || asking.action === "settle") {
     return;
   }
   const renaming = asking.action === "rename";
@@ -402,6 +419,42 @@ async function agree(
   seen.written.push({ address: answer.location, records: after });
   const jobsAfter = jobs(after.ledger).map((job) => `/obras/${codeOf(job)}`);
   for (const address of [answer.location, "/conferir?tipo=decididas", ...jobsAfter]) {
+    const page = String((await get(after, view, address)).body);
+    seen.written.push(...addressesIn(page).map((each) => ({ address: each, records: after })));
+    for (const form of postedIn(page).filter(({ buttons }) => buttons[0] === "quitar")) {
+      await settle(after, view, form, seen);
+    }
+  }
+}
+
+/**
+ * The payment said of an agreement the form `form` asks, as the server takes it, and the pages its answer sends the
+ * browser to, what was decided, the decision's page and the jobs' pages then, adding to `seen`.
+ */
+async function settle(records: Records, view: View, form: Posted, seen: Seen): Promise<void> {
+  const body = new URLSearchParams({
+    pedido: `pedido-${seen.written.length}`,
+    chave: keys.secret,
+    acao: "quitar",
+    ...form.fields,
+  });
+  const asked = registeringOf(
+    { code: form.action.slice("/pessoas/".length), body: new TextEncoder().encode(String(body)) },
+    keys.secret,
+    at,
+  );
+  expect(asked.ok && asked.value.action).toBe("settle");
+  if (!asked.ok || asked.value.action !== "settle") {
+    return;
+  }
+  const outcome = settled(records, asked.value);
+  const answer = settlementAnswer(outcome, asked.value, view, "");
+  const after = outcome.ok ? outcome.value : records;
+  expect([answer.status, answer.location?.endsWith("?feito=ligado")]).toEqual([303, true]);
+  seen.written.push({ address: String(answer.location), records: after });
+  const proposals = after.proposals.map(({ id }) => `/conferir/${codeOf(id)}`);
+  const jobsAfter = jobs(after.ledger).map((job) => `/obras/${codeOf(job)}`);
+  for (const address of [String(answer.location), "/conferir?tipo=decididas", ...proposals, ...jobsAfter]) {
     const page = String((await get(after, view, address)).body);
     seen.written.push(...addressesIn(page).map((each) => ({ address: each, records: after })));
   }
@@ -505,7 +558,7 @@ const paths = [
 /** The names and values of a query the application defines. */
 const parameters = [
   "tipo=(?:itens|pagamentos|pessoas|religar|outras|decididas)",
-  `feito=(?:${hex32}|registrada|nome|combinado)`,
+  `feito=(?:${hex32}|registrada|nome|combinado|ligado)`,
   "mostrar=(?:registradas|conversa|documentos|banco)",
   "periodo=(?:dia|semana|15dias|mes|total|outro)",
   `de=${day}`,

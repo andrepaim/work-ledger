@@ -652,7 +652,8 @@ a.ev-card:hover { border-color: var(--rule-strong); background: var(--sheet-2); 
  * the look of the correction's of A conferir; its field of the name in the face of the text beside the primary
  * button, which goes under it where the row is too narrow for both; and its sections, the cards of where it
  * appears in a grid, its agreements as a ruled sheet, each row its tag, as wide in every row, its amount and its job, a plain link, on one
- * line, the job going under them whole where the row is too narrow, with what was paid of it under them, the tag of what is to be received in the tones of receiving and
+ * line, the job going under them whole where the row is too narrow, with what was paid of it under them, then the quiet lines of the payments put towards it and the
+ * quiet disclosure of those that may be of it, each a ruled line with its button at the end, going under it where the line is too narrow, the tag of what is to be received in the tones of receiving and
  * that of what is to be paid in those of paying, and the form of a new one, who pays a group of two choices under its legend in
  * the text's face, the amount beside the job from 720 px as the correction's, the money's heading beside the period control; and a sender's name that is a link of its own in a row of the documents that is one. Where
  * the rail stands beside a narrower content, the table's cells are closer, so that it fits without scrolling.
@@ -698,12 +699,26 @@ table.people td.zero .amt, table.people td.zero .amt .cur { color: var(--ink-2);
 .person-head + .rename { margin-top: 4px; }
 .person-part { display: grid; gap: 16px; min-width: 0; margin-top: 32px; }
 .sheet.agreements { margin: 0; padding: 0; list-style: none; }
-.agreements li + li { border-top: 1px solid var(--rule); }
+.agreements > li + li { border-top: 1px solid var(--rule); }
 .agreement { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 14px 24px; }
 .agreement .tag { min-width: 72px; justify-content: center; }
 .agreement .agreed { font-size: 16px; }
 .agreed-job { min-width: 0; font-weight: 500; overflow-wrap: anywhere; }
 .agreement .progress { flex-basis: 100%; font-size: 13px; color: var(--ink-2); }
+.settled-lines, .offered-lines { flex-basis: 100%; display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.settled-lines { font-size: 13px; color: var(--ink-2); overflow-wrap: anywhere; }
+.settled-lines a, .offered-lines a { font-weight: 500; white-space: nowrap; }
+.agreement .offered { flex-basis: 100%; }
+.offered > summary { min-height: 36px; font-size: 13px; }
+.offered-lines { gap: 0; margin-top: 4px; border-top: 1px solid var(--rule); }
+.offered-lines li {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px;
+  padding: 10px 0; border-bottom: 1px solid var(--rule);
+}
+.offered-lines li:last-child { border-bottom: 0; padding-bottom: 0; }
+.offered-what { min-width: 0; font-size: 14px; overflow-wrap: anywhere; }
+.offered-lines .pay-note { margin-top: 0; }
+form.settle { margin: 0; }
 .tag.due { border-color: var(--receive-soft); background: var(--receive-soft); color: var(--receive); }
 .tag.owe { border-color: var(--pay-soft); background: var(--pay-soft); color: var(--pay); }
 .agree-form .pair { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }

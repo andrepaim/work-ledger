@@ -11,12 +11,36 @@ import {
   agreementOf,
   agreeWith,
   isAgreement,
+  isSettling,
+  maySettle,
+  type Settling,
+  settleAgainRefusal,
+  settledId,
+  settledUnder,
+  settlementAsked,
+  settlementOf,
+  settlementProposalOf,
+  settleWith,
 } from "../../src/core/agreements.ts";
 import { emptyBank } from "../../src/core/bank.ts";
-import { emptyLedger, type Obligation, ownSide } from "../../src/core/ledger.ts";
+import {
+  type Allocation,
+  available,
+  emptyLedger,
+  type Ledger,
+  type Obligation,
+  openBalance,
+  ownSide,
+  type Payment,
+  recordRefund,
+  removeItem,
+} from "../../src/core/ledger.ts";
 import type { Person } from "../../src/core/people.ts";
-import { type Books, decide, type Proposal, suggest } from "../../src/core/proposals.ts";
-import { owed, reais } from "./support.ts";
+import { type Books, type Change, decide, type Proposal, suggest } from "../../src/core/proposals.ts";
+import { paymentJob } from "../../src/core/totals.ts";
+import { perTest } from "../per-test.ts";
+import { hashOf } from "./conversation-support.ts";
+import { accepted, allocation, bought, ledgerOf, owed, paid, reais } from "./support.ts";
 
 // Saying what was agreed with a person, as the owner does from their page: an invented supplier and client, invented
 // amounts, jobs and requests. Every id, name, amount and instant is invented.
@@ -259,5 +283,358 @@ describe("accept-agreements-shown: an agreement is found again by its request, b
     expect(agreeAgainRefusal([cement, client], suggested)).toBeUndefined();
     expect(agreeAgainRefusal([cement], suggested)).toEqual({ reason: "party-not-recorded", person: client.id });
     expect(agreeAgainRefusal([], proposal("outra", owing))).toBeUndefined();
+  });
+});
+
+// A payment said to be of an agreement: the business owes the supplier Casa do Cimento R$ 1.200,00 for the kitchen, and
+// paid them R$ 480,00 by a transfer whose receipt is the evidence of an item of the kitchen.
+
+/** The receipt's content, the evidence of the kitchen's item and the document of the transfer. */
+const receipt = hashOf(1);
+
+/** What the business owes the supplier for the kitchen, as an agreement records it. */
+const owing = perTest(() =>
+  owed("agreement:a", 1200, { debtor: ownSide, creditor: cement.id, job: "cozinha", purpose: { kind: "service" } }),
+);
+
+/** The transfer to the supplier, confirmed to no job, its receipt the kitchen's item's evidence, unless `fields` say. */
+const transfer = (fields: Partial<Payment> = {}) =>
+  paid("pix", 480, { payer: ownSide, receiver: cement.id, job: undefined, documents: [receipt], ...fields });
+
+/** The ledger of the kitchen's item, the payments `payments` and the obligations `obligations`. */
+const settlingLedger = (
+  payments: readonly Payment[] = [transfer()],
+  obligations: readonly Obligation[] = [owing()],
+  allocations: readonly Allocation[] = [],
+): Ledger =>
+  ledgerOf(payments, obligations, allocations, [bought("item", 480, { job: "cozinha", evidence: [receipt] })]);
+
+/** Books holding `ledger`, the two people recorded and `proposals`. */
+const settlingBooks = (ledger: Ledger = settlingLedger(), proposals: readonly Proposal[] = []): Books => ({
+  ledger,
+  bank: emptyBank,
+  people: [cement, client],
+  proposals,
+});
+
+/** The transfer said of the agreement under `request`, as the ledger of `books` keeps both. */
+const settling = (books: Books, request = "pedido-9", fields: Partial<Settling> = {}): Settling => ({
+  payment: books.ledger.payments.find(({ id }) => id === "pix") as Payment,
+  obligation: books.ledger.obligations.find(({ id }) => id === "agreement:a") as Obligation,
+  request,
+  author: "owner",
+  at,
+  ...fields,
+});
+
+describe("accept-may-settle: a payment may be of an agreement of its parties, with something of it left, of the agreement's job or none", () => {
+  it("lets a payment from the agreement's debtor to its creditor, with something available, be of an agreement with something open", () => {
+    const ledger = settlingLedger();
+
+    expect(maySettle(ledger, transfer(), owing())).toBe(true);
+    expect(maySettle(ledger, transfer({ job: "cozinha" }), owing())).toBe(true);
+    expect(maySettle(ledger, transfer({ documents: [] }), owing())).toBe(true);
+  });
+
+  it("refuses a payment between other parties, or the other way round", () => {
+    const ledger = settlingLedger();
+
+    for (const fields of [
+      { payer: client.id },
+      { receiver: client.id },
+      { payer: cement.id, receiver: ownSide },
+    ] satisfies Partial<Payment>[]) {
+      expect([fields, maySettle(ledger, transfer(fields), owing())]).toEqual([fields, false]);
+    }
+  });
+
+  it("refuses a payment that counts for another job, through its own job or through its document's item", () => {
+    const ledger = settlingLedger();
+    const elsewhere = ledgerOf(
+      [transfer()],
+      [owing()],
+      [],
+      [bought("item", 480, { job: "banheiro", evidence: [receipt] })],
+    );
+
+    expect(maySettle(ledger, transfer({ job: "banheiro" }), owing())).toBe(false);
+    expect(paymentJob(elsewhere, transfer())).toBe("banheiro");
+    expect(maySettle(elsewhere, transfer(), owing())).toBe(false);
+    expect(maySettle(accepted(removeItem(elsewhere, "item")), transfer(), owing())).toBe(true);
+  });
+
+  it("refuses a payment with nothing left available, refunded or put elsewhere, and an agreement with nothing open", () => {
+    const other = owed("other", 480, { debtor: ownSide, creditor: cement.id, job: "cozinha" });
+    const assigned = transfer({ job: "cozinha" });
+    const putElsewhere = settlingLedger([assigned], [owing(), other], [allocation(assigned, other, 480)]);
+    const refunded = accepted(recordRefund(settlingLedger(), { id: "back", payment: "pix", amount: reais(480) }));
+    const small = owed("agreement:a", 480, { ...owing(), amount: reais(480) });
+    const big = transfer({ amount: reais(2000), job: "cozinha" });
+    const settledLedger = settlingLedger(
+      [big, transfer({ id: "second", job: "cozinha" })],
+      [small],
+      [allocation(big, small, 480)],
+    );
+
+    expect(maySettle(putElsewhere, assigned, owing())).toBe(false);
+    expect(maySettle(refunded, transfer(), owing())).toBe(false);
+    expect(available(settledLedger, big)).toBe(reais(1520));
+    expect(openBalance(settledLedger, small)).toBe(0);
+    expect(maySettle(settledLedger, big, small)).toBe(false);
+  });
+});
+
+describe("accept-settle-from-screen: a payment said of an agreement is one proposal, confirmed at once by the owner", () => {
+  it("confirms the payment's job to the agreement's when it had none, then puts all of it towards the agreement, under ids of the request", () => {
+    const before = settlingBooks();
+    const after = settleWith(before, settling(before));
+    const changes: readonly Change[] = [
+      { kind: "assign-job", payment: "pix", job: "cozinha" },
+      {
+        kind: "allocate",
+        allocation: { id: "settlement:pedido-9", payment: "pix", obligation: "agreement:a", amount: reais(480) },
+      },
+    ];
+
+    expect(after).toEqual({
+      ok: true,
+      value: {
+        ...before,
+        ledger: {
+          ...before.ledger,
+          payments: [transfer({ job: "cozinha" })],
+          allocations: [{ id: "settlement:pedido-9", payment: "pix", obligation: "agreement:a", amount: reais(480) }],
+        },
+        proposals: [
+          {
+            id: "settled:pedido-9",
+            state: "confirmed",
+            version: 2,
+            changes,
+            decisions: [
+              {
+                id: "pedido-9",
+                proposal: "settled:pedido-9",
+                expectedVersion: 1,
+                author: "owner",
+                at,
+                action: "confirm",
+              },
+            ],
+          },
+        ],
+      },
+    });
+  });
+
+  it("confirms no job of a payment confirmed to the agreement's already, and puts only what the agreement has open", () => {
+    const before = settlingBooks(settlingLedger([transfer({ job: "cozinha", amount: reais(2000) })]));
+    const after = accepted(settleWith(before, settling(before)));
+
+    expect(after.proposals[0]?.changes).toEqual([
+      {
+        kind: "allocate",
+        allocation: { id: "settlement:pedido-9", payment: "pix", obligation: "agreement:a", amount: reais(1200) },
+      },
+    ]);
+    expect(openBalance(after.ledger, owing())).toBe(0);
+    expect(available(after.ledger, transfer({ job: "cozinha", amount: reais(2000) }))).toBe(reais(800));
+  });
+
+  it("puts only what the payment has available when part of it went elsewhere", () => {
+    const other = owed("other", 300, { debtor: ownSide, creditor: cement.id, job: "cozinha" });
+    const assigned = transfer({ job: "cozinha" });
+    const before = settlingBooks(settlingLedger([assigned], [owing(), other], [allocation(assigned, other, 300)]));
+
+    expect(accepted(settleWith(before, settling(before))).ledger.allocations.at(-1)?.amount).toBe(reais(180));
+  });
+
+  it("tells a settlement's id from any other, by the form settledId gives, at its start only", () => {
+    expect(settledId("pedido-7")).toBe("settled:pedido-7");
+    expect(isSettling("settled:pedido-7")).toBe(true);
+    for (const id of ["agreed:pedido-7", "x-settled:pedido-7", "pedido-7", "settled"]) {
+      expect([id, isSettling(id)]).toEqual([id, false]);
+    }
+  });
+
+  it("takes the same request again, for the same payment and agreement, as nothing new to do, though nothing is left of either", () => {
+    const before = settlingBooks();
+    const once = accepted(settleWith(before, settling(before)));
+
+    expect(settleWith(once, settling(once))).toEqual({ ok: true, value: once });
+  });
+
+  it("refuses, writing nothing, a payment that may not be of the agreement, and the same request for another payment", () => {
+    const before = settlingBooks(settlingLedger([transfer(), transfer({ id: "other" })]));
+    const once = accepted(settleWith(before, settling(before)));
+    const elsewhere = settlingBooks(settlingLedger([transfer({ job: "banheiro" })]));
+    const otherPayment = once.ledger.payments.find(({ id }) => id === "other") as Payment;
+
+    expect(settleWith(elsewhere, settling(elsewhere))).toEqual({ ok: false, refusal: { reason: "may-not-settle" } });
+    expect(settleWith(once, settling(once, "pedido-10"))).toEqual({ ok: false, refusal: { reason: "may-not-settle" } });
+    expect(settleWith(once, settling(once, "pedido-9", { payment: otherPayment }))).toEqual({
+      ok: false,
+      refusal: { reason: "duplicate-id", id: "settled:pedido-9" },
+    });
+  });
+
+  it("refuses the same request again once undone, its question waiting, and takes a new request", () => {
+    const before = settlingBooks();
+    const once = accepted(settleWith(before, settling(before)));
+    const undone = accepted(
+      decide(once, {
+        id: "desfazer-1",
+        proposal: "settled:pedido-9",
+        expectedVersion: 2,
+        author: "owner",
+        at,
+        action: "undo",
+      }),
+    );
+
+    expect(undone.ledger).toEqual(before.ledger);
+    expect(settleWith(undone, settling(undone))).toEqual({
+      ok: false,
+      refusal: { reason: "duplicate-id", id: "settled:pedido-9" },
+    });
+    expect(accepted(settleWith(undone, settling(undone, "pedido-10"))).ledger).toEqual({
+      ...once.ledger,
+      allocations: [{ id: "settlement:pedido-10", payment: "pix", obligation: "agreement:a", amount: reais(480) }],
+    });
+  });
+
+  it("refuses, writing nothing, what the engine refuses: an allocation under the id the request gives, kept already", () => {
+    const assigned = transfer({ job: "cozinha", amount: reais(2000) });
+    const ledger = settlingLedger([assigned], [owing()], [allocation(assigned, owing(), 10, "settlement:pedido-9")]);
+    const before = settlingBooks(ledger);
+
+    expect(settleWith(before, settling(before))).toEqual({
+      ok: false,
+      refusal: { reason: "change-refused", index: 0, refusal: { reason: "duplicate-id", id: "settlement:pedido-9" } },
+    });
+  });
+
+  it("for any payment and agreement of the same parties, puts the lesser of what is available and open, which an undo takes back", () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 1, max: 5000 }),
+        fc.integer({ min: 1, max: 5000 }),
+        fc.constantFrom("cozinha", undefined),
+        (paying, owed2, job) => {
+          const payment = transfer({ amount: reais(paying), job });
+          const agreement = owed("agreement:a", owed2, { ...owing(), amount: reais(owed2) });
+          const before = settlingBooks(settlingLedger([payment], [agreement]));
+          const after = accepted(settleWith(before, settling(before)));
+          const kept = after.ledger.payments[0] as Payment;
+
+          expect(after.ledger.allocations.map(({ amount }) => amount)).toEqual([reais(Math.min(paying, owed2))]);
+          expect(kept.job).toBe("cozinha");
+          expect(Math.min(available(after.ledger, kept), openBalance(after.ledger, agreement))).toBe(0);
+          const undone = decide(after, {
+            id: "desfazer",
+            proposal: "settled:pedido-9",
+            expectedVersion: 2,
+            author: "owner",
+            at,
+            action: "undo",
+          });
+          expect(undone.ok && undone.value.ledger).toEqual(before.ledger);
+        },
+      ),
+    );
+  });
+});
+
+describe("accept-settled-shown: a payment said of an agreement is found again by its request, its person, its pair and as a question", () => {
+  const allocated: Allocation = { id: "settlement:r", payment: "pix", obligation: "agreement:a", amount: reais(480) };
+  /** A proposal under `id` of `changes`, in `state`. */
+  const proposal = (id: string, changes: readonly Change[], state: Proposal["state"] = "confirmed"): Proposal => ({
+    id,
+    state,
+    version: 2,
+    changes,
+    decisions: [],
+  });
+  const assign: Change = { kind: "assign-job", payment: "pix", job: "cozinha" };
+  const put: Change = { kind: "allocate", allocation: allocated };
+
+  it("gives what a settlement asks, its allocation and the job it confirms first, and nothing for any other proposal", () => {
+    expect(settlementAsked(proposal("settled:r", [assign, put]))).toEqual({ allocation: allocated, job: "cozinha" });
+    expect(settlementAsked(proposal("settled:r", [put]))).toEqual({ allocation: allocated, job: undefined });
+    for (const changes of [
+      [],
+      [assign],
+      [put, assign],
+      [assign, put, put],
+      [{ kind: "assign-job", payment: "other", job: "cozinha" }, put],
+      [{ kind: "withdraw", allocation: "x" }, put],
+    ] satisfies Change[][]) {
+      expect([changes, settlementAsked(proposal("settled:r", changes))]).toEqual([changes, undefined]);
+    }
+    expect(settlementAsked(proposal("agreed:r", [put]))).toBeUndefined();
+  });
+
+  it("finds the allocation of a request only while its proposal is confirmed", () => {
+    expect(settledUnder([proposal("settled:r", [assign, put])], "r")).toBe(allocated);
+    for (const state of ["suggested", "pending", "rejected", "corrected"] as const) {
+      expect(settledUnder([proposal("settled:r", [put], state)], "r")).toBeUndefined();
+    }
+    expect(settledUnder([proposal("settled:r", [put])], "s")).toBeUndefined();
+  });
+
+  it("finds the last confirmed settlement with the person, by the agreement its allocation names, never one that waits", () => {
+    const ledger = settlingLedger(
+      [transfer()],
+      [owing(), owed("theirs", 10, { debtor: client.id, creditor: ownSide })],
+    );
+    const first = proposal("settled:1", [put]);
+    const second = proposal("settled:2", [{ kind: "allocate", allocation: { ...allocated, id: "s2" } }]);
+    const waiting = proposal("settled:3", [put], "suggested");
+    const other = proposal("settled:4", [{ kind: "allocate", allocation: { ...allocated, obligation: "theirs" } }]);
+    const gone = proposal("settled:5", [{ kind: "allocate", allocation: { ...allocated, obligation: "gone" } }]);
+
+    expect(settlementOf([first, second, waiting, other, gone], ledger, cement.id)).toBe(second);
+    expect(settlementOf([first, waiting], ledger, cement.id)).toBe(first);
+    expect(settlementOf([waiting, gone], ledger, cement.id)).toBeUndefined();
+    expect(settlementOf([first, other], ledger, client.id)).toBe(other);
+  });
+
+  it("finds the last proposal, in any state, that says a payment is of an agreement", () => {
+    const first = proposal("settled:1", [put]);
+    const waiting = proposal("settled:2", [assign, put], "suggested");
+    const other = proposal("settled:3", [{ kind: "allocate", allocation: { ...allocated, payment: "other" } }]);
+    const elsewhere = proposal("settled:4", [{ kind: "allocate", allocation: { ...allocated, obligation: "x" } }]);
+
+    expect(settlementProposalOf([first, waiting, other, elsewhere], "pix", "agreement:a")).toBe(waiting);
+    expect(settlementProposalOf([first, other], "pix", "agreement:a")).toBe(first);
+    expect(settlementProposalOf([other, elsewhere, proposal("agreed:x", [put])], "pix", "agreement:a")).toBeUndefined();
+  });
+
+  it("refuses to confirm again a settlement whose payment may not be of the agreement any more, or is gone, and nothing else", () => {
+    const waiting = proposal("settled:r", [assign, put], "suggested");
+    const refusal = { reason: "may-not-settle", allocation: "settlement:r" };
+    const elsewhere = settlingLedger([transfer({ job: "banheiro" })]);
+
+    expect(settleAgainRefusal(settlingLedger(), waiting)).toBeUndefined();
+    expect(settleAgainRefusal(elsewhere, waiting)).toEqual(refusal);
+    expect(settleAgainRefusal(settlingLedger([], [owing()]), waiting)).toEqual(refusal);
+    expect(settleAgainRefusal(settlingLedger([transfer()], []), waiting)).toEqual(refusal);
+    expect(settleAgainRefusal(elsewhere, proposal("agreed:r", [put]))).toBeUndefined();
+  });
+
+  it("looks at the settlement's own payment and agreement, not the first the ledger keeps", () => {
+    const waiting = proposal("settled:r", [assign, put], "suggested");
+    const refusal = { reason: "may-not-settle", allocation: "settlement:r" };
+    const other = transfer({ id: "other" });
+    const big = transfer({ id: "big", job: "cozinha", amount: reais(5000) });
+    const otherOwing = owed("other-owing", 100, { debtor: ownSide, creditor: cement.id, job: "cozinha" });
+
+    expect(settleAgainRefusal(settlingLedger([other, transfer({ job: "banheiro" })]), waiting)).toEqual(refusal);
+    expect(
+      settleAgainRefusal(
+        settlingLedger([big, transfer()], [otherOwing, owing()], [allocation(big, owing(), 1200)]),
+        waiting,
+      ),
+    ).toEqual(refusal);
   });
 });

@@ -36,8 +36,9 @@ type Columns = {
  * Each table with its columns, in the order rows must be written for a row to exist before another refers to it. The
  * identifiers of people are written whole: one given by mistake is taken away, and one taken from a person and given to
  * another, or to the same one again, comes after the identifiers that person had. An item with its evidence, a payment
- * with its documents, a payment's bank evidence, an obligation and a person may go, as undoing the decision that
- * recorded them takes them out.
+ * with its documents, a payment's bank evidence, an obligation, an allocation and a person may go, as undoing the
+ * decision that recorded them takes them out. A payment whose job an undo takes back keeps its row, its `job` written
+ * again as null, as any column that is not a key is.
  */
 function tables(): Readonly<Record<keyof Rows, Columns>> {
   return {
@@ -54,7 +55,7 @@ function tables(): Readonly<Record<keyof Rows, Columns>> {
       rest: ["debtor", "creditor", "amount", "job", "purpose", "item"],
       removable: true,
     },
-    allocations: { key: ["id"], rest: ["payment", "obligation", "amount"] },
+    allocations: { key: ["id"], rest: ["payment", "obligation", "amount"], removable: true },
     withdrawals: { key: ["allocation"], rest: [] },
     refunds: { key: ["id"], rest: ["payment", "amount"] },
     proposals: { key: ["id"], rest: ["state", "version", "changes"] },

@@ -5,8 +5,8 @@ import { addressCode, coded } from "./address-code.ts";
 
 // The addresses of Pessoas, read and written: the list at `/pessoas`, what it lists in `mostrar`, read by its first
 // value, nothing else in the address being read; and one entry at `/pessoas/` and the code of its key, and, for a
-// person just registered, `feito=registrada`, just renamed, `feito=nome`, or with an agreement just recorded,
-// `feito=combinado`. A key holds names and identifiers, and is never shown, not even in an address.
+// person just registered, `feito=registrada`, just renamed, `feito=nome`, with an agreement just recorded,
+// `feito=combinado`, or with a payment just said of one, `feito=ligado`. A key holds names and identifiers, and is never shown, not even in an address.
 
 /** What the list may list besides everyone, as the address names it. */
 const filterNames: Readonly<Record<EntryFilter, string>> = {
@@ -37,8 +37,11 @@ export function entryCoded(entries: readonly Someone[], code: string): Someone |
   return coded(entries, code, keyOf);
 }
 
-/** What an entry's page may say was just done from it: the person registered, renamed, or an agreement recorded. */
-const entryDones = ["registered", "renamed", "agreed"] as const;
+/**
+ * What an entry's page may say was just done from it: the person registered, renamed, an agreement recorded, or a
+ * payment said of one.
+ */
+const entryDones = ["registered", "renamed", "agreed", "settled"] as const;
 
 /** One of `entryDones`. */
 export type EntryDone = (typeof entryDones)[number];
@@ -48,6 +51,7 @@ const doneWords: Readonly<Record<EntryDone, string>> = {
   registered: "registrada",
   renamed: "nome",
   agreed: "combinado",
+  settled: "ligado",
 };
 
 /** The address of the page of `person`, recorded: the address of their entry. */
@@ -71,6 +75,14 @@ export function renamedAddress(code: string, renamed: boolean): string {
 /** The address of the entry whose code is `code`, `/pessoas/` and the code, saying an agreement was just recorded. */
 export function agreedAddress(code: string): string {
   return `/pessoas/${code}?feito=${doneWords.agreed}`;
+}
+
+/**
+ * The address of the entry whose code is `code`, `/pessoas/` and the code, saying a payment was just said of one of the
+ * person's agreements.
+ */
+export function settledAddress(code: string): string {
+  return `/pessoas/${code}?feito=${doneWords.settled}`;
 }
 
 /** What `search`, the query of an entry's address, says, by its first `feito`, was just done from it; nothing else. */

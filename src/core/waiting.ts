@@ -1,3 +1,4 @@
+import { settlementAsked } from "./agreements.ts";
 import { paymentAsked } from "./document-payments.ts";
 import type { Change, PeopleChange, Proposal } from "./proposals.ts";
 
@@ -7,8 +8,8 @@ import type { Change, PeopleChange, Proposal } from "./proposals.ts";
 export const waitingKinds = ["items", "payments", "people", "relinks", "others"] as const;
 
 /**
- * A kind of decision that waits: an item read from a receipt, a payment of a document by a movement of the bank, who is
- * who, a payment to re-link to the bank, or any other.
+ * A kind of decision that waits: an item read from a receipt, a payment of a document by a movement of the bank or a
+ * payment of an agreement, who is who, a payment to re-link to the bank, or any other.
  */
 export type WaitingKind = (typeof waitingKinds)[number];
 
@@ -39,13 +40,13 @@ export function waits(proposal: Proposal): boolean {
 }
 
 /**
- * The kind of decision a proposal asks for: a payment of a document when it is the proposal of one (`paymentAsked`);
- * else the first that fits: an item read from a receipt when one of its changes records an item; who is who when its
+ * The kind of decision a proposal asks for: a payment of a document when it is the proposal of one (`paymentAsked`), or
+ * of a payment said of an agreement (`settlementAsked`); else the first that fits: an item read from a receipt when one of its changes records an item; who is who when its
  * changes are all changes to the people, and it has some; a payment to re-link when one of its changes replaces a
  * payment's bank evidence; and else another.
  */
 export function waitingKindOf(proposal: Proposal): WaitingKind {
-  if (paymentAsked(proposal) !== undefined) {
+  if (paymentAsked(proposal) !== undefined || settlementAsked(proposal) !== undefined) {
     return "payments";
   }
   return rules.find(([, fits]) => fits(proposal.changes))?.[0] ?? "others";

@@ -2,7 +2,7 @@ import { appearancesOf } from "../core/appearances.ts";
 import type { Movement } from "../core/bank.ts";
 import type { Message, MessageObservation } from "../core/conversation.ts";
 import { dayIn, jobTimeZone } from "../core/days.ts";
-import { type MovementPayment, movementPayments } from "../core/document-payments.ts";
+import { type MovementPayment, movementPayments, type PaidDocument } from "../core/document-payments.ts";
 import type { DocumentType } from "../core/document-type.ts";
 import { entryHolding } from "../core/entries.ts";
 import { everyone } from "../core/everyone.ts";
@@ -390,21 +390,27 @@ function nearDocumentsLine(near: NearDocuments): Aside {
 
 /**
  * The line of what `movement` pays, a fact, with the check mark: `Pago:`, or `Recebido:` for money that came in, and
- * each document of the payment, in its order, as the line of likeness names it, linking to its section of the bank's
- * movements; a document whose reading is not kept said `Documento`, linking nowhere; for a payment of no document,
- * `Pagamento registrado.` alone.
+ * each document of the payment, in its order, as the line of likeness names it (`paidDocumentName`); for a payment of
+ * no document, `Pagamento registrado.` alone.
  */
 function paidLine({ documents }: MovementPayment, movement: Movement): string {
-  const named = documents.map(({ hash, record, date }) =>
-    record === undefined
-      ? "Documento"
-      : `<a href="${documentPath(hash)}#${nearPlace}">${labelOf(record)}${date === undefined ? "" : ` de ${day(date)}`}</a>`,
-  );
+  const named = documents.map(paidDocumentName);
   const words =
     named.length === 0
       ? "Pagamento registrado."
       : `${movement.direction === "out" ? "Pago" : "Recebido"}: ${named.join(", ")}`;
   return `<span class="paid">${icon("done")}${words}</span>`;
+}
+
+/**
+ * A document of a payment as the line of what a movement pays names it: what it is as the list of documents says it and
+ * the day it is looked for by, when there is one, linking to its section of the bank's movements; a document whose
+ * reading is not kept said `Documento`, linking nowhere.
+ */
+export function paidDocumentName({ hash, record, date }: PaidDocument): string {
+  return record === undefined
+    ? "Documento"
+    : `<a href="${documentPath(hash)}#${nearPlace}">${labelOf(record)}${date === undefined ? "" : ` de ${day(date)}`}</a>`;
 }
 
 /** Every message that brought the document: who sent it and when, its words or its caption, and whether it is gone. */

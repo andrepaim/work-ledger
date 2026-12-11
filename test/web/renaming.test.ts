@@ -42,7 +42,7 @@ const post = `p:${personIdOf(streetKeys.post)}`;
 function askedFor(key: string, fields: Readonly<Record<string, string>>) {
   const body = new URLSearchParams({ pedido: "pedido-1", chave: keys.secret, ...fields });
   const asked = registeringOf({ code: codeOf(key), body: new TextEncoder().encode(String(body)) }, keys.secret, at);
-  if (!asked.ok || asked.value.action === "agree") {
+  if (!asked.ok || asked.value.action === "agree" || asked.value.action === "settle") {
     throw new Error("the form is refused");
   }
   return asked.value;

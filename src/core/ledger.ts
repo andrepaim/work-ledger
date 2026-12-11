@@ -99,7 +99,10 @@ export type Ledger = {
   readonly items: readonly Item[];
   readonly payments: readonly Payment[];
   readonly obligations: readonly Obligation[];
-  /** Every allocation ever made. One whose identifier is in `withdrawals` is no longer in force. */
+  /**
+   * Every allocation made, but one taken out when the decision that made it is undone (`removeAllocation`). One whose
+   * identifier is in `withdrawals` is no longer in force, and stays.
+   */
   readonly allocations: readonly Allocation[];
   readonly withdrawals: readonly string[];
   readonly refunds: readonly Refund[];
@@ -133,6 +136,9 @@ export type Refusal =
   | { readonly reason: "payment-changed"; readonly payment: string }
   | { readonly reason: "obligation-changed"; readonly obligation: string }
   | { readonly reason: "obligation-rested-on"; readonly obligation: string; readonly allocation: string }
+  | { readonly reason: "allocation-changed"; readonly allocation: string }
+  | { readonly reason: "allocation-withdrawn"; readonly allocation: string }
+  | { readonly reason: "job-changed"; readonly payment: string; readonly job: string | undefined }
   | {
       readonly reason: "payment-rested-on";
       readonly payment: string;
@@ -193,22 +199,24 @@ export function recordPayment(ledger: Ledger, payment: Payment): Outcome<Ledger,
 
 /**
  * Takes out the payment recorded as `payment`, as undoing the decision that recorded it does. Refused when the ledger
- * holds no payment of its id; when the one it holds is no longer exactly `payment`, as when its job was confirmed
- * since; or when a record names it: an allocation, in force or withdrawn, since the ledger keeps every allocation ever
- * made as its history; a refund; or a bank evidence, current or earlier. A closed settlement counts a payment only
- * through its allocations, so a payment a settlement counts is never taken out either.
+ * holds no payment of its id; when a record names it: an allocation, in force or withdrawn, since the ledger keeps
+ * every allocation ever made as its history; a refund; or a bank evidence, current or earlier; or when the one it holds
+ * is no longer exactly `payment`, as when its job was confirmed since. What rests on it is said before how it changed:
+ * a job confirmed to put the payment towards an obligation is taken back with that allocation (`unassignJob`), so the
+ * allocation is what is undone first. A closed settlement counts a payment only through its allocations, so a payment
+ * a settlement counts is never taken out either.
  */
 export function removePayment(ledger: Ledger, payment: Payment): Outcome<Ledger, Refusal> {
   const kept = ledger.payments.find((each) => each.id === payment.id);
   if (kept === undefined) {
     return refused({ reason: "unknown-payment", id: payment.id });
   }
-  if (!samePayment(kept, payment)) {
-    return refused({ reason: "payment-changed", payment: payment.id });
-  }
   const resting = recordOnPayment(ledger, payment.id);
   if (resting !== undefined) {
     return refused({ reason: "payment-rested-on", payment: payment.id, ...resting });
+  }
+  if (!samePayment(kept, payment)) {
+    return refused({ reason: "payment-changed", payment: payment.id });
   }
   return accepted({ ...ledger, payments: ledger.payments.filter((each) => each !== kept) });
 }
@@ -305,6 +313,28 @@ export function assignJob(ledger: Ledger, paymentId: string, job: string): Outco
   return accepted({ ...ledger, payments });
 }
 
+/**
+ * Takes back the confirmation of the job of the payment `paymentId`, as undoing the decision that confirmed it does: the
+ * payment is confirmed to no job again, and nothing else changes. Refused when the ledger holds no payment of that id;
+ * when its job is not `job` any more, saying the job it has; and while an allocation names it, in force or withdrawn,
+ * naming the first in the ledger's order, since `allocate` rested on the job confirmed.
+ */
+export function unassignJob(ledger: Ledger, paymentId: string, job: string): Outcome<Ledger, Refusal> {
+  const payment = ledger.payments.find((entry) => entry.id === paymentId);
+  if (payment === undefined) {
+    return refused({ reason: "unknown-payment", id: paymentId });
+  }
+  if (payment.job !== job) {
+    return refused({ reason: "job-changed", payment: paymentId, job: payment.job });
+  }
+  const resting = ledger.allocations.find((each) => each.payment === paymentId);
+  if (resting !== undefined) {
+    return refused({ reason: "payment-rested-on", payment: paymentId, record: "allocation", id: resting.id });
+  }
+  const payments = ledger.payments.map((entry) => (entry === payment ? { ...payment, job: undefined } : entry));
+  return accepted({ ...ledger, payments });
+}
+
 /** Turns a reimbursement request into an obligation, once it says who paid up front, who repays and for which item. */
 export function reimbursement(request: ReimbursementRequest): Outcome<Obligation, Refusal> {
   const { id, amount, paidUpFrontBy, repaidBy, item, job } = request;
@@ -366,6 +396,33 @@ export function withdraw(ledger: Ledger, allocationId: string): Outcome<Ledger, 
     return refused({ reason: "unknown-allocation", id: allocationId });
   }
   return accepted({ ...ledger, withdrawals: [...ledger.withdrawals, allocationId] });
+}
+
+/**
+ * Takes out the allocation recorded as `allocation`, as undoing the decision that made it does, so that its payment has
+ * that much available again and its obligation that much open, and the ledger is as it was before it was made; unlike
+ * `withdraw`, which keeps it in the record for good. Refused when the ledger holds no allocation of its id; when the one
+ * it holds is no longer exactly `allocation`, its payment, its obligation or its amount being another; and when it was
+ * withdrawn, since a withdrawal is the one record of the ledger that names an allocation and the ledger's history of
+ * it. A closed settlement names the allocations it closed with, but settlements are kept beside the ledger, not in it,
+ * and nothing records one yet, so they are not looked at.
+ */
+export function removeAllocation(ledger: Ledger, allocation: Allocation): Outcome<Ledger, Refusal> {
+  const kept = ledger.allocations.find((each) => each.id === allocation.id);
+  if (kept === undefined) {
+    return refused({ reason: "unknown-allocation", id: allocation.id });
+  }
+  if (
+    kept.payment !== allocation.payment ||
+    kept.obligation !== allocation.obligation ||
+    kept.amount !== allocation.amount
+  ) {
+    return refused({ reason: "allocation-changed", allocation: allocation.id });
+  }
+  if (ledger.withdrawals.includes(allocation.id)) {
+    return refused({ reason: "allocation-withdrawn", allocation: allocation.id });
+  }
+  return accepted({ ...ledger, allocations: ledger.allocations.filter((each) => each !== kept) });
 }
 
 /** Records money going back to the payer, out of what the payment still has available. */

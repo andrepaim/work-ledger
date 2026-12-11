@@ -1706,6 +1706,89 @@ describe("accept-obligation-removed: the store lets an obligation go when an und
   });
 });
 
+describe("accept-allocation-removed: the store lets an allocation go and a payment's job be taken back when an undo does it", () => {
+  /** The invented Friday's ledger and a proposal that confirms the instalment's job and puts it towards the stage. */
+  const steps: readonly Step[] = [
+    fridaySteps[0] as Step,
+    onBooks((books) =>
+      suggest(books, {
+        id: "settled",
+        changes: [
+          { kind: "assign-job", payment: "instalment", job: "kitchen" },
+          { kind: "allocate", allocation: allocation(instalment(), stage(), 5000) },
+        ],
+      }),
+    ),
+  ];
+
+  /** The decision `action` on the proposal `settled`, at `version`, under the id `request`. */
+  const deciding =
+    (action: Action, version: number, request: string): Step =>
+    (records) =>
+      onBooks((books) => decide(books, click(request, "settled", action, version) as Command))(records);
+
+  it("deletes the allocation's row, writes the payment's job as null, keeps both again when confirmed again, and reads back the same", () => {
+    const file = newFile();
+    const store = openStore(file);
+    const all = [
+      ...steps,
+      deciding("confirm", 1, "click-a"),
+      deciding("undo", 2, "click-b"),
+      deciding("confirm", 3, "click-c"),
+      deciding("undo", 4, "click-d"),
+    ];
+    const kept = all.map((step) => {
+      store.change(step);
+      return store.read();
+    });
+    store.close();
+    const reopened = openStore(file);
+    const records = reopened.read();
+    reopened.close();
+    const facts = (index: number) => [
+      kept[index]?.ledger.allocations.map(({ id }) => id),
+      kept[index]?.ledger.payments.find(({ id }) => id === "instalment")?.job,
+    ];
+
+    expect(kept).toEqual(all.map((_, index) => run(all.slice(0, index + 1))));
+    expect([facts(2), facts(3), facts(4), facts(5)]).toEqual([
+      [["instalment-to-stage"], "kitchen"],
+      [[], undefined],
+      [["instalment-to-stage"], "kitchen"],
+      [[], undefined],
+    ]);
+    expect(records).toEqual(run(all));
+    const database = new Database(file);
+    expect(database.prepare("SELECT count(*) FROM allocations").raw().all()).toEqual([[0]]);
+    expect(database.prepare("SELECT id, job FROM payments ORDER BY position").raw().all()).toEqual([
+      ["reimbursed", "kitchen"],
+      ["instalment", null],
+    ]);
+    database.close();
+  });
+
+  it("writes nothing of a change that would take out an allocation a withdrawal names", () => {
+    const store = openStore(":memory:");
+    for (const step of fridaySteps.slice(0, 11)) {
+      store.change(step);
+    }
+    const before = store.read();
+    const dropping: Step = (records) =>
+      accepted({
+        ...records,
+        ledger: {
+          ...records.ledger,
+          allocations: records.ledger.allocations.filter(({ id }) => id !== "reimbursed-to-sand"),
+        },
+      });
+
+    expect(before.ledger.withdrawals).toEqual(["reimbursed-to-sand"]);
+    expect(() => store.change(dropping)).toThrow(/FOREIGN KEY/);
+    expect(store.read()).toEqual(before);
+    store.close();
+  });
+});
+
 describe("accept-store-all-or-nothing: a change is written whole, or not at all", () => {
   const seeded = () => {
     const store = openStore(":memory:");
@@ -1752,14 +1835,14 @@ describe("accept-store-all-or-nothing: a change is written whole, or not at all"
 
   it("refuses a change that would drop something already stored", () => {
     const store = openStore(":memory:");
-    for (const step of fridaySteps.slice(0, 4)) {
+    for (const step of fridaySteps.slice(0, 12)) {
       store.change(step);
     }
     const before = store.read();
-    const dropping: Step = (records) =>
-      accepted({ ...records, ledger: { ...records.ledger, allocations: records.ledger.allocations.slice(1) } });
+    const dropping: Step = (records) => accepted({ ...records, ledger: { ...records.ledger, refunds: [] } });
 
-    expect(() => store.change(dropping)).toThrow("allocations: a stored row is missing from the new records");
+    expect(before.ledger.refunds).toHaveLength(1);
+    expect(() => store.change(dropping)).toThrow("refunds: a stored row is missing from the new records");
     expect(store.read()).toEqual(before);
     store.close();
   });

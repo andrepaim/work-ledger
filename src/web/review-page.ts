@@ -30,6 +30,7 @@ import {
   paymentQuestion,
   questionWords,
   renamedWords,
+  settlementRecordedWords,
 } from "./review-questions.ts";
 import type { Page } from "./shell.ts";
 
@@ -254,7 +255,8 @@ const later = '<span class="tag">deixada para depois</span>';
 /**
  * What `proposal` asks, as its row, its heading and the line of what was just decided say it: once confirmed, for a
  * payment of a document what it recorded (`paidWords`), as `records` keep its movement, for a rename by hand what it
- * changed (`renamedWords`) and for an agreement by hand what it recorded (`agreementRecordedWords`); else its question.
+ * changed (`renamedWords`), for an agreement by hand what it recorded (`agreementRecordedWords`) and for a payment said
+ * of an agreement what it put towards it (`settlementRecordedWords`); else its question.
  */
 function headingOf(records: Records, proposal: Proposal, question: Question): string {
   if (proposal.state !== "confirmed") {
@@ -267,6 +269,8 @@ function headingOf(records: Records, proposal: Proposal, question: Question): st
       return renamedWords(question);
     case "agreement":
       return agreementRecordedWords(question);
+    case "settlement":
+      return settlementRecordedWords(question, records);
     default:
       return questionWords(question, records);
   }
@@ -331,7 +335,7 @@ function detail(
   const rest =
     decision === undefined
       ? `${proposal.state === "pending" ? `<p class="later">${later}</p>` : ""}` +
-        `${detailWords(question, documentsOf(records), records.bank, records.ledger)}` +
+        `${detailWords(question, documentsOf(records), records)}` +
         `${correction(records, proposal, question, review, keys)}${bar(proposal, question, review.filter, keys)}`
       : `<p class="decided-line">Já decidida: ${howDecided(decision)}</p>${correctionLines(itemChanges(proposal))}` +
         `${seenInJob(records, proposal, question, (link) => `<p class="to-job-line">${link}</p>`)}` +
@@ -356,6 +360,10 @@ const cannotUndo = {
   renamedSince: "Não dá para desfazer: o nome desta pessoa foi mudado depois. Desfaça primeiro a mudança de nome.",
   renamedAgain: "Não dá para desfazer: o nome foi mudado de novo depois. Desfaça primeiro a mudança mais recente.",
   agreedSince: "Não dá para desfazer: há um combinado com esta pessoa. Desfaça primeiro o combinado.",
+  settledSince:
+    "Não dá para desfazer: há um pagamento ligado a este combinado. Desfaça primeiro a ligação do pagamento.",
+  paymentSettled:
+    "Não dá para desfazer: este pagamento está ligado a um combinado. Desfaça primeiro a ligação do pagamento.",
   restedOn: "Não dá para desfazer: outro registro já depende deste.",
 } as const;
 
@@ -363,7 +371,8 @@ const cannotUndo = {
  * Why the engine refuses to undo a decided proposal's last decision, as the page says it: that a change it took back
  * has no reverse, so it cannot be undone from here; that a rename by hand (`renamingId`) in force names the person it
  * would take out, or that the person it would rename back was renamed again since, or that the ledger holds an obligation,
- * an agreement, of which the person it would take out is a party, each to be undone first; or, for any
+ * an agreement, of which the person it would take out is a party, or an allocation, a payment said of an agreement,
+ * that names the obligation or the payment it would take out, each to be undone first; or, for any
  * other reason, such as a record that rests on what it would take out or that changed since, that another record
  * depends on it.
  */
@@ -377,6 +386,12 @@ export function undoRefusalWords(refusal: ProposalRefusal): string {
   }
   if (why?.reason === "person-rested-on" && why.record === "obligation") {
     return cannotUndo.agreedSince;
+  }
+  if (why?.reason === "obligation-rested-on") {
+    return cannotUndo.settledSince;
+  }
+  if (why?.reason === "payment-rested-on" && why.record === "allocation") {
+    return cannotUndo.paymentSettled;
   }
   return why?.reason === "name-changed" ? cannotUndo.renamedAgain : cannotUndo.restedOn;
 }
@@ -512,11 +527,18 @@ function doneLine(records: Records, appearances: readonly Appearance[], review: 
 /** What the line of what was just decided says of the owner's yes and no to a payment of a document. */
 const paymentDone = { confirm: "Pagamento registrado.", reject: "Anotado: não é o pagamento." } as const;
 
+/** What the line of what was just decided says of the owner's yes and no to a payment said of an agreement. */
+const settlementDone = {
+  confirm: "Pagamento ligado ao combinado.",
+  reject: "Anotado: não é deste combinado.",
+} as const;
+
 /**
  * What the line of what was just decided says of the owner's last decision, other than an undo, on a question this
  * screen can decide: `Deixada para depois.` for leaving it for later; `Confirmada com correções.` for confirming a
  * receipt's item with corrections; for a payment of a document, `Pagamento registrado.` or `Anotado: não é o
- * pagamento.`; and else `Decidido: ` and the words of the button that decision is, ending in one full stop. Nothing for
+ * pagamento.`; for a payment said of an agreement, `Pagamento ligado ao combinado.` or `Anotado: não é deste
+ * combinado.`; and else `Decidido: ` and the words of the button that decision is, ending in one full stop. Nothing for
  * a decision no button of this screen records: confirming a question that has no confirmation, or correcting any other
  * question.
  */
@@ -529,6 +551,9 @@ function doneWords(action: Exclude<Action, "undo">, answers: Answers, question: 
     default: {
       if (question.as === "payment") {
         return paymentDone[action];
+      }
+      if (question.as === "settlement") {
+        return settlementDone[action];
       }
       const words = answers[action];
       return words === undefined ? undefined : `Decidido: ${sentence(words)}`;

@@ -62,10 +62,8 @@ const formOf = (fields: Readonly<Record<string, string>> = {}) =>
 /** What the form posted to the entry whose key is `key` asks, checked to be taken. */
 const asking = (key: string, fields: Readonly<Record<string, string>> = {}): Naming => {
   const outcome = registeringOf({ code: codeOf(key), body: formOf(fields) }, keys.secret, at);
-  expect(outcome.ok && outcome.value.action !== "agree").toBe(true);
-  return outcome.ok && outcome.value.action !== "agree"
-    ? outcome.value
-    : { action: "register", code: "", id: "", name: "", at };
+  expect(outcome.ok && "name" in outcome.value).toBe(true);
+  return outcome.ok && "name" in outcome.value ? outcome.value : { action: "register", code: "", id: "", name: "", at };
 };
 
 /** The records after registering the entry whose key is `key` on `records`, and the answer. */
