@@ -304,29 +304,46 @@ describe("accept-pairs: properties of the pairs", () => {
   type Drawn = typeof someWorld extends fc.Arbitrary<infer Value> ? Value : never;
   const shops = ["Loja Um", "Loja Dois"] as const;
 
-  const worldOf = ({ documents, movements }: Drawn): World =>
+  /** The world drawn, and after its movements and documents those of `more`. */
+  const worldOf = (
+    { documents, movements }: Drawn,
+    more: { readonly movements: readonly Movement[]; readonly readings: readonly ReadingRecord[] } = {
+      movements: [],
+      readings: [],
+    },
+  ): World =>
     world(
-      movements.map(({ day, cents, who }, index) =>
-        moved(`m${index}`, day, { amount: centavos(cents), counterparty: who }),
-      ),
-      documents.map(({ day, cents, named }, index) =>
-        document(String(index).repeat(64), day, {
-          total: { state: "read", value: cents, excerpt: "TOTAL" },
-          receiver: { name: named ? said(shops[index % 2] as string) : absent, taxNumber: absent },
-        }),
-      ),
+      [
+        ...movements.map(({ day, cents, who }, index) =>
+          moved(`m${index}`, day, { amount: centavos(cents), counterparty: who }),
+        ),
+        ...more.movements,
+      ],
+      [
+        ...documents.map(({ day, cents, named }, index) =>
+          document(String(index).repeat(64), day, {
+            total: { state: "read", value: cents, excerpt: "TOTAL" },
+            receiver: { name: named ? said(shops[index % 2] as string) : absent, taxNumber: absent },
+          }),
+        ),
+        ...more.readings,
+      ],
     );
 
   const keyOf = ({ record, candidate, side }: Pair) =>
     JSON.stringify([record.hash, candidate.row.movement.transaction, side.person.id]);
 
+  /** A document and a movement of the same day and an amount nothing drawn has, each the other's only one near. */
+  const sureHash = "f".repeat(64);
+  const sureMovement = moved("sure", 15, { amount: centavos(9_00) });
+  const sureDocument = document(sureHash, 15, { total: { state: "read", value: 9_00, excerpt: "TOTAL" } });
+
   it("puts no document and no movement in two pairs, and pays every pair's movement for its document", () => {
-    let found = 0;
     fc.assert(
       fc.property(someWorld, (drawn) => {
-        const kept = worldOf(drawn);
+        const kept = worldOf(drawn, { movements: [sureMovement], readings: [sureDocument] });
         const listed = pairsOf(kept);
-        found += listed.length;
+        expect(shortly(listed)).toContainEqual([sureHash, "sure"]);
         const documents = listed.map(({ record }) => record.hash);
         const movements = listed.map(({ candidate }) => candidate.row.movement.transaction);
         expect(new Set(documents).size).toBe(documents.length);
@@ -341,7 +358,6 @@ describe("accept-pairs: properties of the pairs", () => {
         }
       }),
     );
-    expect(found).toBeGreaterThan(20);
   });
 
   it("takes a pair out once paid or declined, leaving every other pair as it was, but a person paying recorded", () => {

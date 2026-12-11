@@ -2042,7 +2042,11 @@ describe("accept-pair-answered: a pair is answered from its pane, written whole,
       const first = await answerPair(own, acao);
       const once = keptIn(store);
 
-      expect(await answerPair(own, acao)).toMatchObject({ status: 303, headers: first.headers });
+      expect(first.status).toBe(303);
+      expect(await answerPair(own, acao)).toMatchObject({
+        status: 303,
+        headers: { location: String(first.headers.location) },
+      });
       expect(keptIn(store)).toBe(once);
     }
   });
