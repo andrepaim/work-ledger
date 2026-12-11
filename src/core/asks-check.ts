@@ -1,13 +1,17 @@
-import type { Ask, Cited, DayDraft, DayReading } from "../core/asks.ts";
-import type { Day, DayMessage } from "../core/conversation-day.ts";
-import { collapsed } from "../core/item-corrections.ts";
-import { accepted, type Outcome, refused } from "../core/outcome.ts";
-import { largestAmount } from "../core/reading.ts";
-import { amountsWrittenIn } from "../core/written-amounts.ts";
+import type { Ask, AskKind, Cited, DayDraft, DayReading } from "./asks.ts";
+import type { Day, DayMessage } from "./conversation-day.ts";
+import { collapsed } from "./item-corrections.ts";
+import { accepted, type Outcome, refused } from "./outcome.ts";
+import { largestAmount, type OfAnotherShape } from "./reading.ts";
+import { mismatchOf, objectSchema, type Schema } from "./shape.ts";
+import { amountsWrittenIn } from "./written-amounts.ts";
 
-// The checks of what the model answered about one day against the day sent: every number cites a message of the day,
-// every excerpt is in the message it cites and every amount is written in its excerpt. An answer that breaks one is
-// refused whole, by the name of the check and the path of the field at fault, never with any of its text.
+// The shape of what is read about one day of a conversation, and the checks of it against the day sent: every number
+// cites a message of the day, every excerpt is in the message it cites and every amount is written in its excerpt. An
+// answer that breaks one is refused whole, by the name of the check and the path of the field at fault, never with any
+// of its text. They are the core's, so that a reading kept is checked again, against the day, when it is read back.
+
+const kinds: readonly AskKind[] = ["reimbursement", "payment-request", "payment-notice", "agreed-amount"];
 
 /**
  * A check an answer's asks must pass: parts are only a payment notice's; every number cited is a message of the day,
@@ -30,8 +34,61 @@ export type AskCheck =
   | "parts-exceed-amount"
   | "same-ask";
 
+/** Every check, in the order `checkedAsks` applies them to one ask. */
+export const askChecks: readonly AskCheck[] = [
+  "parts-not-of-a-notice",
+  "said-in-none",
+  "not-a-message-of-the-day",
+  "said-in-out-of-order",
+  "said-in-repeats",
+  "about-no-attachment",
+  "not-one-of-said-in",
+  "excerpt-not-in-message",
+  "amount-out-of-bounds",
+  "amount-not-in-excerpt",
+  "parts-exceed-amount",
+  "same-ask",
+];
+
 /** Why an answer about a day was refused: the check it failed, and the path of the field at fault. */
 export type AskRefusal = { readonly problem: "ask-refused"; readonly check: AskCheck; readonly field: string };
+
+/**
+ * The shape of an answer, and of what is kept of a day read: `{ asks }`, each ask with its kind, the numbers of the
+ * messages that say it (`saidIn`) and of those whose attachment it is about (`about`), its amount,
+ * `{ state: "read", value, message, excerpt }` or `{ state: "absent" }`, what it is for,
+ * `{ state: "read", message, excerpt }` or `{ state: "absent" }`, and its parts, each `{ amount, message, excerpt }`.
+ * Strict, as OpenAI takes it: every property required and no other. A reader asks the model for its answer in it.
+ */
+export function asksSchema(): Schema {
+  const integer: Schema = { type: "integer" };
+  const text: Schema = { type: "string" };
+  const read: Schema = { type: "string", enum: ["read"] };
+  const absent = objectSchema({ state: { type: "string", enum: ["absent"] } });
+  return objectSchema({
+    asks: {
+      type: "array",
+      items: objectSchema({
+        kind: { type: "string", enum: kinds },
+        saidIn: { type: "array", items: integer },
+        about: { type: "array", items: integer },
+        amount: { anyOf: [objectSchema({ state: read, value: integer, message: integer, excerpt: text }), absent] },
+        what: { anyOf: [objectSchema({ state: read, message: integer, excerpt: text }), absent] },
+        parts: { type: "array", items: objectSchema({ amount: integer, message: integer, excerpt: text }) },
+      }),
+    },
+  });
+}
+
+/**
+ * What `value` holds as what a day asks, as `JSON.parse` gives back a day's reading kept as JSON: refused by the first
+ * field that is not of the answer's shape. Only the day it is about can check its content, with `checkedAsks`.
+ */
+export function asksOf(value: unknown): Outcome<DayReading, OfAnotherShape> {
+  const field = mismatchOf(asksSchema(), value, "");
+  // Every number of that shape is a whole one that JavaScript holds exactly, as centavos are.
+  return field === undefined ? accepted(value as DayReading) : refused({ problem: "of-another-shape", field });
+}
 
 /** A rule of an answer: the field it is about, the check, and whether the field passes it. */
 type Rule = readonly [field: string, check: AskCheck, holds: boolean];

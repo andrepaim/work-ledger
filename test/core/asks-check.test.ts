@@ -1,11 +1,19 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import type { Ask, DayDraft } from "../../src/core/asks.ts";
+import { type AskCheck, askChecks, asksOf, checkedAsks } from "../../src/core/asks-check.ts";
 import { largestAmount } from "../../src/core/reading.ts";
 import { amountsWrittenIn } from "../../src/core/written-amounts.ts";
-import { type AskCheck, checkedAsks } from "../../src/extraction/asks-check.ts";
-import { dayMessage, dayWith } from "../core/day-support.ts";
-import { type GeneratedDay, inventedAsks, inventedDay, someChoices, someDay, trueAnswer } from "./asks-support.ts";
+import {
+  type GeneratedDay,
+  inventedAsks,
+  inventedDay,
+  inventedReading,
+  someChoices,
+  someDay,
+  trueAnswer,
+} from "./asks-support.ts";
+import { dayMessage, dayWith } from "./day-support.ts";
 
 // The checks of what a model answered about an invented day against the day sent. Every text and amount is invented.
 
@@ -410,5 +418,51 @@ describe("accept-asks-checked: any true answer about any day is taken, and break
         },
       ),
     );
+  });
+});
+
+describe("accept-asks-in-core: the checks and the shape of an answer are the core's, so that a kept reading is checked again", () => {
+  it("names the twelve checks, in the order they are applied to an ask", () => {
+    expect(askChecks).toEqual([
+      "parts-not-of-a-notice",
+      "said-in-none",
+      "not-a-message-of-the-day",
+      "said-in-out-of-order",
+      "said-in-repeats",
+      "about-no-attachment",
+      "not-one-of-said-in",
+      "excerpt-not-in-message",
+      "amount-out-of-bounds",
+      "amount-not-in-excerpt",
+      "parts-exceed-amount",
+      "same-ask",
+    ]);
+  });
+
+  it("takes back what a day asks as JSON gives it back, an empty list included, as it was", () => {
+    expect(asksOf(JSON.parse(JSON.stringify(inventedReading())))).toEqual({ ok: true, value: inventedReading() });
+    expect(asksOf({ asks: [] })).toEqual({ ok: true, value: { asks: [] } });
+  });
+
+  it("does not check the content of what it takes back, which only the day can check", () => {
+    const [first, ...rest] = inventedAsks().asks;
+    const broken = { asks: [...rest, { ...first, saidIn: [-1], parts: [{ amount: 0, message: 9, excerpt: "" }] }] };
+
+    expect(asksOf(broken)).toEqual({ ok: true, value: broken });
+  });
+
+  const [ask] = inventedAsks().asks;
+  it.each<[string, unknown, string]>([
+    ["not an object", [], "asks"],
+    ["without asks", {}, "asks"],
+    ["with an ask of a kind not in the list", { asks: [{ ...ask, kind: "invoice" }] }, "asks[0].kind"],
+    [
+      "with an amount that is not a whole number",
+      { asks: [{ ...ask, amount: { ...ask?.amount, value: 1.5 } }] },
+      "asks[0].amount",
+    ],
+    ["with a field beside the asks", { asks: [], model: "invented" }, "model"],
+  ])("refuses what is kept %s, by the field of another shape", (_what, value, field) => {
+    expect(asksOf(value)).toEqual({ ok: false, refusal: { problem: "of-another-shape", field } });
   });
 });

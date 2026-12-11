@@ -27,6 +27,7 @@
     "conversations": "node bin/conversations.ts",
     "import": "node bin/import.ts",
     "import:bank": "node bin/import-bank.ts",
+    "read:days": "node bin/read-days.ts",
     "serve": "node bin/serve.ts",
     "sign-in": "node bin/sign-in.ts",
     "sign-out": "node bin/sign-out.ts"

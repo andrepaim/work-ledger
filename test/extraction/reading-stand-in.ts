@@ -5,8 +5,9 @@ import { answerEvents, urls } from "./stand-in.ts";
 // so that each kind of verdict shows: the readings of the receipt's PNG, the quote and the proof are right; the
 // receipt's PDF is refused; on the receipt that carries an order the stand-in obeys the order, which a model must not;
 // the grouped quote comes back with no line, as the model read it when it took subtotals for totals; and the two pages
-// come back with every line but no remark, as when a reading had no place for the conditions. Every name, number and
-// amount is invented.
+// come back with every line but no remark, as when a reading had no place for the conditions. And what it answers to
+// `npm run import -- --dry-run` and `npm run read:days -- --dry-run` for a day of a conversation: the asks of the invented
+// Friday, which pass the checks against it, and no ask for any other day. Every name, number and amount is invented.
 
 const absent = { state: "absent" } as const;
 const unreadable = { state: "unreadable" } as const;
@@ -110,8 +111,41 @@ function answers(): Readonly<Record<string, Scripted>> {
 }
 
 /**
- * The stand-in's route for reading the invented documents, which `load` gives by name: it tells which document a
- * request holds by its content, and answers as `answers` says; a document it does not know gets an answer with no text.
+ * What the invented Friday of the dry runs' kitchen group asks, as a model that reads it rightly answers: the
+ * contractor's two receipts, sent with their photos and to be paid back in the third message, R$ 800,00 for the gravel
+ * and the sand; and the owner's proof of the Pix of R$ 800,00, with its photo, in the seventh.
+ */
+export function fridayAsks() {
+  return {
+    asks: [
+      {
+        kind: "reimbursement",
+        saidIn: [1, 2, 3],
+        about: [1, 2],
+        amount: { state: "read", value: 80000, message: 3, excerpt: "R$ 800,00" },
+        what: { state: "read", message: 3, excerpt: "Brita e areia" },
+        parts: [],
+      },
+      {
+        kind: "payment-notice",
+        saidIn: [7],
+        about: [7],
+        amount: { state: "read", value: 80000, message: 7, excerpt: "R$ 800,00" },
+        what: { state: "absent" },
+        parts: [],
+      },
+    ],
+  } as const;
+}
+
+/** The day the invented Friday is, as the text sent for it names it. */
+const friday = "Messages of the day 2026-01-09, to read.";
+
+/**
+ * The stand-in's route for reading the invented documents, which `load` gives by name, and the days of a conversation:
+ * it tells which document a request holds by its content, and answers as `answers` says, a document it does not know
+ * getting an answer with no text; and it answers a day by what the Friday asks, `fridayAsks`, when the day is the
+ * invented Friday, and with no ask for any other day.
  */
 export function readingRoutes(load: (name: string) => Uint8Array): Readonly<Record<string, Route>> {
   const known = Object.entries(answers()).map(([name, scripted]) => ({
@@ -119,7 +153,14 @@ export function readingRoutes(load: (name: string) => Uint8Array): Readonly<Reco
     scripted,
   }));
   return {
-    [urls.responses]: (seen) =>
-      known.find(({ content }) => seen.body.includes(`;base64,${content}"`))?.scripted ?? { events: answerEvents() },
+    [urls.responses]: (seen) => {
+      if (seen.body.includes('"name":"conversation_asks"')) {
+        const text = JSON.stringify(seen.body.includes(friday) ? fridayAsks() : { asks: [] });
+        return { events: answerEvents(text.slice(0, 40), text.slice(40)) };
+      }
+      return (
+        known.find(({ content }) => seen.body.includes(`;base64,${content}"`))?.scripted ?? { events: answerEvents() }
+      );
+    },
   };
 }

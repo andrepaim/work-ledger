@@ -12,6 +12,7 @@ import {
   keptStoreWords,
   periodWords,
   problemWords,
+  readDaysLines,
   reportingSteps,
   runEndedWell,
   whoIsWhoLines,
@@ -62,6 +63,18 @@ const reports: ConversationRunReports = {
     alreadyProposed: { "shown-together": 3, "name-inside": 4 },
     fitsMoreThanOne: 5,
   }),
+  days: {
+    days: 9,
+    read: 3,
+    asks: { reimbursement: 2, "payment-notice": 1 },
+    current: 1,
+    failed: { "answer-empty": 1, "ask-refused": 2 },
+    refused: { "same-ask": 1, "excerpt-not-in-message": 1 },
+    notRead: { "no-answer": 1 },
+    notRecorded: 0,
+    left: 1,
+    stopped: undefined,
+  },
 };
 
 const importLines = [
@@ -77,6 +90,11 @@ const fetchLines = [
 const readLines = [
   "Of the 7 files to read, read: receipt 2, quote 1.",
   "  Can never be sent: document-too-large 1. Answers that were not readings, to try again later: answer-not-json 1.",
+  "  Not read for now, to try again later: no-answer 1. Not recorded: 0. Left for a later run: 1.",
+];
+const dayLines = [
+  "Of the 9 days of the period with messages, read: 3, with asks: reimbursement 2, payment-notice 1. Already read on what they say now: 1.",
+  "  Answers that were not what a day asks: answer-empty 1, ask-refused 2; refused by a check, read again only once the day changes: same-ask 1, excerpt-not-in-message 1.",
   "  Not read for now, to try again later: no-answer 1. Not recorded: 0. Left for a later run: 1.",
 ];
 const proposeLines = [
@@ -123,6 +141,7 @@ function answering(outcomes: {
   readonly read: Awaited<ReturnType<ConversationRunSteps["readAttachments"]>>;
   readonly proposed: ReturnType<ConversationRunSteps["proposeItems"]>;
   readonly whoIsWho: ReturnType<ConversationRunSteps["proposeWhoIsWho"]>;
+  readonly days: Awaited<ReturnType<ConversationRunSteps["readDays"]>>;
 }) {
   const asked: unknown[] = [];
   const steps: ConversationRunSteps = {
@@ -146,6 +165,10 @@ function answering(outcomes: {
       asked.push("who is who");
       return outcomes.whoIsWho;
     },
+    readDays: async (request) => {
+      asked.push(request);
+      return outcomes.days;
+    },
   };
   return { steps, asked };
 }
@@ -168,6 +191,7 @@ async function printedBy(steps: ConversationRunSteps) {
     await reporting.readAttachments(request),
     reporting.proposeItems(request),
     reporting.proposeWhoIsWho(),
+    await reporting.readDays(request),
   ];
   return { lines, answers, request };
 }
@@ -178,6 +202,7 @@ const wholeOutcomes = {
   read: accepted(reports.read),
   proposed: accepted(reports.proposed),
   whoIsWho: reports.whoIsWho,
+  days: accepted(reports.days),
 };
 
 describe("accept-run-steps-in-order: each step of a run is reported as it ends, in counts only", () => {
@@ -197,9 +222,11 @@ describe("accept-run-steps-in-order: each step of a run is reported as it ends, 
       ...proposeLines,
       "Proposing who is who from everything kept...",
       ...whoLines,
+      "Reading what each day of the period asks, with the model...",
+      ...dayLines,
     ]);
     expect(answers).toEqual(Object.values(wholeOutcomes));
-    expect(asked).toEqual([request, request, request, request, "who is who"]);
+    expect(asked).toEqual([request, request, request, request, "who is who", request]);
   });
 
   it("says what a step is about to do and no more when it refuses, and passes its refusal on", async () => {
@@ -209,6 +236,7 @@ describe("accept-run-steps-in-order: each step of a run is reported as it ends, 
       read: refused({ reason: "another-reading-running" } as const),
       proposed: refused({ reason: "malformed", field: "job" } as const),
       whoIsWho: reports.whoIsWho,
+      days: refused({ reason: "another-day-reading-running" } as const),
     };
 
     const { lines, answers } = await printedBy(answering(outcomes).steps);
@@ -220,6 +248,7 @@ describe("accept-run-steps-in-order: each step of a run is reported as it ends, 
       "Proposing an item from each receipt read...",
       "Proposing who is who from everything kept...",
       ...whoLines,
+      "Reading what each day of the period asks, with the model...",
     ]);
     expect(answers).toEqual(Object.values(outcomes));
   });
@@ -238,6 +267,14 @@ describe("accept-run-steps-in-order: each step of a run is reported as it ends, 
         stopped: "usage-limit" as const,
       }),
       proposed: accepted({ ...reports.proposed, notProposed: {} }),
+      days: accepted({
+        ...reports.days,
+        asks: {},
+        failed: {},
+        refused: {},
+        notRead: {},
+        stopped: "not-entitled" as const,
+      }),
     };
 
     const { lines } = await printedBy(answering(outcomes).steps);
@@ -261,15 +298,25 @@ describe("accept-run-steps-in-order: each step of a run is reported as it ends, 
       "  Not proposed, for a person to look at: none.",
       "Proposing who is who from everything kept...",
       ...whoLines,
+      "Reading what each day of the period asks, with the model...",
+      "Of the 9 days of the period with messages, read: 3, with asks: none. Already read on what they say now: 1.",
+      "  Answers that were not what a day asks: none; refused by a check, read again only once the day changes: none.",
+      "  Not read for now, to try again later: none. Not recorded: 0. Left for a later run: 1.",
+      "  Stopped: the model cannot be used now (not-entitled). What was read is kept, and a later run reads the rest.",
     ]);
   });
 
-  it("says when the reading was interrupted", async () => {
-    const outcomes = { ...wholeOutcomes, read: accepted({ ...reports.read, stopped: "cancelled" as const }) };
+  it("says when the reading of files or of days was interrupted", async () => {
+    const outcomes = {
+      ...wholeOutcomes,
+      read: accepted({ ...reports.read, stopped: "cancelled" as const }),
+      days: accepted({ ...reports.days, stopped: "cancelled" as const }),
+    };
 
     const { lines } = await printedBy(answering(outcomes).steps);
 
     expect(lines).toContain("  Interrupted. What was read is proposed, and a later run reads the rest.");
+    expect(lines).toContain("  Interrupted. What was read is kept, and a later run reads the rest.");
   });
 });
 
@@ -305,6 +352,20 @@ describe("accept-run-stops-at-refusal: the end of a run names the step that stop
       refused({ step: "propose", refusal: { reason: "malformed", field: "job" }, reports }),
       "The run stopped at the proposing: the job is blank.",
     ],
+    [
+      "a reading of days that refused",
+      refused({ step: "days", refusal: { reason: "another-day-reading-running" }, reports }),
+      "The run stopped at the reading of the days: another reading of days is running.",
+    ],
+    [
+      "a day kept that no longer passes the checks",
+      refused({
+        step: "days",
+        refusal: { reason: "kept-asks-refused", day: "2026-01-09", check: "same-ask", field: "asks[1]" },
+        reports,
+      }),
+      "The run stopped at the reading of the days: what is kept as the reading of the day 2026-01-09 no longer passes the check same-ask, at asks[1]; no day was read.",
+    ],
   ])("names the step and why after %s", (_what, answer, line) => {
     expect(endLines(answer, proposals)).toEqual([line, "5 proposals wait for a decision in the database."]);
   });
@@ -331,11 +392,38 @@ describe("accept-run-stops-at-refusal: the end of a run names the step that stop
     );
   });
 
-  it("ends well only when every step ran and neither the fetch nor the reading stopped", () => {
+  it("ends well only when every step ran and neither the fetch nor a reading, of files or of days, stopped", () => {
     expect(runEndedWell(accepted(reports))).toBe(true);
     expect(runEndedWell(accepted({ ...reports, fetched: { ...reports.fetched, stopped: "not-json" } }))).toBe(false);
     expect(runEndedWell(accepted({ ...reports, read: { ...reports.read, stopped: "signed-out" } }))).toBe(false);
+    expect(runEndedWell(accepted({ ...reports, days: { ...reports.days, stopped: "cancelled" } }))).toBe(false);
     expect(runEndedWell(refused({ step: "start", refusal: { reason: "malformed", field: "job" } }))).toBe(false);
+  });
+});
+
+describe("accept-read-days-command: npm run read:days says what its reading of days came to, or why it read nothing", () => {
+  it("says what the reading came to as a run says it", () => {
+    expect(readDaysLines(accepted(reports.days))).toEqual(dayLines);
+  });
+
+  it.each<[string, Parameters<typeof readDaysLines>[0], string]>([
+    [
+      "another reading of days running",
+      refused({ reason: "another-day-reading-running" }),
+      "Nothing was read: another reading of days is running.",
+    ],
+    [
+      "a day kept that no longer passes the checks",
+      refused({
+        reason: "kept-asks-refused",
+        day: "2026-01-09",
+        check: "excerpt-not-in-message",
+        field: "asks[0].what.excerpt",
+      }),
+      "Nothing was read: what is kept as the reading of the day 2026-01-09 no longer passes the check excerpt-not-in-message, at asks[0].what.excerpt; no day was read.",
+    ],
+  ])("says why it read nothing after %s", (_what, answer, line) => {
+    expect(readDaysLines(answer)).toEqual([line]);
   });
 });
 

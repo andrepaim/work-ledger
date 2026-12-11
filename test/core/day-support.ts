@@ -1,6 +1,9 @@
+import type { DayReading } from "../../src/core/asks.ts";
 import type { Conversations, Message } from "../../src/core/conversation.ts";
 import type { Day, DayMessage } from "../../src/core/conversation-day.ts";
+import type { DayFailedProblem, DayRecord } from "../../src/core/kept-days.ts";
 import { hashOf } from "./conversation-support.ts";
+import { model } from "./reading-support.ts";
 
 // Builders of conversations kept and of days of them, for reading what a day asks. Every conversation, id, name, text,
 // amount and hash is invented.
@@ -74,4 +77,47 @@ export function dayMessage(number: number, text: string | undefined, fields: Par
 /** A day of the invented conversation with `messages` and the `context` before them. */
 export function dayWith(messages: readonly DayMessage[], context: readonly DayMessage[] = []): Day {
   return { day: "2026-01-14", context, messages };
+}
+
+/** When the days of these tests are read: the evening of the invented day. */
+export const dayReadAt = "2026-01-14T22:00:00.000Z";
+
+/** The record of the invented conversation's `day` read under `hash` into `reading`, unless `fields` says otherwise. */
+export function readDay(day: string, hash: string, reading: DayReading, fields: Partial<DayRecord> = {}): DayRecord {
+  return {
+    source: "wacli",
+    conversation: chat,
+    day,
+    hash,
+    model,
+    at: dayReadAt,
+    state: "read",
+    reading,
+    ...fields,
+  } as DayRecord;
+}
+
+/**
+ * The record of the invented conversation's `day` that failed under `hash` with `problem`, naming the check and the
+ * field a problem of its kind names, unless `fields` says otherwise.
+ */
+export function failedDay(
+  day: string,
+  hash: string,
+  problem: DayFailedProblem = "answer-empty",
+  fields: Partial<DayRecord> = {},
+): DayRecord {
+  return {
+    source: "wacli",
+    conversation: chat,
+    day,
+    hash,
+    model,
+    at: dayReadAt,
+    state: "failed",
+    problem,
+    check: problem === "ask-refused" ? "same-ask" : undefined,
+    field: problem === "ask-refused" || problem === "answer-of-another-shape" ? "asks[1]" : undefined,
+    ...fields,
+  } as DayRecord;
 }

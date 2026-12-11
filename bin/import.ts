@@ -5,11 +5,13 @@ import { fetchTimeoutSeconds } from "../src/connectors/wacli.ts";
 import { instantsOf, jobTimeZone } from "../src/core/days.ts";
 import { openClient } from "../src/extraction/chatgpt/client.ts";
 import { inFile } from "../src/extraction/chatgpt/file-keeper.ts";
+import { modelConversationReader } from "../src/extraction/conversation-reader.ts";
 import { keptSignIn, modelToUse } from "../src/extraction/probe.ts";
 import { modelReader } from "../src/extraction/reader.ts";
 import { attachmentFetcher } from "../src/intake/attachments.ts";
 import { conversationRun } from "../src/intake/conversation-run.ts";
 import { conversationImporter } from "../src/intake/conversations.ts";
+import { dayReader } from "../src/intake/day-readings.ts";
 import { itemProposer } from "../src/intake/item-proposals.ts";
 import { attachmentReader } from "../src/intake/readings.ts";
 import { endLines, keptStoreWords, periodWords, reportingSteps, runEndedWell } from "../src/intake/run-report.ts";
@@ -21,8 +23,8 @@ import { folderOrExit, print, reach, sessionOn } from "./model-access.ts";
 // Runs one conversation's period from wacli to its proposals, on the database kept in the data folder: it imports the
 // conversation's messages of the period, fetches their attachments into the data folder, reads the fetched files with
 // the model on the operator's own ChatGPT plan, on the sign-in `npm run sign-in` kept, proposes an item of the job
-// from each receipt read, and proposes who is who from everything kept. Run again, it picks up where the last run left
-// off. It prints counts only, step by step, and how many proposals wait for a decision: never a name, amount, text, id,
+// from each receipt read, proposes who is who from everything kept, and reads what each day of the period asks with the
+// same model, keeping what it read. Run again, it picks up where the last run left off. It prints counts only, step by step, and how many proposals wait for a decision: never a name, amount, text, id,
 // hash or path of anything it imported or read, only the paths of the database and of the folder it keeps the files
 // in. It opens no browser and does not sign out. Not part of the checks: it needs wacli and the owner's sign-in.
 // Usage: node bin/import.ts --conversation <id> --from <day> --to <day> --job <name> [--model <slug>] [--dry-run]
@@ -31,7 +33,8 @@ import { folderOrExit, print, reach, sessionOn } from "./model-access.ts";
 //   --job            the job the items are for
 //   --model          the model to read with, by default the first the account lists
 //   --dry-run        a scripted wacli answers with an invented archive, whose attachments are the invented documents
-//                    of test/extraction/fixtures/, and a scripted stand-in on 127.0.0.1 answers for OpenAI, so nothing
+//                    of test/extraction/fixtures/, and a scripted stand-in on 127.0.0.1 answers for OpenAI, the
+//                    documents as the invented answers say and the invented Friday with its two asks, so nothing
 //                    leaves the machine; the database, the files and the sign-in are those of the folder
 //                    WORK_LEDGER_DATA names, never the real data folder.
 
@@ -100,7 +103,7 @@ if (model === undefined) {
 
 const interrupt = new AbortController();
 process.once("SIGINT", () => {
-  print("Interrupted: the run stops before the next file it would read. Press Ctrl-C again to stop at once.");
+  print("Interrupted: the run stops before the next file or day it would read. Press Ctrl-C again to stop at once.");
   interrupt.abort();
 });
 
@@ -117,6 +120,7 @@ const run = conversationRun(
       ),
       proposeItems: itemProposer(store),
       proposeWhoIsWho: whoIsWhoProposer(store),
+      readDays: dayReader(store, modelConversationReader(client, model), model, jobTimeZone),
     },
     print,
     () => store.read().proposals,

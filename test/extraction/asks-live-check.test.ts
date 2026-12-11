@@ -1,14 +1,14 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import type { DayReading } from "../../src/core/asks.ts";
+import { checkedAsks } from "../../src/core/asks-check.ts";
 import { daySent } from "../../src/core/conversation-day.ts";
 import { accepted, type Outcome } from "../../src/core/outcome.ts";
-import { checkedAsks } from "../../src/extraction/asks-check.ts";
 import { checkAsks, inventedDayOf, inventedDays } from "../../src/extraction/asks-live-check.ts";
 import type { Problem } from "../../src/extraction/chatgpt/protocol.ts";
 import type { ConversationReader, DayProblem } from "../../src/extraction/reader.ts";
+import { inventedAsks, inventedDay } from "../core/asks-support.ts";
 import { dayMessage, dayWith } from "../core/day-support.ts";
-import { inventedAsks, inventedDay } from "./asks-support.ts";
 import { scriptedConversationReader } from "./scripted-conversation-reader.ts";
 
 // The live check of the reader of days, with scripted readers, on the invented days of fixtures/days/. Every name, text

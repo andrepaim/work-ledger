@@ -382,5 +382,35 @@ export const migrations: readonly string[] = [
     FROM json_each(decisions.changes)
   )
   WHERE EXISTS (SELECT 1 FROM json_each(decisions.changes) WHERE value ->> '$.kind' = 'record-payment');
+  `, // What reading the days of a conversation gave, one record for each conversation and day, a later reading taking the
+  // place of the one kept. Nothing ties a day to the rows of `message_observations`: a day is read only when it has a
+  // message, and its record stays when its messages go missing. What the day asks is kept whole as JSON, never queried
+  // by its fields: the store checks it is of the answer's shape when it reads it, and the core checks it against the
+  // day, which the store does not make. No earlier version read a day, so a database brought forward has none.
+  `
+  CREATE TABLE day_readings (
+    position     INTEGER PRIMARY KEY,
+    source       TEXT NOT NULL CHECK (source = 'wacli'),
+    conversation TEXT NOT NULL CHECK (trim(conversation) <> ''),
+    day          TEXT NOT NULL CHECK (day GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]' AND date(day) IS day),
+    hash         TEXT NOT NULL CHECK (length(hash) = 64 AND hash NOT GLOB '*[^0-9a-f]*'),
+    state        TEXT NOT NULL CHECK (state IN ('read', 'failed')),
+    asks         TEXT CHECK (json_valid(asks)),
+    problem      TEXT CHECK (problem IN ('answer-incomplete', 'answer-empty', 'answer-not-json', 'answer-of-another-shape',
+                                         'ask-refused')),
+    ask_check    TEXT CHECK (ask_check IN ('parts-not-of-a-notice', 'said-in-none', 'not-a-message-of-the-day',
+                                           'said-in-out-of-order', 'said-in-repeats', 'about-no-attachment',
+                                           'not-one-of-said-in', 'excerpt-not-in-message', 'amount-out-of-bounds',
+                                           'amount-not-in-excerpt', 'parts-exceed-amount', 'same-ask')),
+    field        TEXT CHECK (length(field) BETWEEN 1 AND 200 AND trim(field) <> ''),
+    model        TEXT NOT NULL CHECK (length(model) BETWEEN 1 AND 100 AND model NOT GLOB '*[^!-~]*'),
+    at           TEXT NOT NULL
+                 CHECK (at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9]Z'),
+    UNIQUE (source, conversation, day),
+    CHECK ((state = 'read') = (asks IS NOT NULL AND problem IS NULL)),
+    CHECK ((state = 'failed') = (problem IS NOT NULL AND asks IS NULL)),
+    CHECK ((ask_check IS NOT NULL) = (problem IS NOT NULL AND problem = 'ask-refused')),
+    CHECK ((field IS NOT NULL) = (problem IS NOT NULL AND problem IN ('answer-of-another-shape', 'ask-refused')))
+  ) STRICT;
   `,
 ];

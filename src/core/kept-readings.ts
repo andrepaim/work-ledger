@@ -48,6 +48,9 @@ export type ReadingRefusal =
   | { readonly reason: "not-fetched" | "already-final" }
   | { readonly reason: "malformed"; readonly field: "hash" | "at" | "model" | "problem" | "field" };
 
+/** The slug of a model, as a record keeps it: 1 to 100 printable ASCII characters with no space. */
+export const modelSlug = /^[!-~]{1,100}$/;
+
 /** A file to read: the SHA-256 of its content, and its size in bytes as the record of its fetch holds it. */
 export type FileToRead = { readonly hash: string; readonly bytes: number };
 
@@ -163,7 +166,7 @@ function malformedField(record: ReadingRecord): Rule[0] | undefined {
  * problem is about one.
  */
 function stateRules(record: ReadingRecord): readonly Rule[] {
-  const slug = (model: string) => /^[!-~]{1,100}$/.test(model);
+  const slug = (model: string) => modelSlug.test(model);
   switch (record.state) {
     case "read":
       return [["model", slug(record.model)]];

@@ -1,7 +1,7 @@
+import { asksSchema, checkedAsks } from "../core/asks-check.ts";
 import { daySent } from "../core/conversation-day.ts";
 import { refused } from "../core/outcome.ts";
-import { asksFrom, asksSchema } from "./asks-answer.ts";
-import { checkedAsks } from "./asks-check.ts";
+import { asksFrom } from "./asks-answer.ts";
 import type { Client } from "./chatgpt/client.ts";
 import type { ConversationReader } from "./reader.ts";
 

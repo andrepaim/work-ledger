@@ -1,8 +1,9 @@
 import fc from "fast-check";
-import type { Ask, AskKind, DayDraft } from "../../src/core/asks.ts";
+import type { Ask, AskKind, DayDraft, DayReading } from "../../src/core/asks.ts";
+import { checkedAsks } from "../../src/core/asks-check.ts";
 import type { Day, DayMessage } from "../../src/core/conversation-day.ts";
 import { largestAmount } from "../../src/core/reading.ts";
-import { dayMessage, dayWith } from "../core/day-support.ts";
+import { dayMessage, dayWith } from "./day-support.ts";
 
 // An invented day of a conversation and what it asks, and generators of days and of the answers that cite them
 // truly. Every name, text and amount is invented.
@@ -57,6 +58,15 @@ export function inventedAsks(): DayDraft {
       },
     ],
   };
+}
+
+/** What the invented day asks, checked against it. */
+export function inventedReading(): DayReading {
+  const checked = checkedAsks(inventedDay(), inventedAsks());
+  if (!checked.ok) {
+    throw new Error(`the invented answer is what the invented day asks: ${checked.refusal.check}`);
+  }
+  return checked.value;
 }
 
 /** One word or one amount of a message, and how it is written. */

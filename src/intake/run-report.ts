@@ -9,6 +9,7 @@ import type { KeptStoreProblem } from "../store/kept-store.ts";
 import type { AttachmentFetchReport } from "./attachments.ts";
 import type { ConversationRunRefusal, ConversationRunReports, ConversationRunSteps } from "./conversation-run.ts";
 import type { ConversationIntakeRefusal } from "./conversations.ts";
+import type { DayReadingRefusal, DayReadingReport } from "./day-readings.ts";
 import type { AttachmentReadingReport } from "./readings.ts";
 
 // What `npm run conversations` and `npm run import` print, in words a person can read, and what proposing who is who
@@ -67,6 +68,48 @@ function stoppedReading(stopped: AttachmentReadingReport["stopped"]): readonly s
       ? `  Interrupted. ${rest}`
       : `  Stopped: the model cannot be used now (${stopped}). ${rest}`,
   ];
+}
+
+/**
+ * What reading the days of a period came to, in counts only: the days with messages, those read now with their asks by
+ * kind, those already read on what they say now, the answers that were not what a day asks, by problem, and of them
+ * those a check refused, by check, the days not read for now, those not recorded, those left for a later run, and why
+ * the reading stopped, when it did.
+ */
+export function dayLines(report: DayReadingReport): readonly string[] {
+  return [
+    `Of the ${report.days} days of the period with messages, read: ${report.read}, with asks: ${tally(report.asks)}. Already read on what they say now: ${report.current}.`,
+    `  Answers that were not what a day asks: ${tally(report.failed)}; refused by a check, read again only once the day changes: ${tally(report.refused)}.`,
+    `  Not read for now, to try again later: ${tally(report.notRead)}. Not recorded: ${report.notRecorded}. Left for a later run: ${report.left}.`,
+    ...stoppedDays(report.stopped),
+  ];
+}
+
+function stoppedDays(stopped: DayReadingReport["stopped"]): readonly string[] {
+  const rest = "What was read is kept, and a later run reads the rest.";
+  if (stopped === undefined) {
+    return [];
+  }
+  return [
+    stopped === "cancelled"
+      ? `  Interrupted. ${rest}`
+      : `  Stopped: the model cannot be used now (${stopped}). ${rest}`,
+  ];
+}
+
+/** Why a reading of days read nothing, in words that carry nothing of the data but a day and the names of a check and a field. */
+export function dayRefusalWords(refusal: DayReadingRefusal): string {
+  return refusal.reason === "another-day-reading-running"
+    ? "another reading of days is running"
+    : `what is kept as the reading of the day ${refusal.day} no longer passes the check ${refusal.check}, at ${refusal.field}; no day was read`;
+}
+
+/**
+ * What `npm run read:days` says of its reading of days: what the reading came to, as a run says it, or that nothing was
+ * read, and why.
+ */
+export function readDaysLines(answer: Outcome<DayReadingReport, DayReadingRefusal>): readonly string[] {
+  return answer.ok ? dayLines(answer.value) : [`Nothing was read: ${dayRefusalWords(answer.refusal)}.`];
 }
 
 function proposeLines(report: ItemProposalReport): readonly string[] {
@@ -142,6 +185,10 @@ export function reportingSteps(
       }
       return report;
     },
+    readDays: async (request) => {
+      print("Reading what each day of the period asks, with the model...");
+      return told(await steps.readDays(request), dayLines);
+    },
   };
 }
 
@@ -172,6 +219,8 @@ function stoppedAt(refusal: ConversationRunRefusal): string {
       return "The run stopped at the reading: another reading of files is running. Nothing was proposed.";
     case "propose":
       return "The run stopped at the proposing: the job is blank.";
+    case "days":
+      return `The run stopped at the reading of the days: ${dayRefusalWords(refusal.refusal)}.`;
   }
 }
 
@@ -188,9 +237,14 @@ function importRefusalWords(refusal: ConversationIntakeRefusal): string {
   }
 }
 
-/** Whether every step of a run ran, and neither the fetch nor the reading stopped part-way. */
+/** Whether every step of a run ran, and neither the fetch nor a reading, of files or of days, stopped part-way. */
 export function runEndedWell(answer: Outcome<ConversationRunReports, ConversationRunRefusal>): boolean {
-  return answer.ok && answer.value.fetched.stopped === undefined && answer.value.read.stopped === undefined;
+  return (
+    answer.ok &&
+    answer.value.fetched.stopped === undefined &&
+    answer.value.read.stopped === undefined &&
+    answer.value.days.stopped === undefined
+  );
 }
 
 /** A problem of wacli, in words that carry nothing of the data: its own message is left out. */

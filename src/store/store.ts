@@ -147,6 +147,10 @@ function tables(): Readonly<Record<keyof Rows, Columns>> {
       rest: ["state", "hash", "bytes", "mime_type", "status", "at"],
     },
     readings: { key: ["hash"], rest: ["state", "reading", "model", "problem", "field", "at"] },
+    day_readings: {
+      key: ["source", "conversation", "day"],
+      rest: ["hash", "state", "asks", "problem", "ask_check", "field", "model", "at"],
+    },
     people: { key: ["id"], rest: ["name"], removable: true },
     person_identifiers: { key: ["kind", "value"], rest: ["person", "source"], whole: true },
   };
@@ -218,6 +222,7 @@ function read(connection: Connection): Records {
     message_observations: select("message_observations"),
     attachments: select("attachments"),
     readings: select("readings"),
+    day_readings: select("day_readings"),
     people: select("people"),
     person_identifiers: select("person_identifiers"),
   });

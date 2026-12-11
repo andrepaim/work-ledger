@@ -122,24 +122,47 @@ conversations to your own terminal and nowhere else, and keeps nothing. `--dry-r
 `npm run import -- --conversation <id> --from <day> --to <day> --job <name> [--model <slug>] [--dry-run]` runs one
 conversation's period from wacli to its proposals: it imports the messages of the period, fetches their attachments,
 reads the fetched files with the model on your own ChatGPT plan, proposes an item of the job from each receipt read,
-which waits for a person to confirm it, and last proposes who is who from everything kept, the conversations, the bank
-and the documents read, which waits for a person too. The period is two days as `YYYY-MM-DD`, both included, in São
+which waits for a person to confirm it, proposes who is who from everything kept, the conversations, the bank
+and the documents read, which waits for a person too, and last reads what each day of the period asks with the same
+model, keeping what it read, as `npm run read:days` (below) does. The period is two days as `YYYY-MM-DD`, both included, in São
 Paulo's time; the id is the one `npm run conversations` gives. It uses the sign-in that `npm run sign-in` kept, opens no
 browser and does not sign out, and when no sign-in is kept it says to run `npm run sign-in` and fails; the model is the
 first one your account lists, or the one named. Everything is kept in the data folder (below): the database
 `work-ledger.db`, with mode 600, and the files fetched, each under the SHA-256 of its content, in its folder
 `attachments`, with mode 700; it refuses a data folder, an attachments folder or a database that anyone else may use.
 Run again on the same period, it picks up where the last run left off: it fetches and reads nothing already done and
-proposes nothing twice. It prints, as each step ends, what the step did in counts, for who is who the entries looked at,
+proposes nothing twice, and reads again only a day whose text changed, a document of it read since among them. It prints, as each step ends, what the step did in counts, for who is who the entries looked at,
 the suggestions made now by rule, those proposed already, the entries left out because their name fits more than one,
-and how many proposals of who is who wait, then how many proposals wait for a decision: never a name, amount, text, id,
+and how many proposals of who is who wait, for the days what `npm run read:days` prints, then how many proposals wait
+for a decision: never a name, amount, text, id,
 hash or path of anything it imported or read, only the paths of the database and of the attachments folder. It exits
-non-zero when a step refused and stopped the run, or when the fetch or the reading stopped because wacli or the model
-access cannot be used; Ctrl-C stops it before the next file it would read, and what was read is proposed. `--dry-run`
-imports an invented conversation from a scripted wacli, whose attachments are the
-[invented documents](test/extraction/fixtures/README.md), and reads them with the scripted stand-in for OpenAI, on the
-invented sign-in and into the database of the folder `WORK_LEDGER_DATA` names. Only the owner can run it for real: it
+non-zero when a step refused and stopped the run, or when the fetch or a reading, of files or of days, stopped because
+wacli or the model access cannot be used; Ctrl-C stops it before the next file or day it would read, and what was read
+is proposed and kept. `--dry-run` imports an invented conversation from a scripted wacli, whose attachments are the
+[invented documents](test/extraction/fixtures/README.md), and reads them and its one day, the invented Friday, with the
+scripted stand-in for OpenAI, which reads two asks in that day, on the invented sign-in and into the database of the
+folder `WORK_LEDGER_DATA` names. Only the owner can run it for real: it
 is not one of the checks.
+
+`npm run read:days -- --conversation <id> --from <day> --to <day> [--model <slug>] [--dry-run]` reads what each day of
+a conversation's period asks from what the database `work-ledger.db` of the data folder (below) already holds, the
+messages the imports kept and the documents read, reaching neither wacli nor the files, with the model on your own
+ChatGPT plan, on the sign-in `npm run sign-in` kept, as `npm run import` does, and keeps what it read, refusing a data
+folder as `npm run import` does. A day is one of the business's, in São Paulo, with a message of the conversation; it
+is sent as its messages with up to five before it as context, and kept under the SHA-256 of what was sent, so a day is
+read again only when that text changed, a message of it or of its context changed, went missing or came, or a
+document of it was read since, or when its answer failed in a way that may not come again; one a check refused is not
+read again until its text changes. A day kept as read is checked again against what it sends now, and a day whose
+kept asks no longer pass the checks makes it read nothing and say which day, check and field. It prints, in counts
+only, the days of the period with messages, those read now with their asks by kind, those already read on what they
+say now, the answers that were not what a day asks by problem, those a check refused by check, those not read for now,
+not recorded and left for later, and why it stopped, when it did: never a name, amount, text, id or hash, only the path
+of the database. It exits non-zero when it was refused, reading nothing, or the reading stopped part-way, as when no
+sign-in is kept or the model cannot be used; Ctrl-C stops it before the
+next day it would read, and what was read is kept. `--dry-run` reads with the scripted stand-in for OpenAI, which reads
+the invented Friday's two asks and no ask in any other day, on the invented sign-in and the database of the folder
+`WORK_LEDGER_DATA` names, the one a dry run of `npm run import` fills. Only the owner can run it for real: it is not one
+of the checks.
 
 `npm run import:bank -- --from <day> --to <day> [--account <id>]... [--dry-run]` imports the bank's movements of a
 period from the [Saldo](docs/design.md#contracts-with-the-sources) installed on this machine, in its read-only mode,
@@ -303,12 +326,14 @@ npm run check:model -- --kept --dry-run
 npm run check:reading -- --dry-run
 npm run conversations -- --dry-run
 npm run import -- --conversation 550000000000-1700000000@g.us --from 2026-01-09 --to 2026-01-09 --job cozinha --dry-run
+npm run read:days -- --conversation 550000000000-1700000000@g.us --from 2026-01-09 --to 2026-01-09 --dry-run
 npm run import:bank -- --from 2026-01-05 --to 2026-01-11 --dry-run
 npm run serve -- --dry-run
 npm run sign-out -- --dry-run
 ```
 
-Running the import a second time shows it picking up where the first left off, and the bank's import a second time
+Running the import a second time shows it picking up where the first left off, `npm run read:days` that the Friday read
+by the import is not read again, and the bank's import a second time
 shows it keeping nothing new; `npm run serve -- --dry-run` shows both on *Hoje*, at <http://127.0.0.1:4320/>, what the conversation's import kept, at
 <http://127.0.0.1:4320/documentos>, the items it proposed, at <http://127.0.0.1:4320/conferir>, and the bank's week, at
 <http://127.0.0.1:4320/dinheiro?de=2026-01-05&ate=2026-01-11>, until Ctrl-C.

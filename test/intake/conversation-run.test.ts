@@ -4,10 +4,15 @@ import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { keptFile } from "../../src/connectors/kept-files.ts";
 import type { Run } from "../../src/connectors/run.ts";
+import type { DayReading } from "../../src/core/asks.ts";
+import { checkedAsks } from "../../src/core/asks-check.ts";
 import type { Message } from "../../src/core/conversation.ts";
+import { type Day, daySent } from "../../src/core/conversation-day.ts";
+import { jobTimeZone } from "../../src/core/days.ts";
+import { daysIn } from "../../src/core/kept-days.ts";
 import { accepted, type Outcome, refused } from "../../src/core/outcome.ts";
 import { checkedReading, type Draft, type Reading } from "../../src/core/reading.ts";
-import type { Reader, ReadingProblem } from "../../src/extraction/reader.ts";
+import type { ConversationReader, Reader, ReadingProblem } from "../../src/extraction/reader.ts";
 import { attachmentFetcher } from "../../src/intake/attachments.ts";
 import {
   type ConversationRunReports,
@@ -16,6 +21,7 @@ import {
   conversationRun,
 } from "../../src/intake/conversation-run.ts";
 import { conversationImporter } from "../../src/intake/conversations.ts";
+import { dayReader } from "../../src/intake/day-readings.ts";
 import { itemProposer } from "../../src/intake/item-proposals.ts";
 import { attachmentReader } from "../../src/intake/readings.ts";
 import { whoIsWhoProposer } from "../../src/intake/who-is-who.ts";
@@ -34,6 +40,8 @@ import {
   serving,
 } from "../connectors/wacli-support.ts";
 import { absent, model, receipt } from "../core/reading-support.ts";
+import { fridayAsks } from "../extraction/reading-stand-in.ts";
+import { scriptedConversationReader } from "../extraction/scripted-conversation-reader.ts";
 import { scriptedReader } from "../extraction/scripted-reader.ts";
 import { temporaryFolder } from "../temp.ts";
 import { dryRunConversation, dryRunWacli } from "./dry-run.ts";
@@ -121,14 +129,23 @@ type Kept = { readonly store: Store; readonly folder: string };
 
 const keptInMemory = (): Kept => ({ store: openStore(":memory:"), folder: newFolder() });
 
-/** Everything done, in the order it was done: each call to wacli by its command, and each file the reader read. */
+/** Everything done, in the order it was done: each call to wacli by its command, each file and each day read. */
 type Log = string[];
 
+/** A reader of days that reads that the day asks nothing. */
+const askingNothing = () => scriptedConversationReader(accepted({ asks: [] }));
+
 /**
- * The five steps on `kept`, asking `wacli` and reading with `reader`, the import, the fetch and the reading each logging
- * what it asks into `log`.
+ * The six steps on `kept`, asking `wacli`, reading files with `reader` and days with `days`, the import, the fetch and
+ * the readings each logging what it asks into `log`.
  */
-function stepsOn(kept: Kept, wacli: Run, reader: Reader, log: Log = []): ConversationRunSteps {
+function stepsOn(
+  kept: Kept,
+  wacli: Run,
+  reader: Reader,
+  log: Log = [],
+  days: ConversationReader = askingNothing(),
+): ConversationRunSteps {
   const logged: Run = (args) => {
     log.push(`wacli ${commandOf(args)}`);
     return wacli(args);
@@ -139,20 +156,27 @@ function stepsOn(kept: Kept, wacli: Run, reader: Reader, log: Log = []): Convers
       return reader.read(document, signal);
     },
   };
+  const loggingDays: ConversationReader = {
+    read: (day, signal) => {
+      log.push("read day");
+      return days.read(day, signal);
+    },
+  };
   return {
     importConversation: conversationImporter(kept.store, logged),
     fetchAttachments: attachmentFetcher(kept.store, logged, kept.folder),
     readAttachments: attachmentReader(kept.store, logging, (hash) => keptFile(kept.folder, hash), model),
     proposeItems: itemProposer(kept.store),
     proposeWhoIsWho: whoIsWhoProposer(kept.store),
+    readDays: dayReader(kept.store, loggingDays, model, jobTimeZone),
   };
 }
 
-/** A run on `kept` against a wacli that answers `answering`, reading with `reader`. */
-function runOn(kept: Kept, answering: Answering, reader: Reader) {
+/** A run on `kept` against a wacli that answers `answering`, reading files with `reader` and days with `days`. */
+function runOn(kept: Kept, answering: Answering, reader: Reader, days: ConversationReader = askingNothing()) {
   const wacli = scripted(answering);
   const log: Log = [];
-  return { run: conversationRun(stepsOn(kept, wacli.run, reader, log)), calls: wacli.calls, log };
+  return { run: conversationRun(stepsOn(kept, wacli.run, reader, log, days)), calls: wacli.calls, log };
 }
 
 /** What the Saturday import of the Friday records under `id`: eight ordinary messages, four rows left out. */
@@ -200,6 +224,21 @@ const proposeReport = (fields: Partial<ConversationRunReports["proposed"]> = {})
   ...fields,
 });
 
+/** What reading the Friday's one day reports: read now, unless `fields` says otherwise. */
+const daysReport = (fields: Partial<ConversationRunReports["days"]> = {}) => ({
+  days: 1,
+  read: 1,
+  asks: {},
+  current: 0,
+  failed: {},
+  refused: {},
+  notRead: {},
+  notRecorded: 0,
+  left: 0,
+  stopped: undefined,
+  ...fields,
+});
+
 /**
  * What proposing who is who after a run of the Friday reports: two entries, the contractor in the chat and the supplier
  * of the documents read, and nothing to propose; one entry, the contractor, when no document was read.
@@ -215,6 +254,7 @@ const wholeRun = () => ({
     read: readReport(),
     proposed: proposeReport(),
     whoIsWho: fridayWho(),
+    days: daysReport(),
   },
 });
 
@@ -233,6 +273,7 @@ const proposed = (...messages: readonly Message[]) => messages.map((each) => `it
 const readsFriday = ["wacli doctor", "wacli messages", "wacli doctor"];
 const fetchesFriday = ["wacli doctor", ...[gravel, sand, voice, budget, proof].map(() => "wacli media")];
 const readsFour = ["read", "read", "read", "read"];
+const readsDay = ["read day"];
 
 describe("accept-run-steps-in-order: a run imports, fetches, reads and proposes, in that order, and reports each step in counts", () => {
   it("imports the period, fetches its attachments, reads the fetched files and proposes the job's items, one step after the other", async () => {
@@ -240,7 +281,7 @@ describe("accept-run-steps-in-order: a run imports, fetches, reads and proposes,
     const { run, log } = runOn(kept, holdingFriday(), scriptedReader(...fridayReadings()));
 
     expect(await run(request())).toEqual(wholeRun());
-    expect(log).toEqual([...readsFriday, ...fetchesFriday, ...readsFour]);
+    expect(log).toEqual([...readsFriday, ...fetchesFriday, ...readsFour, ...readsDay]);
     expect(proposalsIn(kept.store)).toEqual(proposed(gravel, sand));
     expect(jobsIn(kept.store)).toEqual(["kitchen", "kitchen"]);
   });
@@ -259,11 +300,13 @@ describe("accept-run-steps-in-order: a run imports, fetches, reads and proposes,
         read: readReport({ toRead: 3, read: { receipt: 1, quote: 1, "payment-proof": 1 } }),
         proposed: proposeReport({ readings: 3, proposed: 1 }),
         whoIsWho: fridayWho(),
+        days: daysReport(),
       },
     });
-    const { conversations, readings } = kept.store.read();
+    const { conversations, readings, days } = kept.store.read();
     expect(conversations.attachments.map((each) => each.at)).toEqual([at, at, at, at]);
     expect(readings.map((each) => each.at)).toEqual([at, at, at]);
+    expect(days.map((each) => [each.day, each.at])).toEqual([["2026-01-09", at]]);
     expect(jobsIn(kept.store)).toEqual(["bathroom"]);
   });
 
@@ -389,6 +432,7 @@ describe("accept-run-goes-on-with-what-there-is: a fetch or a reading that stopp
         read: readReport({ read: { receipt: 1 }, left: 3, stopped: "usage-limit" }),
         proposed: proposeReport({ readings: 1, proposed: 1, notProposed: {} }),
         whoIsWho: fridayWho(),
+        days: daysReport(),
       },
     });
     expect(proposalsIn(kept.store)).toEqual(proposed(gravel));
@@ -402,6 +446,7 @@ describe("accept-run-goes-on-with-what-there-is: a fetch or a reading that stopp
         read: readReport({ toRead: 3, read: { receipt: 1, quote: 1, "payment-proof": 1 } }),
         proposed: proposeReport({ proposed: 1, alreadyProposed: 1 }),
         whoIsWho: fridayWho(),
+        days: daysReport(),
       },
     });
     expect(proposalsIn(kept.store)).toEqual(proposed(gravel, sand));
@@ -420,6 +465,7 @@ describe("accept-run-goes-on-with-what-there-is: a fetch or a reading that stopp
         read: readReport({ toRead: 2, read: { receipt: 2 } }),
         proposed: proposeReport({ readings: 2, notProposed: {} }),
         whoIsWho: fridayWho(),
+        days: daysReport(),
       },
     });
 
@@ -432,12 +478,13 @@ describe("accept-run-goes-on-with-what-there-is: a fetch or a reading that stopp
         read: readReport({ toRead: 2, read: { quote: 1, "payment-proof": 1 } }),
         proposed: proposeReport({ proposed: 0, alreadyProposed: 2 }),
         whoIsWho: fridayWho(),
+        days: daysReport(),
       },
     });
     expect(proposalsIn(kept.store)).toEqual(proposed(gravel, sand));
   });
 
-  it("passes its signal on to the reading, and proposes what there is once the reading was interrupted", async () => {
+  it("passes its signal on to both readings, and proposes what there is once the reading was interrupted", async () => {
     const kept = keptInMemory();
     const interrupt = new AbortController();
     interrupt.abort();
@@ -452,14 +499,16 @@ describe("accept-run-goes-on-with-what-there-is: a fetch or a reading that stopp
         read: readReport({ read: {}, left: 4, stopped: "cancelled" }),
         proposed: proposeReport({ readings: 0, proposed: 0, notProposed: {} }),
         whoIsWho: fridayWho(1),
+        days: daysReport({ read: 0, left: 1, stopped: "cancelled" }),
       },
     });
     expect(reader.asked).toEqual([]);
+    expect(kept.store.read().days).toEqual([]);
   });
 });
 
 describe("accept-run-repeatable: running the same period again does nothing already done and proposes nothing twice", () => {
-  it("fetches and reads nothing again and proposes nothing twice when run again under a new id", async () => {
+  it("fetches and reads nothing again, files or days, and proposes nothing twice when run again under a new id", async () => {
     const kept = keptInMemory();
     await runOn(kept, holdingFriday(), scriptedReader(...fridayReadings())).run(request({ id: "first" }));
     const after = kept.store.read();
@@ -474,10 +523,12 @@ describe("accept-run-repeatable: running the same period again does nothing alre
         read: readReport({ toRead: 0, read: {} }),
         proposed: proposeReport({ proposed: 0, alreadyProposed: 2 }),
         whoIsWho: fridayWho(),
+        days: daysReport({ read: 0, current: 1 }),
       },
     });
     expect(again.log).toEqual(readsFriday);
     expect(reader.asked).toEqual([]);
+    expect(kept.store.read().days).toEqual(after.days);
     expect(kept.store.read().proposals).toEqual(after.proposals);
     expect(kept.store.read().readings).toEqual(after.readings);
     expect(kept.store.read().conversations.attachments).toEqual(after.conversations.attachments);
@@ -496,6 +547,7 @@ describe("accept-run-repeatable: running the same period again does nothing alre
         read: readReport({ toRead: 0, read: {} }),
         proposed: proposeReport({ proposed: 0, alreadyProposed: 2 }),
         whoIsWho: fridayWho(),
+        days: daysReport({ read: 0, current: 1 }),
       },
     });
     expect(again.log).toEqual([]);
@@ -517,6 +569,147 @@ describe("accept-database-private: a run keeps what it fetched in the kept store
     expect(files.map((each) => statSync(join(attachments, each)).mode & 0o777)).toEqual(files.map(() => 0o600));
     expect(statSync(attachments).mode & 0o777).toBe(0o700);
     store.close();
+  });
+});
+
+describe("accept-import-reads-days: a run reads what the days of its range ask last, once their files are read, and reports it", () => {
+  it("reads the Friday after its files, its text saying the kind and the total of each document read, and keeps it", async () => {
+    const kept = keptInMemory();
+    const days = askingNothing();
+    const { run, log } = runOn(kept, holdingFriday(), scriptedReader(...fridayReadings()), days);
+
+    expect(await run(request())).toEqual(wholeRun());
+    expect(log.slice(-2)).toEqual(["read", "read day"]);
+    const sent = daySent(days.asked[0]?.day as Day);
+    for (const kind of ["receipt", "quote", "payment-proof"]) {
+      expect(sent).toContain(`document read: ${kind}; total 48000 centavos`);
+    }
+    expect(kept.store.read().days.map((each) => [each.day, each.state, each.model, each.at])).toEqual([
+      ["2026-01-09", "read", model, at],
+    ]);
+  });
+
+  it("reads a day again once its documents were read since, and not again when nothing changed", async () => {
+    const kept = keptInMemory();
+    const limited = problem({ problem: "usage-limit", status: 429, code: undefined, param: undefined });
+    const first = await runOn(kept, holdingFriday(), scriptedReader(reading(ofKind("receipt")), limited)).run(
+      request({ id: "first" }),
+    );
+    const days = askingNothing();
+    const later = await runOn(kept, holdingFriday(), scriptedReader(...fridayReadings().slice(1)), days).run(
+      request({ id: "later" }),
+    );
+    const again = await runOn(kept, holdingFriday(), scriptedReader()).run(request({ id: "again" }));
+
+    expect([first, later, again].map((each) => each.ok && each.value.days)).toEqual([
+      daysReport(),
+      daysReport(),
+      daysReport({ read: 0, current: 1 }),
+    ]);
+    expect(daySent(days.asked[0]?.day as Day)).toContain("document read: quote");
+  });
+
+  it("reports the asks read and the days that failed, as the reading of days gives them", async () => {
+    const kept = keptInMemory();
+    const refusal = { problem: "ask-refused", check: "same-ask", field: "asks[1]" } as const;
+    const { run } = runOn(
+      kept,
+      holdingFriday(),
+      scriptedReader(...fridayReadings()),
+      scriptedConversationReader(refused(refusal)),
+    );
+
+    expect(await run(request())).toEqual({
+      ...wholeRun(),
+      value: {
+        ...wholeRun().value,
+        days: daysReport({ read: 0, failed: { "ask-refused": 1 }, refused: { "same-ask": 1 } }),
+      },
+    });
+  });
+
+  it("stops at a reading of days refused while another runs, with the reports of the five steps before it", async () => {
+    const kept = keptInMemory();
+    let release = () => {};
+    const released = new Promise<void>((resolve) => {
+      release = () => resolve();
+    });
+    let told = () => {};
+    const asked = new Promise<void>((resolve) => {
+      told = () => resolve();
+    });
+    const days = askingNothing();
+    const held: ConversationReader = {
+      read: async (day, signal) => {
+        told();
+        await released;
+        return days.read(day, signal);
+      },
+    };
+    const run = conversationRun(
+      stepsOn(kept, scripted(holdingFriday()).run, scriptedReader(...fridayReadings()), [], held),
+    );
+    const first = run(request({ id: "first" }));
+    await asked;
+
+    expect(await run(request({ id: "second" }))).toEqual({
+      ok: false,
+      refusal: {
+        step: "days",
+        refusal: { reason: "another-day-reading-running" },
+        reports: {
+          imported: imported("second", nothingNew),
+          fetched: fetchReport({ toFetch: 0, fetched: 0 }),
+          read: readReport({ toRead: 0, read: {} }),
+          proposed: proposeReport({ proposed: 0, alreadyProposed: 2 }),
+          whoIsWho: fridayWho(),
+        },
+      },
+    });
+    release();
+    expect(await first).toEqual({ ...wholeRun(), value: { ...wholeRun().value, imported: imported("first") } });
+  });
+
+  it("stops at the reading of days when the Friday's kept reading no longer passes the checks, having proposed what it read", async () => {
+    const kept = keptInMemory();
+    await runOn(kept, holdingFriday(), scriptedReader(...fridayReadings())).run(request({ id: "first" }));
+    kept.store.change((records) =>
+      accepted({
+        ...records,
+        days: records.days.map((each) =>
+          each.state === "read"
+            ? { ...each, reading: { asks: [{ ...fridayAsks().asks[1], saidIn: [9] }] } as unknown as DayReading }
+            : each,
+        ),
+      }),
+    );
+    const days = askingNothing();
+
+    expect(await runOn(kept, holdingFriday(), scriptedReader(), days).run(request({ id: "again" }))).toMatchObject({
+      ok: false,
+      refusal: {
+        step: "days",
+        refusal: {
+          reason: "kept-asks-refused",
+          day: "2026-01-09",
+          check: "not-a-message-of-the-day",
+          field: "asks[0].saidIn[0]",
+        },
+      },
+    });
+    expect(days.asked).toEqual([]);
+    expect(proposalsIn(kept.store)).toEqual(proposed(gravel, sand));
+  });
+
+  it("finds that what the dry run's stand-in answers for the invented Friday passes the checks against it", async () => {
+    const kept = keptInMemory();
+    await conversationRun(stepsOn(kept, dryRunWacli(), scriptedReader(...fridayReadings())))(
+      request({ conversation: dryRunConversation }),
+    );
+    const { conversations, readings } = kept.store.read();
+    const [friday] = daysIn(conversations, readings, { source: "wacli", ...fridayRange }, jobTimeZone);
+
+    expect(checkedAsks(friday as Day, fridayAsks())).toEqual({ ok: true, value: fridayAsks() });
   });
 });
 

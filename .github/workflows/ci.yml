@@ -45,7 +45,7 @@ jobs:
           - part: core records
             files: "src/core/bank.ts"
           - part: core days
-            files: "src/core/days.ts,src/core/fields.ts,src/core/conversation-day.ts,src/core/written-amounts.ts,src/core/asks.ts"
+            files: "src/core/days.ts,src/core/fields.ts,src/core/conversation-day.ts,src/core/written-amounts.ts,src/core/asks.ts,src/core/asks-check.ts,src/core/kept-days.ts"
           - part: core ledger
             files: "src/core/ledger.ts"
           - part: core proposals
@@ -61,7 +61,7 @@ jobs:
           - part: core review
             files: "src/core/review.ts,src/core/waiting.ts,src/core/totals.ts,src/core/settlements.ts,src/core/money-moved.ts"
           - part: core
-            files: "src/core/**/*.ts,!src/core/review.ts,!src/core/waiting.ts,!src/core/totals.ts,!src/core/settlements.ts,!src/core/money-moved.ts,!src/core/pay.ts,!src/core/pairs.ts,!src/core/near-movements.ts,!src/core/looked-for.ts,!src/core/document-payments.ts,!src/core/agreements.ts,!src/core/job-receipts.ts,!src/core/conversation.ts,!src/core/kept-readings.ts,!src/core/reading.ts,!src/core/shape.ts,!src/core/bank.ts,!src/core/days.ts,!src/core/fields.ts,!src/core/conversation-day.ts,!src/core/written-amounts.ts,!src/core/asks.ts,!src/core/ledger.ts,!src/core/proposals.ts,!src/core/item-proposals.ts,!src/core/item-corrections.ts,!src/core/evidence.ts,!src/core/relink.ts,!src/core/people.ts,!src/core/who-is-who.ts,!src/core/appearances.ts,!src/core/everyone.ts,!src/core/entries.ts,!src/core/register.ts"
+            files: "src/core/**/*.ts,!src/core/review.ts,!src/core/waiting.ts,!src/core/totals.ts,!src/core/settlements.ts,!src/core/money-moved.ts,!src/core/pay.ts,!src/core/pairs.ts,!src/core/near-movements.ts,!src/core/looked-for.ts,!src/core/document-payments.ts,!src/core/agreements.ts,!src/core/job-receipts.ts,!src/core/conversation.ts,!src/core/kept-readings.ts,!src/core/reading.ts,!src/core/shape.ts,!src/core/bank.ts,!src/core/days.ts,!src/core/fields.ts,!src/core/conversation-day.ts,!src/core/written-amounts.ts,!src/core/asks.ts,!src/core/asks-check.ts,!src/core/kept-days.ts,!src/core/ledger.ts,!src/core/proposals.ts,!src/core/item-proposals.ts,!src/core/item-corrections.ts,!src/core/evidence.ts,!src/core/relink.ts,!src/core/people.ts,!src/core/who-is-who.ts,!src/core/appearances.ts,!src/core/everyone.ts,!src/core/entries.ts,!src/core/register.ts"
           - part: connectors
             files: "src/connectors/**/*.ts"
           - part: model access

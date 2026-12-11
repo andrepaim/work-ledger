@@ -1,14 +1,14 @@
 import { describe, expect, it, onTestFinished } from "vitest";
+import { asksSchema, checkedAsks } from "../../src/core/asks-check.ts";
 import { daySent } from "../../src/core/conversation-day.ts";
 import type { Outcome } from "../../src/core/outcome.ts";
-import { asksFrom, asksSchema } from "../../src/extraction/asks-answer.ts";
-import { checkedAsks } from "../../src/extraction/asks-check.ts";
+import { asksFrom } from "../../src/extraction/asks-answer.ts";
 import { openClient } from "../../src/extraction/chatgpt/client.ts";
 import type { Answer, Problem, Request } from "../../src/extraction/chatgpt/protocol.ts";
 import { inMemory, openSession } from "../../src/extraction/chatgpt/session.ts";
 import { conversationInstructions, modelConversationReader } from "../../src/extraction/conversation-reader.ts";
 import { type DayProblem, type DayStanding, dayStandingOf } from "../../src/extraction/reader.ts";
-import { inventedAsks, inventedDay } from "./asks-support.ts";
+import { inventedAsks, inventedDay } from "../core/asks-support.ts";
 import { scriptedConversationReader } from "./scripted-conversation-reader.ts";
 import { access, answerEvents, at, issuedClient, refresh, standIn, urls } from "./stand-in.ts";
 

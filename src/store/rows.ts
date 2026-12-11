@@ -1,3 +1,5 @@
+import type { AskCheck } from "../core/asks-check.ts";
+import { asksOf } from "../core/asks-check.ts";
 import { type Bank, type BankImport, emptyBank, type Movement, type Observation } from "../core/bank.ts";
 import {
   type Attachment,
@@ -8,6 +10,7 @@ import {
   type Message,
   type MessageObservation,
 } from "../core/conversation.ts";
+import type { DayFailedProblem, DayRecord } from "../core/kept-days.ts";
 import type { FailedProblem, ReadingRecord, UnsupportedProblem } from "../core/kept-readings.ts";
 import {
   type Allocation,
@@ -27,8 +30,8 @@ import type { Line, Settlement, SettlementState } from "../core/settlements.ts";
 
 /**
  * Everything the application keeps: the ledger, the proposals about it, the settlements, what reads of the bank and of
- * conversations brought, what reading the files fetched gave, by their content, and the people with the identifiers
- * they appear under.
+ * conversations brought, what reading the files fetched gave, by their content, what reading the days of the
+ * conversations gave, by conversation and day, and the people with the identifiers they appear under.
  */
 export type Records = {
   readonly ledger: Ledger;
@@ -37,6 +40,7 @@ export type Records = {
   readonly bank: Bank;
   readonly conversations: Conversations;
   readonly readings: readonly ReadingRecord[];
+  readonly days: readonly DayRecord[];
   readonly people: People;
 };
 
@@ -47,6 +51,7 @@ export const emptyRecords: Records = {
   bank: emptyBank,
   conversations: emptyConversations,
   readings: [],
+  days: [],
   people: [],
 };
 
@@ -248,6 +253,24 @@ type ReadingRow = { readonly hash: string; readonly at: string } & (
     }
 );
 
+type DayReadingRow = Pick<DayRecord, "source" | "conversation" | "day" | "hash" | "model" | "at"> &
+  (
+    | {
+        readonly state: "read";
+        readonly asks: string;
+        readonly problem: null;
+        readonly ask_check: null;
+        readonly field: null;
+      }
+    | {
+        readonly state: "failed";
+        readonly asks: null;
+        readonly problem: DayFailedProblem;
+        readonly ask_check: AskCheck | null;
+        readonly field: string | null;
+      }
+  );
+
 type PersonRow = { readonly id: string; readonly name: string };
 
 /** One identifier of a person. Only a chat sender has a source. */
@@ -277,11 +300,12 @@ export type Rows = {
   readonly message_observations: readonly MessageObservationRow[];
   readonly attachments: readonly AttachmentRow[];
   readonly readings: readonly ReadingRow[];
+  readonly day_readings: readonly DayReadingRow[];
   readonly people: readonly PersonRow[];
   readonly person_identifiers: readonly PersonIdentifierRow[];
 };
 
-export function toRows({ ledger, proposals, settlements, bank, conversations, readings, people }: Records): Rows {
+export function toRows({ ledger, proposals, settlements, bank, conversations, readings, days, people }: Records): Rows {
   return {
     payments: ledger.payments.map(paymentRow),
     payment_documents: ledger.payments.flatMap(({ id, documents }) => documents.map((hash) => ({ payment: id, hash }))),
@@ -329,6 +353,7 @@ export function toRows({ ledger, proposals, settlements, bank, conversations, re
     message_observations: conversations.observations.map(messageObservationRow),
     attachments: conversations.attachments.map(attachmentRow),
     readings: readings.map(readingRow),
+    day_readings: days.map(dayReadingRow),
     people: people.map(({ id, name }) => ({ id, name })),
     person_identifiers: people.flatMap(({ id, identifiers }) =>
       identifiers.map((identifier) =>
@@ -341,7 +366,9 @@ export function toRows({ ledger, proposals, settlements, bank, conversations, re
 /**
  * The records the rows hold. The text of a JSON column was written by `toRows`, so it is read back as the type it was
  * written from, except a reading, which is evidence kept whole: it is read back only when the core takes it for a
- * reading, and a row whose reading is not one fails the whole read. The people are read back only as the core records
+ * reading, and a row whose reading is not one fails the whole read; and what a day asks, read back only when it is of
+ * the shape of an answer, a row whose asks are not failing the whole read too, and checked against the day by the core
+ * where the day is made, since the store makes no day. The people are read back only as the core records
  * them, each with their identifiers in order, so rows that break a rule of a person fail the whole read too. A field
  * that was `undefined` when written in JSON comes back absent, except in the earlier contents of a bank observation,
  * which come back with every field of a movement present.
@@ -395,6 +422,7 @@ export function fromRows(rows: Rows): Records {
       attachments: rows.attachments.map(attachmentRecord),
     },
     readings: rows.readings.map(readingRecord),
+    days: rows.day_readings.map(dayRecord),
     people: peopleOf(rows.people, rows.person_identifiers),
   };
 }
@@ -727,6 +755,37 @@ function readingRecord(row: ReadingRow): ReadingRecord {
     case "failed":
       return { hash, at, state: row.state, problem: row.problem, field: row.field ?? undefined, model: row.model };
   }
+}
+
+function dayReadingRow(record: DayRecord): DayReadingRow {
+  const { source, conversation, day, hash, model, at } = record;
+  const key = { source, conversation, day, hash, model, at };
+  return record.state === "read"
+    ? { ...key, state: record.state, asks: JSON.stringify(record.reading), problem: null, ask_check: null, field: null }
+    : {
+        ...key,
+        state: record.state,
+        asks: null,
+        problem: record.problem,
+        ask_check: record.check ?? null,
+        field: record.field ?? null,
+      };
+}
+
+function dayRecord(row: DayReadingRow): DayRecord {
+  const { source, conversation, day, hash, model, at } = row;
+  const key = { source, conversation, day, hash, model, at };
+  if (row.state === "failed") {
+    const { problem } = row;
+    return { ...key, state: row.state, problem, check: row.ask_check ?? undefined, field: row.field ?? undefined };
+  }
+  const reading = asksOf(JSON.parse(row.asks));
+  if (!reading.ok) {
+    throw new Error(
+      `day_readings: what is kept as the reading of the day ${day} is not what a day asks, at ${reading.refusal.field}`,
+    );
+  }
+  return { ...key, state: row.state, reading: reading.value };
 }
 
 function flag(value: boolean): Flag {

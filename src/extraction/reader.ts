@@ -1,10 +1,11 @@
 import type { DayReading } from "../core/asks.ts";
+import type { AskCheck, AskRefusal } from "../core/asks-check.ts";
 import type { Day } from "../core/conversation-day.ts";
 import { type DocumentType, documentTypeOf } from "../core/document-type.ts";
+import type { DayFailedProblem } from "../core/kept-days.ts";
 import type { FailedProblem, UnsupportedProblem } from "../core/kept-readings.ts";
 import { accepted, type Outcome, refused } from "../core/outcome.ts";
 import { checkedReading, draftSchema, type NotWellFormed, type Reading } from "../core/reading.ts";
-import type { AskCheck, AskRefusal } from "./asks-check.ts";
 import type { Client } from "./chatgpt/client.ts";
 import type { Part, Problem, Request } from "./chatgpt/protocol.ts";
 import { type AnswerProblem, draftFrom } from "./reading-answer.ts";
@@ -92,7 +93,7 @@ export type DayProblem = Problem | DayUnread;
 export type DayStanding =
   | {
       readonly standing: "answer";
-      readonly problem: DayUnread["problem"];
+      readonly problem: DayFailedProblem;
       readonly field: string | undefined;
       readonly check: AskCheck | undefined;
     }
