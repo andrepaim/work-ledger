@@ -205,7 +205,16 @@ glance: a receipt or a proof read with only one movement of its amount near its 
 document, *Este movimento pagou este recibo?*, saying why it is asked, the document, the movement and who answering
 yes registers in *Pessoas*. *É este o pagamento* records the payment as the document's page would; *Não é* records
 that it is not, which the document's page then says under that movement, in place of its button; either goes back to
-*Pagamentos* saying what was recorded, with its undo, and the pair is not asked again. An item read from a receipt can
+*Pagamentos* saying what was recorded, with its undo, and the pair is not asked again. Under the chip *Pedidos* it asks,
+before any proposal, what the conversations asked to be paid back for: a receipt sent in the chat with words asking
+for it to be repaid, as a day read and still current says it, whose item is registered and not yet reimbursed,
+`Reembolsar R$ … a <nome>?`, or `Cobrar R$ … de <nome>?` when the owner asked, with why it is asked, the messages that
+ask it, the receipt as registered, the amount the chat said when it is not the item's, and who answering yes registers
+in *Pessoas*. *Sim, registrar o reembolso* records what is owed, which the person's and the job's *Combinados* then
+list with the item and a payment to the person may then be said of; *Não é reembolso* records that it is not; either
+goes back to *Pedidos* saying what was recorded, with its undo. A receipt's item that waits, and the receipt's page,
+say in one line when the chat asked to be paid back for it, the page linking to that question or to how it was
+answered. An item read from a receipt can
 also be corrected before it is confirmed, in one step: under *Corrigir antes de confirmar* its job, amount, day and
 description can be changed, the job offering those already known, and *Confirmar com as correções* records the item as
 corrected, saying under *Decididas* what changed; a value that cannot be taken is said under its field and nothing is
@@ -213,7 +222,7 @@ recorded. Such a decision can be undone
 from the line that says what was just decided or from the proposal's page, found under the chip *Decididas*, which
 lists what was decided, the latest first: *Desfazer* takes back what the decision recorded and puts the question back
 in the queue, unless something recorded since rests on it, which the page then says. A decision, an undo among them, a
-registration, a rename, an entry said to be the business's own, an agreement or a payment said of one from *Pessoas* and a payment said from a document's page or from *Pagamentos* are the only things the application writes: a decision is written to the database with its history, in one transaction, against the version of the
+registration, a rename, an entry said to be the business's own, an agreement or a payment said of one from *Pessoas*, a payment said from a document's page or from *Pagamentos* and an answer to what the chat asked from *Pedidos* are the only things the application writes: a decision is written to the database with its history, in one transaction, against the version of the
 proposal the page showed, the same form sent twice counting once, and a decision made meanwhile in another window is
 refused with the proposal shown again. All of them are taken only from the application's own page, as the browser tells it and as
 a secret made each time the server starts, carried by the page's form, shows; any other request that is not a GET is

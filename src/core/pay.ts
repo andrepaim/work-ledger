@@ -20,7 +20,7 @@ import { type Person, sameIdentifier } from "./people.ts";
 import { type Books, type Change, decide, type Proposal, type ProposalRefusal, suggest } from "./proposals.ts";
 import type { Reading } from "./reading.ts";
 import { personFor } from "./register.ts";
-import { waitingQuestions } from "./review.ts";
+import { type Waiting, waitingQuestions } from "./review.ts";
 
 // The owner saying, from a document's page, which of the bank's movements near it paid it: a proposal the owner makes
 // and confirms at once, which records the payment, proved by the document and confirmed by that movement, and, when the
@@ -85,7 +85,7 @@ export type Paying = {
  * at the bank; the entry of everyone holding the appearance so listed decides: a person recorded is that person, but
  * the business's own record, refused as a movement between the owner's own accounts is, since the business does not pay
  * itself; an entry of nobody's that no question of who is who that waits touches is recorded as `registerPerson` would
- * record it, under its name. Refused, before any of this, when the movement moved between the owner's own accounts
+ * record it, under its name (`sideHeldBy`). Refused, before any of this, when the movement moved between the owner's own accounts
  * (`ownOf`, with what the owner said of the books' bank, `ownerSaid`), its counterparty the business's own record among
  * them, then when it is the current evidence of a payment (`currentLinkTo`); and when the other side cannot be told.
  * So only a document that names the business as the other side reaches its own record there. Everyone, what the owner
@@ -106,27 +106,40 @@ export function payees(
     if (linked !== undefined) {
       return refused({ reason: "movement-paid", payment: linked.payment });
     }
-    const entry = holderOf(entries, reading, movement);
-    switch (entry?.as) {
-      case undefined:
-        return refused({ reason: "no-other-side" });
-      case "person":
-        return isOwnEntry(entry)
-          ? refused({ reason: "own-accounts" })
-          : accepted({ person: entry.person, registers: false });
-      case "ambiguous":
-        return refused({ reason: "ambiguous", entry });
-      case "unknown": {
-        const [asked] = touching(waiting, entry);
-        if (asked !== undefined) {
-          return refused({ reason: "asked-in-review", entry, proposal: asked.proposal.id });
-        }
-        return entry.name === undefined
-          ? refused({ reason: "nameless", entry })
-          : accepted({ person: personFor(entry, entry.name), registers: true });
-      }
-    }
+    return sideHeldBy(holderOf(entries, reading, movement), waiting);
   };
+}
+
+/**
+ * The other side `entry`, an entry of everyone or none, is, as the owner may say it without asking, `waiting` being the
+ * questions that wait (`waitingQuestions`): a person recorded is that person, but the business's own record is refused
+ * as `own-accounts`, since the business does not pay itself; an entry of nobody's that no question of who is who that
+ * waits touches (`touching`) is recorded as `registerPerson` would record it, under its name; refused when there is no
+ * entry, when it is ambiguous, when a question that waits touches it, naming the first, and when it has no name.
+ */
+export function sideHeldBy(
+  entry: Someone | undefined,
+  waiting: readonly Waiting[],
+): Outcome<OtherSide, Exclude<MovementRefusal, { readonly reason: "movement-paid" }>> {
+  switch (entry?.as) {
+    case undefined:
+      return refused({ reason: "no-other-side" });
+    case "person":
+      return isOwnEntry(entry)
+        ? refused({ reason: "own-accounts" })
+        : accepted({ person: entry.person, registers: false });
+    case "ambiguous":
+      return refused({ reason: "ambiguous", entry });
+    case "unknown": {
+      const [asked] = touching(waiting, entry);
+      if (asked !== undefined) {
+        return refused({ reason: "asked-in-review", entry, proposal: asked.proposal.id });
+      }
+      return entry.name === undefined
+        ? refused({ reason: "nameless", entry })
+        : accepted({ person: personFor(entry, entry.name), registers: true });
+    }
+  }
 }
 
 /**

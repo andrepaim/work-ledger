@@ -75,6 +75,24 @@ describe("accept-asks-checked: an answer whose asks cite the day truly is what t
     expect(checkedAsks(day, answer)).toEqual({ ok: true, value: answer });
   });
 
+  it("takes an amount written with mil, and refuses the number before mil taken alone", () => {
+    const day = dayWith([dayMessage(1, "Fechado em 10 mil pela etapa, e 2 mil e 500 do material")]);
+    const ask = (value: number, excerpt: string) => ({
+      ...agreed,
+      saidIn: [1],
+      amount: { state: "read", value, message: 1, excerpt } as const,
+      what: { state: "absent" } as const,
+    });
+    const answer = {
+      asks: [ask(1_000_000, "10 mil"), { ...ask(250_000, "2 mil e 500"), kind: "payment-request" as const }],
+    };
+
+    expect(checkedAsks(day, answer)).toEqual({ ok: true, value: answer });
+    expect(checkedAsks(day, { asks: [ask(1_000, "10 mil")] })).toEqual(
+      refusal("amount-not-in-excerpt", "asks[0].amount.value"),
+    );
+  });
+
   it("takes two asks said in the same messages when they are of different kinds, and of one kind in different messages", () => {
     const answer = {
       asks: [agreed, { ...agreed, kind: "payment-request" as const }, { ...agreed, saidIn: [4, 5] }],

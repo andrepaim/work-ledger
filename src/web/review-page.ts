@@ -10,10 +10,12 @@ import {
   proposalChart,
   undoRefusal,
 } from "../core/proposals.ts";
+import type { ReimbursementAsk } from "../core/reimbursement-asks.ts";
 import { type Decision, decisionOf, type Question, questionOf, waitingQuestions } from "../core/review.ts";
 import { type WaitingKind, waitingKinds } from "../core/waiting.ts";
 import { isRenaming, thisIsMe } from "../core/who-is-who.ts";
 import type { Records } from "../store/rows.ts";
+import { itemAskedLine } from "./asked-lines.ts";
 import type { Correcting } from "./correction-fields.ts";
 import { correctionInside, correctionLines } from "./correction-form.ts";
 import { documentPath, nearPlace } from "./document-bank.ts";
@@ -24,7 +26,16 @@ import { icon } from "./markup.ts";
 import { jobPath } from "./pages.ts";
 import { pairDetail } from "./pair-pane.ts";
 import { pairCode, pairsOf } from "./pairs.ts";
-import { pairAddress, proposalCode, proposalCoded, type ReviewFilter, reviewAddress } from "./review-query.ts";
+import { askedLine, askedQuestion, reimbursementDetail } from "./reimbursement-pane.ts";
+import { reimbursementCode, reimbursementsOf } from "./reimbursements.ts";
+import {
+  pairAddress,
+  proposalCode,
+  proposalCoded,
+  type ReviewFilter,
+  reimbursementAddress,
+  reviewAddress,
+} from "./review-query.ts";
 import {
   type Answers,
   agreementRecordedWords,
@@ -40,6 +51,7 @@ import {
   paymentLine,
   paymentQuestion,
   questionWords,
+  reimbursementRecordedWords,
   renamedWords,
   settlementRecordedWords,
 } from "./review-questions.ts";
@@ -54,6 +66,7 @@ import type { Page } from "./shell.ts";
 const chipLabels: Readonly<Record<WaitingKind, string>> = {
   items: "Itens de recibos",
   payments: "Pagamentos",
+  asks: "Pedidos",
   people: "Quem é quem",
   relinks: "Pagamentos a religar",
   others: "Outras",
@@ -90,7 +103,8 @@ export type FormAction =
 
 /**
  * What a page of A conferir shows of `records`: what it lists, a kind of decision that waits, every kind that waits, or
- * what was decided; the proposal or the pair in the detail, when one is asked for, else the first of the list; the code
+ * what was decided; the proposal, the pair or the reimbursement asked in the detail, when one is asked for, else the
+ * first of the list; the code
  * of the proposal the address says was just decided, if any; a line that tells why a decision on what is shown, or an
  * answer that cannot be taken any more, was refused, if one was; and, when a correction of the proposal shown could not
  * be taken, what was typed in its form and which of its fields cannot be taken.
@@ -99,23 +113,31 @@ export type Review = {
   readonly filter: ReviewFilter | undefined;
   readonly shown: Proposal | undefined;
   readonly pair: Pair | undefined;
+  readonly reimbursement: ReimbursementAsk | undefined;
   readonly done: string | undefined;
   readonly alert: string | undefined;
   readonly correcting: Correcting | undefined;
 };
 
-/** What the list holds: a proposal, with what it asks and the muted line under it; or a pair (`pairs`). */
+/**
+ * What the list holds: a proposal, with what it asks and the muted line under it; a pair (`pairs`); or a reimbursement
+ * asked in the chat (`reimbursementsOf`).
+ */
 type Listed =
   | { readonly of: "proposal"; readonly proposal: Proposal; readonly question: Question; readonly muted: string }
-  | { readonly of: "pair"; readonly pair: Pair };
+  | { readonly of: "pair"; readonly pair: Pair }
+  | { readonly of: "reimbursement"; readonly asked: ReimbursementAsk };
 
-/** What the detail shows: a proposal, or a pair; what the list holds is one. */
-type Detailed = { readonly of: "proposal"; readonly proposal: Proposal } | { readonly of: "pair"; readonly pair: Pair };
+/** What the detail shows: a proposal, a pair or a reimbursement asked; what the list holds is one. */
+type Detailed =
+  | { readonly of: "proposal"; readonly proposal: Proposal }
+  | { readonly of: "pair"; readonly pair: Pair }
+  | { readonly of: "reimbursement"; readonly asked: ReimbursementAsk };
 
 /**
  * A conferir for `records`, listing the proposals that wait of the kind asked for, or of every kind, in the order they
- * are kept, and the pairs (`pairsOf`) among the payments: for every kind after the proposals, for the payments before
- * them; or, asked for what was decided, the proposals decided, the most recently decided first. With nothing waiting
+ * are kept, the pairs (`pairsOf`) among the payments and the reimbursements asked (`reimbursementsOf`) among what the
+ * chat asks: for every kind after the proposals, the pairs then the reimbursements, for their kind before them; or, asked for what was decided, the proposals decided, the most recently decided first. With nothing waiting
  * and nothing shown, the quiet state in place of the two panes; with nothing of the kind asked, a line that links to
  * every kind. Above them, when the proposal just decided was decided by a button of this screen, what was decided,
  * worked out from its records; and the alert, when nothing is asked for in the detail.
@@ -125,6 +147,7 @@ export function reviewPage(records: Records, review: Review, keys: FormKeys): Pa
   const { appearances } = appearancesOf(records.conversations, records.bank, records.readings);
   const waiting = waitingQuestions(records.proposals, records.people, appearances);
   const paired = pairsOf(records).map((pair): Listed => ({ of: "pair", pair }));
+  const asking = reimbursementsOf(records).map((asked): Listed => ({ of: "reimbursement", asked }));
   const decided = decidedList(records, appearances);
   const asked = waiting
     .filter(({ question }) => filter === undefined || question.kind === filter)
@@ -136,9 +159,9 @@ export function reviewPage(records: Records, review: Review, keys: FormKeys): Pa
         muted: mutedWords(question, records),
       }),
     );
-  const listed = listedOf(filter, asked, paired, decided);
+  const listed = listedOf(filter, asked, paired, asking, decided);
   const detailed = detailedOf(review, listed[0]);
-  const count = waiting.length + paired.length;
+  const count = waiting.length + paired.length + asking.length;
   const empty =
     count === 0
       ? `<div class="empty-state">${icon("done")}<p class="title">Nada a conferir.</p></div>`
@@ -154,7 +177,11 @@ export function reviewPage(records: Records, review: Review, keys: FormKeys): Pa
       ? `<div class="sheet panel">${empty}</div>`
       : `<div class="queue">${detailOf(records, appearances, detailed, review, keys)}` +
         `<nav class="q-list" aria-label="${label}">${list}</nav></div>`;
-  const kinds = [...waiting.map(({ question }) => question.kind), ...paired.map(() => "payments" as const)];
+  const kinds = [
+    ...waiting.map(({ question }) => question.kind),
+    ...paired.map(() => "payments" as const),
+    ...asking.map(() => "asks" as const),
+  ];
   return {
     title: "A conferir",
     screen: "review",
@@ -166,12 +193,14 @@ export function reviewPage(records: Records, review: Review, keys: FormKeys): Pa
 
 /**
  * What the list holds for `filter`: what was decided; for the payments, the pairs and then the proposals that wait;
- * for every kind, the proposals and then the pairs; for any other kind, its proposals.
+ * for what the chat asks, the reimbursements asked and then the proposals that wait; for every kind, the proposals,
+ * the pairs and then the reimbursements asked; for any other kind, its proposals.
  */
 function listedOf(
   filter: ReviewFilter | undefined,
   asked: readonly Listed[],
   paired: readonly Listed[],
+  asking: readonly Listed[],
   decided: readonly Listed[],
 ): readonly Listed[] {
   switch (filter) {
@@ -179,28 +208,37 @@ function listedOf(
       return decided;
     case "payments":
       return [...paired, ...asked];
+    case "asks":
+      return [...asking, ...asked];
     case undefined:
-      return [...asked, ...paired];
+      return [...asked, ...paired, ...asking];
     default:
       return asked;
   }
 }
 
-/** Whether `review` asks for something in the detail, a proposal or a pair. */
+/** Whether `review` asks for something in the detail, a proposal, a pair or a reimbursement asked. */
 function askedFor(review: Review): boolean {
-  return review.shown !== undefined || review.pair !== undefined;
+  return review.shown !== undefined || review.pair !== undefined || review.reimbursement !== undefined;
 }
 
-/** What the detail shows: the pair asked for, else the proposal asked for, else `first`, the first of the list. */
-function detailedOf({ shown, pair }: Review, first: Listed | undefined): Detailed | undefined {
+/**
+ * What the detail shows: the pair asked for, else the reimbursement asked for, else the proposal asked for, else
+ * `first`, the first of the list.
+ */
+function detailedOf({ shown, pair, reimbursement }: Review, first: Listed | undefined): Detailed | undefined {
   if (pair !== undefined) {
     return { of: "pair", pair };
+  }
+  if (reimbursement !== undefined) {
+    return { of: "reimbursement", asked: reimbursement };
   }
   return shown === undefined ? first : { of: "proposal", proposal: shown };
 }
 
 /**
- * The detail of what the list holds: of a pair, its pane (`pairDetail`); of a proposal, its detail. The alert of
+ * The detail of what the list holds: of a pair, its pane (`pairDetail`); of a reimbursement asked, its pane
+ * (`reimbursementDetail`); of a proposal, its detail. The alert of
  * `review` is said in it only when the detail is what was asked for.
  */
 function detailOf(
@@ -213,6 +251,9 @@ function detailOf(
   const asked = askedFor(review);
   if (detailed.of === "pair") {
     return pairDetail(detailed.pair, keys, asked ? review.alert : undefined);
+  }
+  if (detailed.of === "reimbursement") {
+    return reimbursementDetail(records, detailed.asked, keys, asked ? review.alert : undefined);
   }
   return detail(records, appearances, detailed.proposal, { ...review, alert: asked ? review.alert : undefined }, keys);
 }
@@ -277,8 +318,9 @@ const later = '<span class="tag">deixada para depois</span>';
  * What `proposal` asks, as its row, its heading and the line of what was just decided say it: once its records were
  * said to be the business's own, by `Sou eu` or by the owner's own claim confirmed, that they are (`ownedRecordedWords`);
  * once confirmed, for a payment of a document what it recorded (`paidWords`), as `records` keep its movement, for a
- * rename by hand what it changed (`renamedWords`), for an agreement by hand what it recorded (`agreementRecordedWords`)
- * and for a payment said of an agreement what it put towards it (`settlementRecordedWords`); else its question.
+ * rename by hand what it changed (`renamedWords`), for an agreement by hand what it recorded (`agreementRecordedWords`),
+ * for a payment said of an agreement what it put towards it (`settlementRecordedWords`) and for a reimbursement asked
+ * what it recorded (`reimbursementRecordedWords`); else its question.
  */
 function headingOf(records: Records, proposal: Proposal, question: Question): string {
   if (ownedQuestion(question, proposal.state === "confirmed")) {
@@ -296,6 +338,8 @@ function headingOf(records: Records, proposal: Proposal, question: Question): st
       return agreementRecordedWords(question);
     case "settlement":
       return settlementRecordedWords(question, records);
+    case "reimbursement":
+      return reimbursementRecordedWords(question);
     default:
       return questionWords(question, records);
   }
@@ -307,43 +351,71 @@ function headingOf(records: Records, proposal: Proposal, question: Question): st
  */
 function row(records: Records, listed: Listed, filter: ReviewFilter | undefined, detailed: Detailed | undefined) {
   const current = sameListed(listed, detailed) ? ' aria-current="true"' : "";
-  const [address, kind, heading, muted, tag] =
-    listed.of === "pair"
-      ? [
-          pairAddress(filter, pairCode(listed.pair)),
-          "payments" as const,
-          paymentQuestion(listed.pair.record),
-          paymentLine(
-            listed.pair.side.person.name,
-            listed.pair.candidate.row.movement.amount,
-            listed.pair.candidate.row.day,
-          ),
-          "",
-        ]
-      : [
-          reviewAddress(filter, proposalCode(listed.proposal)),
-          listed.question.kind,
-          headingOf(records, listed.proposal, listed.question),
-          listed.muted,
-          listed.proposal.state === "pending" ? later : "",
-        ];
+  const [address, kind, heading, muted, tag] = rowParts(records, listed, filter);
   return (
     `<li><a class="q-item" href="${address}"${current}><span class="kind-ic">${icon(kindIcons[kind])}</span>` +
     `<span class="q-text"><span class="qq">${heading}</span><span class="qm">${muted}</span>${tag}</span></a></li>`
   );
 }
 
-/** Whether `listed` is what `detailed` is: the same proposal, by its id, or the same pair, by its code. */
-function sameListed(listed: Listed, detailed: Detailed | undefined): boolean {
-  if (listed.of === "pair") {
-    return detailed?.of === "pair" && pairCode(detailed.pair) === pairCode(listed.pair);
+/** What the row of `listed` shows: its address, keeping `filter`, its kind, its question, its muted line and its tag. */
+function rowParts(
+  records: Records,
+  listed: Listed,
+  filter: ReviewFilter | undefined,
+): readonly [string, WaitingKind, string, string, string] {
+  switch (listed.of) {
+    case "pair": {
+      const { pair } = listed;
+      const { movement, day } = pair.candidate.row;
+      return [
+        pairAddress(filter, pairCode(pair)),
+        "payments",
+        paymentQuestion(pair.record),
+        paymentLine(pair.side.person.name, movement.amount, day),
+        "",
+      ];
+    }
+    case "reimbursement": {
+      const { asked } = listed;
+      return [
+        reimbursementAddress(filter, reimbursementCode(asked)),
+        "asks",
+        askedQuestion(asked),
+        askedLine(asked),
+        "",
+      ];
+    }
+    case "proposal":
+      return [
+        reviewAddress(filter, proposalCode(listed.proposal)),
+        listed.question.kind,
+        headingOf(records, listed.proposal, listed.question),
+        listed.muted,
+        listed.proposal.state === "pending" ? later : "",
+      ];
   }
-  return detailed?.of === "proposal" && detailed.proposal.id === listed.proposal.id;
+}
+
+/**
+ * Whether `listed` is what `detailed` is: the same proposal, by its id, the same pair, by its code, or the same
+ * reimbursement asked, by its code.
+ */
+function sameListed(listed: Listed, detailed: Detailed | undefined): boolean {
+  switch (listed.of) {
+    case "pair":
+      return detailed?.of === "pair" && pairCode(detailed.pair) === pairCode(listed.pair);
+    case "reimbursement":
+      return detailed?.of === "reimbursement" && reimbursementCode(detailed.asked) === reimbursementCode(listed.asked);
+    case "proposal":
+      return detailed?.of === "proposal" && detailed.proposal.id === listed.proposal.id;
+  }
 }
 
 /**
  * The detail of `proposal`: first the alert, when a decision on it was refused; its question as the heading, then,
- * while it waits, its tag when it was left for later, why it is asked, what confirming would record, the evidence, for
+ * while it waits, its tag when it was left for later, for a receipt's item what the chat asked of its document
+ * (`itemAskedLine`), why it is asked, what confirming would record, the evidence, for
  * a receipt's item the form that corrects it, and the bar that answers it; once decided, how and, when its last
  * decision says it in a form a page can write, when, in São Paulo, what a correction changed, then the form that undoes
  * it or why it cannot be undone.
@@ -360,6 +432,7 @@ function detail(
   const rest =
     decision === undefined
       ? `${proposal.state === "pending" ? `<p class="later">${later}</p>` : ""}` +
+        `${question.as === "item" ? itemAskedLine(records, question.file) : ""}` +
         `${detailWords(question, documentsOf(records), records)}` +
         `${correction(records, proposal, question, review, keys)}${bar(records, proposal, question, review.filter, keys)}`
       : `<p class="decided-line">Já decidida: ${howDecided(decision)}</p>${correctionLines(itemChanges(proposal))}` +
@@ -590,6 +663,9 @@ const settlementDone = {
   reject: "Anotado: não é deste combinado.",
 } as const;
 
+/** What the line of what was just decided says of the owner's yes and no to a reimbursement asked in the chat. */
+const reimbursementDone = { confirm: "Reembolso registrado.", reject: "Anotado: não é reembolso." } as const;
+
 /** What the line of what was just decided says once records were said to be the business's own. */
 const ownedDone = "Anotado: é você.";
 
@@ -599,7 +675,7 @@ const ownedDone = "Anotado: é você.";
  * receipt's item with corrections; `Anotado: é você.` for answering a new person with `Sou eu` and for confirming the
  * owner's own claim that records are the business's (`correctedDone`); for a payment of a document, `Pagamento
  * registrado.` or `Anotado: não é o pagamento.`; for a payment said of an agreement, `Pagamento ligado ao combinado.` or `Anotado: não é deste
- * combinado.`; and else `Decidido: ` and the words of the button that decision is, ending in one full stop. Nothing for
+ * combinado.`; for a reimbursement asked, `Reembolso registrado.` or `Anotado: não é reembolso.`; and else `Decidido: ` and the words of the button that decision is, ending in one full stop. Nothing for
  * a decision no button of this screen records: confirming a question that has no confirmation, or correcting any other
  * question.
  */
@@ -618,6 +694,9 @@ function doneWords(action: Exclude<Action, "undo">, answers: Answers, question: 
       }
       if (question.as === "settlement") {
         return settlementDone[action];
+      }
+      if (question.as === "reimbursement") {
+        return reimbursementDone[action];
       }
       const words = answers[action];
       return words === undefined ? undefined : `Decidido: ${sentence(words)}`;

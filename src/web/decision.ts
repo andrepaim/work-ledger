@@ -16,6 +16,7 @@ import {
   type Proposal,
   type ProposalRefusal,
 } from "../core/proposals.ts";
+import { type ReimburseAgainRefusal, reimburseAgainRefusal } from "../core/reimbursements.ts";
 import { questionOf } from "../core/review.ts";
 import { waitingKindOf, waits } from "../core/waiting.ts";
 import { thisIsMe } from "../core/who-is-who.ts";
@@ -96,8 +97,8 @@ export function askedOf(posted: Posted, secret: string, at: string): Outcome<Ask
  * this screen can decide, or, for a correction, not a receipt's item; the engine refused the decision, and why; a
  * field of a correction cannot be taken, with what was typed; confirming a payment of a document again would break
  * what paying a document holds, and how; confirming an agreement by hand again would record it with someone who is no
- * person recorded; or confirming a payment said of an agreement again would put it towards an agreement it may not be
- * of any more.
+ * person recorded; confirming a payment said of an agreement again would put it towards an agreement it may not be
+ * of any more; or confirming a reimbursement asked again would record it with someone who is no person recorded.
  */
 export type NotDecided = { readonly records: Records } & (
   | { readonly reason: "unknown" }
@@ -107,6 +108,7 @@ export type NotDecided = { readonly records: Records } & (
   | { readonly reason: "paid-again"; readonly proposal: Proposal; readonly refusal: PayAgainRefusal }
   | { readonly reason: "agreed-again"; readonly proposal: Proposal; readonly refusal: AgreeAgainRefusal }
   | { readonly reason: "settled-again"; readonly proposal: Proposal; readonly refusal: SettleAgainRefusal }
+  | { readonly reason: "reimbursed-again"; readonly proposal: Proposal; readonly refusal: ReimburseAgainRefusal }
 );
 
 /**
@@ -116,7 +118,8 @@ export type NotDecided = { readonly records: Records } & (
  * undone, only a proposal of one item corrected (`correctedOn`), and only a question that would record a new person
  * answered with `Sou eu` (`mineOn`); a payment of a document that waits again after an
  * undo is confirmed only when `payAgainRefusal` does not refuse it on the records as they are, an agreement by hand
- * only when `agreeAgainRefusal` does not, and a payment said of an agreement only when `settleAgainRefusal` does not.
+ * only when `agreeAgainRefusal` does not, a payment said of an agreement only when `settleAgainRefusal` does not, and
+ * a reimbursement asked only when `reimburseAgainRefusal` does not.
  */
 export function decided(records: Records, asked: Asked): Outcome<Records, NotDecided> {
   const proposal = proposalCoded(records.proposals, asked.code);
@@ -204,9 +207,13 @@ function takenOn(records: Records, proposal: Proposal, asked: Asked, asking: Ask
     return refused({ records, reason: "agreed-again", proposal, refusal: unagreed });
   }
   const unsettled = settleAgainRefusal(records.ledger, proposal);
-  return unsettled === undefined
+  if (unsettled !== undefined) {
+    return refused({ records, reason: "settled-again", proposal, refusal: unsettled });
+  }
+  const unreimbursed = reimburseAgainRefusal(records.people, proposal);
+  return unreimbursed === undefined
     ? accepted({ ...records, ...outcome.value })
-    : refused({ records, reason: "settled-again", proposal, refusal: unsettled });
+    : refused({ records, reason: "reimbursed-again", proposal, refusal: unreimbursed });
 }
 
 /**
@@ -216,7 +223,8 @@ function takenOn(records: Records, proposal: Proposal, asked: Asked, asking: Ask
  * found for an unknown proposal; `422` for a correction whose fields cannot be taken, with A conferir showing the
  * proposal as it is kept and its form open, holding what was typed and saying which fields cannot be taken; else `409`
  * with A conferir showing the proposal as it is kept, and why it was refused, a payment of a document, an agreement by
- * hand or a payment said of an agreement not confirmed again being said as what it asks not recorded.
+ * hand, a payment said of an agreement or a reimbursement asked not confirmed again being said as what it asks not
+ * recorded.
  */
 export function decisionAnswer(outcome: Outcome<Records, NotDecided>, asked: Asked, view: View): Response {
   if (outcome.ok) {
@@ -231,11 +239,22 @@ export function decisionAnswer(outcome: Outcome<Records, NotDecided>, asked: Ask
   const alert =
     why.reason === "refused"
       ? alertOf(why.proposal, why.refusal, asked.action)
-      : why.reason === "paid-again" || why.reason === "agreed-again" || why.reason === "settled-again"
+      : why.reason === "paid-again" ||
+          why.reason === "agreed-again" ||
+          why.reason === "settled-again" ||
+          why.reason === "reimbursed-again"
         ? notRecorded
         : undefined;
   const correcting = why.reason === "unreadable" ? why.correcting : undefined;
-  const review = { filter: asked.filter, shown: why.proposal, pair: undefined, done: undefined, alert, correcting };
+  const review = {
+    filter: asked.filter,
+    shown: why.proposal,
+    pair: undefined,
+    reimbursement: undefined,
+    done: undefined,
+    alert,
+    correcting,
+  };
   return page(frame, reviewPage(why.records, review, view.keys), correcting === undefined ? 409 : 422);
 }
 

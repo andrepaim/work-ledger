@@ -10,6 +10,7 @@ import { waitingItemsFor } from "../core/waiting.ts";
 import type { Records } from "../store/rows.ts";
 import { coded } from "./address-code.ts";
 import { jobAgreementsPart } from "./agreements.ts";
+import { documentAskedLine } from "./asked-lines.ts";
 import { type BankShown, bankSection, paidOf } from "./document-bank.ts";
 import { documentPage, documentsPage, movementLine, sendersOf } from "./document-pages.ts";
 import { documentsOf } from "./documents.ts";
@@ -23,8 +24,9 @@ import { pairCoded, pairsOf, waitingOf } from "./pairs.ts";
 import { entryPage, peoplePage } from "./people-pages.ts";
 import { entryDoneOf, ownedDoneOf, peopleFilterOf } from "./people-query.ts";
 import { periodQueryOf } from "./period-query.ts";
+import { reimbursementCoded, reimbursementsOf } from "./reimbursements.ts";
 import { reviewPage } from "./review-page.ts";
-import { pairPlace, proposalCoded, reviewDoneOf, reviewFilterOf } from "./review-query.ts";
+import { pairPlace, proposalCoded, reimbursementPlace, reviewDoneOf, reviewFilterOf } from "./review-query.ts";
 import { type Frame, type Page, shell } from "./shell.ts";
 import { stylesheet } from "./stylesheet.ts";
 
@@ -98,6 +100,10 @@ export async function respond(records: Records, view: View, request: Request): P
   if (paired !== undefined) {
     return pairAnswer(records, view, frame, paired, request.query);
   }
+  const asked = after(path, `/conferir/${reimbursementPlace}`);
+  if (asked !== undefined) {
+    return reimbursementAnswer(records, view, frame, asked, request.query);
+  }
   const reviewed = after(path, "/conferir/");
   if (reviewed !== undefined) {
     return reviewAnswer(records, view, frame, reviewed, request.query);
@@ -149,6 +155,7 @@ function reviewOf(search: string, shown: Proposal | undefined) {
     filter: reviewFilterOf(search),
     shown,
     pair: undefined,
+    reimbursement: undefined,
     done: reviewDoneOf(search),
     alert: undefined,
     correcting: undefined,
@@ -188,8 +195,20 @@ function pairAnswer(records: Records, view: View, frame: Frame, code: string, qu
 }
 
 /**
+ * A conferir showing the first reimbursement asked (`reimbursementsOf`) whose code is `code`, listing what `query` asks;
+ * not found when none has that code now, as when it was answered or is no reimbursement asked any more.
+ */
+function reimbursementAnswer(records: Records, view: View, frame: Frame, code: string, query: string): Response {
+  const reimbursement = reimbursementCoded(reimbursementsOf(records), code);
+  return reimbursement === undefined
+    ? notFound(frame)
+    : page(frame, reviewPage(records, { ...reviewOf(query, undefined), reimbursement }, view.keys));
+}
+
+/**
  * The page of the document whose content is `hash`, between the documents before and after it in the list, its part of
- * the bank as `shown`, answered with `status`; not found when no document has it.
+ * the bank as `shown`, and what the chat asked of it (`documentAskedLine`), answered with `status`; not found when no
+ * document has it.
  */
 export async function documentAnswer(
   records: Records,
@@ -208,7 +227,8 @@ export async function documentAnswer(
   const neighbours = { previous: documents[index - 1]?.record.hash, next: documents[index + 1]?.record.hash };
   const file = await shownFile(view.file, document.record.hash);
   const bank = bankSection(records, document.record, shown);
-  return page(frame, documentPage(document, file, neighbours, sendersOf(records), bank), status);
+  const asked = documentAskedLine(records, document.record.hash);
+  return page(frame, documentPage(document, file, neighbours, sendersOf(records), bank, asked), status);
 }
 
 /**

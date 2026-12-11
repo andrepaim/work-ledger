@@ -3,9 +3,7 @@ import { chmodSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writ
 import { join } from "node:path";
 import fc from "fast-check";
 import { afterAll, describe, expect, it } from "vitest";
-import { dayHash, keepByContent, keptFile, privateFolder, sizeOf } from "../../src/connectors/kept-files.ts";
-import { daySent } from "../../src/core/conversation-day.ts";
-import { dayMessage, dayWith } from "../core/day-support.ts";
+import { keepByContent, keptFile, privateFolder, sizeOf } from "../../src/connectors/kept-files.ts";
 import { temporaryFolder } from "../temp.ts";
 import { gravel, gravelHash } from "./wacli-support.ts";
 
@@ -178,18 +176,5 @@ describe("accept-kept-file-by-content: a kept file is given by its hash only whe
       ok: false,
       refusal: { problem: "content-differs" },
     });
-  });
-});
-
-describe("accept-conversation-day: a day is kept under the SHA-256 of exactly the text sent for it", () => {
-  it("hashes the UTF-8 bytes of the text sent, so that a day changed in any way sent has another hash", () => {
-    const day = dayWith([dayMessage(1, "Paguei a nota da brita, R$ 480,00")]);
-    const changed = dayWith([dayMessage(1, "Paguei a nota da brita, R$ 480,01")]);
-    const renumbered = dayWith([dayMessage(1, "Paguei a nota da brita, R$ 480,00", { id: "another-id" })]);
-
-    expect(dayHash(day)).toBe(sha256(Buffer.from(daySent(day), "utf8")));
-    expect(dayHash(day)).toMatch(/^[0-9a-f]{64}$/);
-    expect(dayHash(changed)).not.toBe(dayHash(day));
-    expect(dayHash(renumbered)).toBe(dayHash(day));
   });
 });

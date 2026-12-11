@@ -192,6 +192,7 @@ function reviewAnswer(outcome: Outcome<Records, NotPaid>, asked: PayingAsked, vi
     filter: "payments",
     shown: undefined,
     pair,
+    reimbursement: undefined,
     done: undefined,
     alert: changedMeanwhile,
     correcting: undefined,

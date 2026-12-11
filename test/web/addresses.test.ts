@@ -2,6 +2,8 @@ import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { appearancesOf } from "../../src/core/appearances.ts";
 import type { Message } from "../../src/core/conversation.ts";
+import { dayOf } from "../../src/core/conversation-day.ts";
+import { jobTimeZone } from "../../src/core/days.ts";
 import { keyOf } from "../../src/core/entries.ts";
 import { everyone } from "../../src/core/everyone.ts";
 import { ownSide } from "../../src/core/ledger.ts";
@@ -9,6 +11,7 @@ import { centavos } from "../../src/core/money.ts";
 import { type Identifier, nameKey } from "../../src/core/people.ts";
 import type { Change, Proposal } from "../../src/core/proposals.ts";
 import { jobs } from "../../src/core/totals.ts";
+import { dayHash } from "../../src/store/day-hash.ts";
 import type { Records } from "../../src/store/rows.ts";
 import { agreed, agreementAnswer } from "../../src/web/agreeing.ts";
 import { askedOf, decided, decisionAnswer } from "../../src/web/decision.ts";
@@ -16,10 +19,13 @@ import { owned, owningAnswer } from "../../src/web/owning.ts";
 import { pairCode, pairsOf } from "../../src/web/pairs.ts";
 import { paid, payingOf, paymentAnswer } from "../../src/web/payment.ts";
 import { registered, registeringOf, registrationAnswer } from "../../src/web/registration.ts";
+import { reimbursementCode, reimbursementsOf } from "../../src/web/reimbursements.ts";
+import { reimbursed, reimbursingAnswer, reimbursingOf } from "../../src/web/reimbursing.ts";
 import { renamed, renamingAnswer } from "../../src/web/renaming.ts";
 import { type Response, respond, type View } from "../../src/web/respond.ts";
 import { settled, settlementAnswer } from "../../src/web/settling.ts";
 import { fetchedFile } from "../core/conversation-support.ts";
+import { readDay } from "../core/day-support.ts";
 import { readFile } from "../core/reading-support.ts";
 import { ledgerOf, paid as paidBy } from "../core/support.ts";
 import { bankOf, invented } from "./money-support.ts";
@@ -103,9 +109,34 @@ const proposalOf = (id: string, changes: readonly Change[], decision?: "confirm"
  * payment sent late names, with one movement of its total near its date, a pair; an item recorded for a job from a
  * confirmed proposal and one recorded for another; a payment the business made to the person, by their word, of no
  * job, which may be of an agreement the business pays them; and, waiting, an item for the job from the quote, a new person, an identifier for the person, a proposal of
- * no screen of its own beside a rejected one, and an item for the job from the gravel's receipt.
+ * no screen of its own beside a rejected one, and an item for the job from the gravel's receipt; and the Friday read,
+ * the named sender asking in it to be paid back for the gravel's receipt.
  */
 function recordsHolding(texts: Texts): Records {
+  const records = recordsWithout(texts);
+  const day = dayOf(records.conversations, records.readings, {
+    conversation: gravel.conversation,
+    day: "2026-01-09",
+    zone: jobTimeZone,
+  });
+  const number = day?.messages.find(({ id }) => id === gravel.message)?.number ?? 0;
+  const ask = {
+    kind: "reimbursement",
+    saidIn: [number],
+    about: [number],
+    amount: { state: "absent" },
+    what: { state: "absent" },
+    parts: [],
+  } as const;
+  const days =
+    day === undefined
+      ? []
+      : [readDay("2026-01-09", dayHash(day), { asks: [ask] }, { conversation: gravel.conversation })];
+  return { ...records, days };
+}
+
+/** The records of `recordsHolding`, but for the days read. */
+function recordsWithout(texts: Texts): Records {
   const named: Message = { ...gravel, sender: texts.sender, senderName: texts.senderName };
   const stranger: Message = { ...sand, sender: texts.stranger, senderName: undefined };
   const said = (value: string) => ({ state: "read", value, excerpt: "x" }) as const;
@@ -294,6 +325,7 @@ async function everyAddress(texts: Texts): Promise<Seen> {
       await register(records, view, { action, acao: buttons[0] }, nome, seen);
     }
   }
+  await answerEveryAsked(records, view, forms, seen);
   for (const { action, movement, back, buttons } of forms.filter((form) => form.action.startsWith("/documentos/"))) {
     for (const answer of back === undefined ? [{}] : buttons.map((acao) => ({ volta: back, acao }))) {
       await pay(records, view, action, { movimento: String(movement), ...answer }, seen);
@@ -302,7 +334,7 @@ async function everyAddress(texts: Texts): Promise<Seen> {
   await decideEvery(
     records,
     view,
-    forms.filter((form) => form.action.startsWith("/conferir/")),
+    forms.filter((form) => form.action.startsWith("/conferir/") && !form.action.startsWith("/conferir/pedido/")),
     texts,
     seen,
   );
@@ -508,6 +540,47 @@ async function pay(
   }
 }
 
+/** Each button of each of `forms` that answers a reimbursement asked sent once, as `answerAsked` sends it. */
+async function answerEveryAsked(records: Records, view: View, forms: readonly Posted[], seen: Seen): Promise<void> {
+  for (const { action, buttons } of forms.filter((form) => form.action.startsWith("/conferir/pedido/"))) {
+    for (const acao of buttons) {
+      await answerAsked(records, view, action, acao, seen);
+    }
+  }
+}
+
+/**
+ * The answer `acao` to the reimbursement asked the form sent to `action` answers, as the server takes it, and the pages
+ * its answer sends the browser to, what was decided and the decision's page then, adding to `seen`.
+ */
+async function answerAsked(records: Records, view: View, action: string, acao: string, seen: Seen): Promise<void> {
+  const body = new URLSearchParams({ pedido: `pedido-${seen.written.length}`, chave: keys.secret, acao });
+  const asked = reimbursingOf(
+    { code: action.slice("/conferir/pedido/".length), body: new TextEncoder().encode(String(body)) },
+    keys.secret,
+    at,
+  );
+  expect(asked.ok).toBe(true);
+  if (!asked.ok) {
+    return;
+  }
+  const outcome = reimbursed(records, asked.value);
+  const answer = reimbursingAnswer(outcome, asked.value, view);
+  const after = outcome.ok ? outcome.value : records;
+  expect(answer.status).toBe(303);
+  seen.written.push({ address: String(answer.location), records: after });
+  const proposals = after.proposals.map(({ id }) => `/conferir/${codeOf(id)}`);
+  for (const address of [
+    String(answer.location),
+    "/conferir?tipo=decididas",
+    ...proposals,
+    `/documentos/${contents.gravel}`,
+  ]) {
+    const page = String((await get(after, view, address)).body);
+    seen.written.push(...addressesIn(page).map((each) => ({ address: each, records: after })));
+  }
+}
+
 /** The decision a form sends, as the server takes it, and the page its answer sends the browser to, adding to `seen`. */
 async function decide(records: Records, view: View, form: Posted, seen: Seen): Promise<void> {
   const [path = "", query = ""] = form.action.split(/(?=\?)/);
@@ -557,6 +630,7 @@ const paths = [
   "/documentos",
   `/conferir/${hex32}`,
   `/conferir/par/${hex32}`,
+  `/conferir/pedido/${hex32}`,
   `/pessoas/${hex32}`,
   `/obras/${hex32}`,
   "/documentos/[0-9a-f]{64}(?:#no-banco)?",
@@ -565,7 +639,7 @@ const paths = [
 
 /** The names and values of a query the application defines. */
 const parameters = [
-  "tipo=(?:itens|pagamentos|pessoas|religar|outras|decididas)",
+  "tipo=(?:itens|pagamentos|pedidos|pessoas|religar|outras|decididas)",
   `feito=(?:${hex32}|registrada|nome|combinado|ligado|sou-eu)`,
   "mostrar=(?:registradas|conversa|documentos|banco)",
   "periodo=(?:dia|semana|15dias|mes|total|outro)",
@@ -671,6 +745,13 @@ function check(seen: Seen, texts: Texts): void {
     if (list !== undefined) {
       expect([address, codes[list as keyof typeof codes]]).toEqual([address, expect.arrayContaining([code])]);
     }
+    const asked = /^\/conferir\/pedido\/([0-9a-f]{32})/.exec(address)?.[1];
+    if (asked !== undefined) {
+      expect([address, reimbursementsOf(records).map(reimbursementCode)]).toEqual([
+        address,
+        expect.arrayContaining([asked]),
+      ]);
+    }
     const pair = /^\/conferir\/par\/([0-9a-f]{32})/.exec(address)?.[1];
     if (pair !== undefined) {
       expect([address, pairsOf(records).map(pairCode)]).toEqual([address, expect.arrayContaining([pair])]);
@@ -721,6 +802,10 @@ describe("accept-addresses-hold-no-names: every address the application writes i
       expect(
         addresses.filter((address) => /^\/conferir\?tipo=pagamentos&feito=[0-9a-f]{32}$/.test(address)),
       ).not.toHaveLength(0);
+      expect(addresses).toContain(`/conferir/pedido/${codeOf(`item:${contents.gravel}`)}`);
+      expect(
+        addresses.filter((address) => /^\/conferir\?tipo=pedidos&feito=[0-9a-f]{32}$/.test(address)),
+      ).not.toHaveLength(0);
       // The quote's item is confirmed with what it holds and corrected; the gravel's, whose item is already recorded, is
       // refused by the engine; and fields that cannot be taken are refused as such for both.
       expect(new Set(seen.corrected)).toEqual(new Set(["confirmed", "corrected", "409", "422"]));
@@ -761,7 +846,9 @@ describe("accept-addresses-hold-no-names: an address that is no code of what the
       ...entryKeys.map((key) => `/pessoas/${encodeURIComponent(key)}`),
       ...[texts.job, texts.otherJob].map((job) => `/obras/${encodeURIComponent(job)}`),
     ];
-    const nobodys = ["/conferir", "/conferir/par", "/pessoas", "/obras"].map((list) => `${list}/${codeOf("ninguém")}`);
+    const nobodys = ["/conferir", "/conferir/par", "/conferir/pedido", "/pessoas", "/obras"].map(
+      (list) => `${list}/${codeOf("ninguém")}`,
+    );
 
     expect(entryKeys.length).toBeGreaterThan(4);
     for (const address of [...old, ...nobodys]) {
@@ -771,7 +858,9 @@ describe("accept-addresses-hold-no-names: an address that is no code of what the
       expect(String(answer.body)).toContain("<title>Página não encontrada · Work Ledger</title>");
     }
     expect(pairsOf(records)).toHaveLength(1);
+    expect(reimbursementsOf(records)).toHaveLength(1);
     for (const address of [
+      ...reimbursementsOf(records).map((asked) => `/conferir/pedido/${reimbursementCode(asked)}`),
       ...pairsOf(records).map((pair) => `/conferir/par/${pairCode(pair)}`),
       ...records.proposals.map(({ id }) => `/conferir/${codeOf(id)}`),
       ...entryKeys.map((key) => `/pessoas/${codeOf(key)}`),

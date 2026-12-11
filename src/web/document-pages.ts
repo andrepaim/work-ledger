@@ -5,7 +5,7 @@ import { dayIn, jobTimeZone } from "../core/days.ts";
 import { type MovementPayment, movementPayments, type PaidDocument } from "../core/document-payments.ts";
 import type { DocumentType } from "../core/document-type.ts";
 import { entryHolding, ownerSaid } from "../core/entries.ts";
-import { everyone } from "../core/everyone.ts";
+import { everyone, type Someone } from "../core/everyone.ts";
 import { correctedItem, itemChanges } from "../core/item-corrections.ts";
 import type { FailedProblem, ReadingRecord, UnsupportedProblem } from "../core/kept-readings.ts";
 import type { Item } from "../core/ledger.ts";
@@ -47,6 +47,26 @@ export type Senders = (message: Message) => string;
  * is held by an entry of Pessoas, a person or one of nobody's, the name links to its page; the owner's never does.
  */
 export function sendersOf(records: Records): Senders {
+  const named = sendersNamed(records);
+  return (message) => {
+    const { name, entry } = named(message);
+    return entry === undefined ? name : `<a class="sender" href="${entryPath(entry)}">${name}</a>`;
+  };
+}
+
+/** Who sent each message, as `sendersOf` names them, in words only, with no link. */
+export function senderNamesOf(records: Records): Senders {
+  const named = sendersNamed(records);
+  return (message) => named(message).name;
+}
+
+/**
+ * Who sent each message, as `sendersOf` tells it: the name, escaped, and the entry of Pessoas that holds their id, when
+ * one does and the owner did not send it.
+ */
+function sendersNamed(
+  records: Records,
+): (message: Message) => { readonly name: string; readonly entry: Someone | undefined } {
   const { appearances } = appearancesOf(records.conversations, records.bank, records.readings);
   const entries = everyone(records.people, appearances);
   return (message) => {
@@ -56,7 +76,7 @@ export function sendersOf(records: Records): Senders {
         : entryHolding(entries, { kind: "chat-sender", source: message.source, value: message.sender });
     const recorded = entry?.as === "person" ? entry.person.name : undefined;
     const name = escapeHtml(message.senderName ?? (message.fromOwner ? "Você" : recorded) ?? "Remetente sem nome");
-    return entry === undefined ? name : `<a class="sender" href="${entryPath(entry)}">${name}</a>`;
+    return { name, entry };
   };
 }
 
@@ -71,7 +91,8 @@ export function documentsPage(documents: readonly KeptDocument[], senders: Sende
 
 /**
  * The page of one document: its file beside what was read from it, its part of the bank, `bank`, the markup
- * `bankSection` gives, the messages that brought it, and its proposal.
+ * `bankSection` gives, the messages that brought it, ending in `asked`, the line of what the chat asked of it, and its
+ * proposal.
  */
 export function documentPage(
   document: KeptDocument,
@@ -79,6 +100,7 @@ export function documentPage(
   neighbours: Neighbours,
   senders: Senders,
   bank: string,
+  asked: string,
 ): Page {
   const { record } = document;
   const label = labelOf(record);
@@ -90,7 +112,7 @@ export function documentPage(
       `<div class="head"><h1>${label}</h1>${pager(neighbours)}</div>` +
       `<div class="beside"><section class="sheet file">${fileView(record.hash, file)}</section>` +
       `<div class="stack">${readingView(record)}</div></div>` +
-      `<div class="stack">${bank}${messagesView(document.messages, senders)}` +
+      `<div class="stack">${bank}${messagesView(document.messages, senders, asked)}` +
       `${proposalView(document.proposal)}</div>`,
   };
 }
@@ -414,18 +436,38 @@ export function paidDocumentName({ hash, record, date }: PaidDocument): string {
     : `<a href="${documentPath(hash)}#${nearPlace}">${labelOf(record)}${date === undefined ? "" : ` de ${day(date)}`}</a>`;
 }
 
-/** Every message that brought the document: who sent it and when, its words or its caption, and whether it is gone. */
-function messagesView(messages: readonly MessageObservation[], senders: Senders): string {
-  const items = messages.map(({ message, missingSince }) => {
-    const words = message.text ?? message.attachment?.caption;
-    return (
-      `<li><p class="who"><strong>${senders(message)}</strong>, ${formatInstant(message.at)}</p>` +
-      `${words === undefined ? "" : `<p class="words">${escapeHtml(words)}</p>`}` +
-      `${missingSince === undefined ? "" : '<p class="note">Esta mensagem não aparece mais na conversa.</p>'}</li>`
-    );
-  });
+/**
+ * Every message that brought the document: who sent it and when, its words or its caption, and whether it is gone; then
+ * `asked`.
+ */
+function messagesView(messages: readonly MessageObservation[], senders: Senders, asked: string): string {
+  const items = messages.map(({ message, missingSince }) =>
+    messageItem(
+      message,
+      senders,
+      escapeHtml,
+      missingSince === undefined ? "" : '<p class="note">Esta mensagem não aparece mais na conversa.</p>',
+    ),
+  );
   const heading = messages.length === 1 ? "A mensagem que o trouxe" : "As mensagens que o trouxeram";
-  return `<section class="sheet"><h2>${heading}</h2><ul class="messages">${items.join("")}</ul></section>`;
+  return `<section class="sheet"><h2>${heading}</h2><ul class="messages">${items.join("")}</ul>${asked}</section>`;
+}
+
+/**
+ * A message as an item of the list of messages: who sent it, as `senders` says, and when, in São Paulo; its words or,
+ * with none, its caption, as the markup `shown` makes of them, when it has either; and then `below`.
+ */
+export function messageItem(
+  message: Message,
+  senders: Senders,
+  shown: (words: string) => string,
+  below: string,
+): string {
+  const words = message.text ?? message.attachment?.caption;
+  return (
+    `<li><p class="who"><strong>${senders(message)}</strong>, ${formatInstant(message.at)}</p>` +
+    `${words === undefined ? "" : `<p class="words">${shown(words)}</p>`}${below}</li>`
+  );
 }
 
 /**

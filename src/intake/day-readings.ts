@@ -1,4 +1,3 @@
-import { dayHash } from "../connectors/kept-files.ts";
 import type { Range } from "../connectors/wacli.ts";
 import type { AskKind, DayReading } from "../core/asks.ts";
 import type { AskCheck } from "../core/asks-check.ts";
@@ -14,6 +13,7 @@ import {
 } from "../core/kept-days.ts";
 import { accepted, type Outcome, refused } from "../core/outcome.ts";
 import { type ConversationReader, type DayProblem, type DayStanding, dayStandingOf } from "../extraction/reader.ts";
+import { dayHash } from "../store/day-hash.ts";
 import type { Store } from "../store/store.ts";
 
 /** A run of readings of days to make: the conversation's range whose days to read, when it is made, and a signal that interrupts it. */

@@ -72,6 +72,56 @@ describe("accept-asks-checked: the amounts written in a text are found among its
     expect(amountsWrittenIn(text)).toEqual(values);
   });
 
+  it.each([
+    ["10 mil", [1000000]],
+    ["fechado em 10 mil pela etapa", [1000000]],
+    ["1,5 mil", [150000]],
+    ["1.5 mil", [150000]],
+    ["1,25 mil", [125000]],
+    ["1.500 mil", [150000000]],
+    ["2 mil e 500", [250000]],
+    ["2 mil e 500,50 de areia", [250050]],
+    ["2 mil e 1500", [200000, 150000]],
+    ["2 mil e areia", [200000]],
+    ["10 MIL", [1000000]],
+    ["10 Mil reais", [1000000]],
+    ["10mil", [1000000]],
+    ["10  mil", [1000000]],
+    ["10\nmil", [1000000]],
+    ["foram 10 mil.", [1000000]],
+    ["foram 10 mil, mais 20,50.", [1000000, 2050]],
+    ["0 mil", [0]],
+    ["2.000.000 mil", [200000000000]],
+    ["mil reais", []],
+    ["uns mil", []],
+    ["10 milhões", [1000]],
+    ["10 mil2", [1000, 200]],
+    ["1,555 mil", []],
+    ["1.5555 mil", []],
+  ])("finds in %j, written with mil, the amounts %j", (text, values) => {
+    expect(amountsWrittenIn(text)).toEqual(values);
+  });
+
+  it("finds a number of thousands written with mil, never its parts apart", () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 0, max: 999_999 }),
+        fc.integer({ min: 0, max: 99 }),
+        fc.option(fc.integer({ min: 1, max: 999 }), { nil: undefined }),
+        fc.constantFrom(" ", "", "  "),
+        fc.constantFrom("mil", "MIL", "Mil"),
+        (whole, fraction, more, apart, word) => {
+          const tenths = fraction % 10 === 0;
+          const written = `${whole}${fraction === 0 ? "" : `,${tenths ? fraction / 10 : String(fraction).padStart(2, "0")}`}`;
+          const after = more === undefined ? "" : ` e ${more}`;
+          const value = whole * 100_000 + fraction * 1000 + (more ?? 0) * 100;
+
+          expect(amountsWrittenIn(`paguei ${written}${apart}${word}${after} de areia`)).toEqual([value]);
+        },
+      ),
+    );
+  });
+
   it("finds an amount written in any of the ways it is read alone, among words", () => {
     fc.assert(
       fc.property(fc.integer({ min: 1, max: largestAmount }), fc.boolean(), (value, dotted) => {

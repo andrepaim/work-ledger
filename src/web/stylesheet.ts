@@ -580,6 +580,13 @@ a.ev-card:hover { border-color: var(--rule-strong); background: var(--sheet-2); 
 .pair-why p { margin: 0; font-size: 14px; line-height: 1.45; color: var(--ink-2); }
 .pair-facts { grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); }
 .pair-also { margin: -16px 0 0; font-size: 14px; color: var(--ink-2); }
+.said-line { margin: 0; font-size: 14px; color: var(--ink-2); }
+.messages .attached { margin-top: 4px; font-size: 13px; font-weight: 500; }
+.messages mark { padding: 0 2px; border-radius: 2px; background: var(--accent-soft); color: inherit; }
+.asked-line { display: flex; gap: 8px; align-items: flex-start; margin: 0; font-size: 14px; line-height: 1.45; color: var(--ink-2); }
+.asked-line .ic { flex: none; width: 16px; height: 16px; margin-top: 2px; }
+.asked-line a { font-weight: 500; }
+.sheet .asked-line { margin-top: 12px; }
 .pair-move table.money, .pair-move table.money tbody { display: block; min-width: 0; }
 .pair-move table.money thead {
   position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
@@ -721,6 +728,7 @@ table.people td.zero .amt, table.people td.zero .amt .cur { color: var(--ink-2);
 .agreement .tag { min-width: 72px; justify-content: center; }
 .agreement .agreed { font-size: 16px; }
 .agreed-job { min-width: 0; font-weight: 500; overflow-wrap: anywhere; }
+.agreed-what { min-width: 0; font-size: 13px; color: var(--ink-2); overflow-wrap: anywhere; }
 .agreement .progress { flex-basis: 100%; font-size: 13px; color: var(--ink-2); }
 .settled-lines, .offered-lines { flex-basis: 100%; display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
 .settled-lines { font-size: 13px; color: var(--ink-2); overflow-wrap: anywhere; }

@@ -5,7 +5,8 @@ import { dayIn, jobTimeZone } from "../core/days.ts";
 import { type DocumentPayment, documentPayment, movementDay, paymentDay } from "../core/document-payments.ts";
 import { ownerSaid } from "../core/entries.ts";
 import type { ReadingRecord } from "../core/kept-readings.ts";
-import { type Item, type Ledger, ownSide } from "../core/ledger.ts";
+import { type Item, type Ledger, type Obligation, ownSide } from "../core/ledger.ts";
+import type { Centavos } from "../core/money.ts";
 import { nearMovements } from "../core/near-movements.ts";
 import type { Identifier, People } from "../core/people.ts";
 import type { Change } from "../core/proposals.ts";
@@ -27,6 +28,7 @@ import { amount, escapeHtml, type Icon, icon } from "./markup.ts";
 export const kindIcons: Readonly<Record<WaitingKind, Icon>> = {
   items: "documents",
   payments: "bank",
+  asks: "chat",
   people: "person",
   relinks: "link",
   others: "review",
@@ -94,6 +96,8 @@ export function questionWords(question: Question, kept: Kept): string {
       return `Registrar este combinado? ${agreedWords(question, true)}`;
     case "settlement":
       return `Este pagamento é deste combinado? ${settledWords(question, kept)}`;
+    case "reimbursement":
+      return reimbursementQuestion(question.obligation.amount, question.other?.name, owesIt(question.obligation));
     case "changes":
       return question.kind === "relinks" ? "Religar um pagamento ao banco?" : `Uma proposta com ${changes(question)}`;
   }
@@ -130,9 +134,16 @@ const documentWords: Partial<Readonly<Record<DocumentKind, string>>> = {
  * `este documento`.
  */
 export function paymentQuestion(record: ReadingRecord | undefined): string {
+  return `Este movimento pagou este ${documentNamed(record)}?`;
+}
+
+/**
+ * A document as a question names it, by the record of its reading: `recibo` or `comprovante` when the reading is kept
+ * and read and its kind is one of those; else `documento`.
+ */
+export function documentNamed(record: ReadingRecord | undefined): string {
   const kind = record?.state === "read" ? record.reading.kind : undefined;
-  const named = kind?.state === "read" ? documentWords[kind.value] : undefined;
-  return `Este movimento pagou este ${named ?? "documento"}?`;
+  return (kind?.state === "read" ? documentWords[kind.value] : undefined) ?? "documento";
 }
 
 /**
@@ -269,6 +280,36 @@ export function settlementRecordedWords(question: SettlementQuestion, kept: Kept
   return `Pagamento ligado: ${settledWords(question, kept)}`;
 }
 
+/**
+ * The question of a reimbursement asked in the chat, the one asked of it before any answer and the one it asks once
+ * undone: `Reembolsar R$ 176,79 a Joana?` when `repays` says the business repays, `Cobrar R$ 176,79 de Joana?` when the
+ * other side does; the other side by `name`, or as `uma pessoa que não está mais registrada` when there is none.
+ */
+export function reimbursementQuestion(value: Centavos, name: string | undefined, repays: boolean): string {
+  const who = name === undefined ? `uma ${goneWords}` : escapeHtml(name);
+  return repays ? `Reembolsar ${reais(value)} a ${who}?` : `Cobrar ${reais(value)} de ${who}?`;
+}
+
+/** Whether the business owes `obligation`, its own side being the debtor. */
+function owesIt(obligation: Obligation): boolean {
+  return obligation.debtor === ownSide;
+}
+
+/** A question of a reimbursement asked in the chat. */
+type ReimbursementQuestion = Extract<Question, { readonly as: "reimbursement" }>;
+
+/**
+ * What a reimbursement asked recorded, as text, a sentence: `Reembolso de R$ 176,79 a Joana, em cozinha.` when the
+ * business repays, `Reembolso de R$ 176,79 a receber de Joana, em cozinha.` when the other side does; the other side
+ * by their name as recorded now, or as `uma pessoa que não está mais registrada`.
+ */
+export function reimbursementRecordedWords(question: ReimbursementQuestion): string {
+  const { obligation, other } = question;
+  const who = other === undefined ? `uma ${goneWords}` : escapeHtml(other.name);
+  const whom = owesIt(obligation) ? `a ${who}` : `a receber de ${who}`;
+  return `Reembolso de ${reais(obligation.amount)} ${whom}, em ${escapeHtml(obligation.job)}.`;
+}
+
 /** A question of a payment of a document. */
 type PaymentQuestion = Extract<Question, { readonly as: "payment" }>;
 
@@ -327,6 +368,8 @@ export function answerWords(question: Question): Answers | undefined {
         : { confirm: "Sim, registrar", reject: "Não registrar" };
     case "settlement":
       return { confirm: "Sim, é deste combinado", reject: "Não é" };
+    case "reimbursement":
+      return question.other === undefined ? { confirm: undefined, reject: "Dispensar" } : reimbursementAnswers;
     case "changes":
       return undefined;
   }
@@ -363,6 +406,8 @@ export function mutedWords(question: Question, kept: Kept): string {
       return "combinado";
     case "settlement":
       return "pagamento de um combinado";
+    case "reimbursement":
+      return reimbursedItem(question, kept.ledger);
     case "changes":
       return changes(question);
   }
@@ -448,6 +493,20 @@ export function detailWords(question: Question, documents: readonly KeptDocument
         section("Por que estou perguntando", `<p>${why.settled}</p>`) +
         section("A proposta", `<div class="to-line"><span>${settledWords(question, kept)}</span></div>`)
       );
+    case "reimbursement": {
+      const registers =
+        question.registers === undefined
+          ? ""
+          : `<span class="m">Registra também ${escapeHtml(question.registers.name)} em Pessoas.</span>`;
+      return (
+        section("Por que estou perguntando", `<p>${reimbursedWhy(question)}</p>`) +
+        section(
+          "A proposta",
+          `<div class="to-line"><span>${reimbursementRecordedWords(question)}</span>` +
+            `<span class="m">${reimbursedItem(question, kept.ledger)}</span>${registers}</div>`,
+        )
+      );
+    }
     case "changes": {
       const listed = question.changes.map((change) => `<li>${changeWords[change.kind]}</li>`);
       return (
@@ -456,6 +515,29 @@ export function detailWords(question: Question, documents: readonly KeptDocument
       );
     }
   }
+}
+
+/** What the buttons of a reimbursement asked say, yes and no. */
+export const reimbursementAnswers = { confirm: "Sim, registrar o reembolso", reject: "Não é reembolso" } as const;
+
+/**
+ * The item a reimbursement asked is of, in words: its description as `ledger` keeps it, or that it is no longer
+ * registered.
+ */
+function reimbursedItem(question: ReimbursementQuestion, ledger: Ledger): string {
+  const item = ledger.items.find(({ id }) => id === question.item);
+  return item === undefined ? "Item que não está mais registrado" : escapeHtml(item.description);
+}
+
+/**
+ * Why a reimbursement asked waits again: once confirmed and undone, that it was; once said to be none and undone, that
+ * it was; and when the other side is no longer recorded, that the question should be dismissed.
+ */
+function reimbursedWhy(question: ReimbursementQuestion): string {
+  if (question.other === undefined) {
+    return why.reimbursedGone;
+  }
+  return question.declined ? why.reimbursementDeclined : why.reimbursed;
 }
 
 /**
@@ -517,6 +599,13 @@ const why = {
   agreedGone:
     "Este combinado era com uma pessoa que foi retirada. Dispense a pergunta; se a pessoa voltar a ser registrada, " +
     "ela pode ser respondida.",
+  reimbursed:
+    "Você registrou este reembolso pedido na conversa e depois desfez. Confirme para registrar de novo, ou recuse.",
+  reimbursementDeclined:
+    "Você disse que isto não é um reembolso e depois desfez. Confirme para registrar o reembolso, ou recuse de novo.",
+  reimbursedGone:
+    "Este reembolso era com uma pessoa que foi retirada. Dispense a pergunta; se a pessoa voltar a ser registrada, ela " +
+    "pode ser respondida.",
   changes: "Esta proposta ainda não tem uma tela própria.",
   gone:
     "Esta pergunta dava este nome ou número a uma pessoa que foi retirada. Dispense a pergunta; se a pessoa voltar a " +

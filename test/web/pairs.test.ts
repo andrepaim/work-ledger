@@ -183,7 +183,7 @@ describe("accept-pairs-in-review: a pair is asked in A conferir, under Pagamento
         '<a href="/conferir?tipo=pessoas">Quem é quem<span class="n">1</span></a></div>',
     );
     expect(whole).toContain('<span class="count"><span class="sr-only">, </span>3</span>');
-    expect(waitingOf(records)).toEqual({ total: 3, items: 1, payments: 1, people: 1, relinks: 0, others: 0 });
+    expect(waitingOf(records)).toEqual({ total: 3, items: 1, payments: 1, asks: 0, people: 1, relinks: 0, others: 0 });
     expect(await mainAt("/", records)).toContain(
       '<li><a href="/conferir?tipo=pagamentos"><span>Pagamentos</span><span class="n">1</span></a></li>',
     );

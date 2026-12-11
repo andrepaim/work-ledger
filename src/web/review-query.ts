@@ -3,7 +3,7 @@ import { type WaitingKind, waitingKinds } from "../core/waiting.ts";
 import { addressCode, coded } from "./address-code.ts";
 
 // The address of A conferir, read and written: the queue at `/conferir`, one proposal of it at `/conferir/` and the code
-// of its id, one pair at `/conferir/par/` and its code, what it lists in `tipo` and the code of the proposal just decided
+// of its id, one pair at `/conferir/par/` and its code, one reimbursement asked at `/conferir/pedido/` and its code, what it lists in `tipo` and the code of the proposal just decided
 // in `feito`, each read by its first value. Nothing else in the address is read. An id holds names and identifiers, so
 // no address holds one.
 
@@ -14,6 +14,7 @@ export type ReviewFilter = WaitingKind | "decided";
 const filterNames: Readonly<Record<ReviewFilter, string>> = {
   items: "itens",
   payments: "pagamentos",
+  asks: "pedidos",
   people: "pessoas",
   relinks: "religar",
   others: "outras",
@@ -64,4 +65,15 @@ export const pairPlace = "par/";
 /** The address of A conferir listing `filter`, every kind that waits when it is none, showing the pair whose code is `code`. */
 export function pairAddress(filter: ReviewFilter | undefined, code: string): string {
   return reviewAddress(filter, `${pairPlace}${code}`);
+}
+
+/** The place of A conferir's addresses where a reimbursement asked in the chat is shown, before its code. */
+export const reimbursementPlace = "pedido/";
+
+/**
+ * The address of A conferir listing `filter`, every kind that waits when it is none, showing the reimbursement asked
+ * whose code is `code`.
+ */
+export function reimbursementAddress(filter: ReviewFilter | undefined, code: string): string {
+  return reviewAddress(filter, `${reimbursementPlace}${code}`);
 }

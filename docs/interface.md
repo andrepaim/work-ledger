@@ -199,8 +199,8 @@ Purpose: in ten seconds, where the business stands and what needs the owner.
 Purpose: clear the queue fast and safely. This is the product.
 
 - **Header.** "A conferir", the count, and filter chips by kind: *Tudo*, *Dinheiro sem explicação*, *Pagamentos*,
-  *Documentos*, *Combinados novos*. As built so far the chips are *Tudo*, *Itens de recibos*, *Pagamentos*, *Quem é
-  quem*, *Outras* and *Decididas*. *Pagamentos* holds the pairs: a document and a bank movement that are each other's
+  *Documentos*, *Combinados novos*. As built so far the chips are *Tudo*, *Itens de recibos*, *Pagamentos*, *Pedidos*
+  (what the chat asked: a reimbursement, since slice 27c), *Quem é quem*, *Outras* and *Decididas*. *Pagamentos* holds the pairs: a document and a bank movement that are each other's
   only likeness, asked as *Este movimento pagou este recibo?* with the answers *É este o pagamento* and *Não é*, and
   no leaving for later, because a pair is worked out when the page is drawn and simply stays until answered.
 - **Bulk banner** when exact matches exist (same as on Hoje), expandable to list them (person, amount, what it pays).

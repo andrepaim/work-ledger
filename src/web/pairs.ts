@@ -5,6 +5,7 @@ import { type Waiting, waitingByKind } from "../core/waiting.ts";
 import type { Records } from "../store/rows.ts";
 import { addressCode, coded } from "./address-code.ts";
 import { documentsOf } from "./documents.ts";
+import { reimbursementsOf } from "./reimbursements.ts";
 
 // The payments that can be told at a glance, as the pages ask them: worked out from the records each time a page is
 // drawn or an answer taken, never kept, and named in an address by a code that holds neither the document's hash nor
@@ -37,11 +38,17 @@ function textOf({ record, candidate }: Pair): string {
 }
 
 /**
- * How many decisions wait for the owner, in all and of each kind: the proposals that wait (`waitingByKind`) and, among
- * the payments, the pairs of `records`.
+ * How many decisions wait for the owner, in all and of each kind: the proposals that wait (`waitingByKind`), among the
+ * payments the pairs of `records`, and among what the chat asks the reimbursements asked (`reimbursementsOf`).
  */
 export function waitingOf(records: Records): Waiting {
   const waiting = waitingByKind(records.proposals);
-  const { length } = pairsOf(records);
-  return { ...waiting, total: waiting.total + length, payments: waiting.payments + length };
+  const paired = pairsOf(records).length;
+  const asked = reimbursementsOf(records).length;
+  return {
+    ...waiting,
+    total: waiting.total + paired + asked,
+    payments: waiting.payments + paired,
+    asks: waiting.asks + asked,
+  };
 }

@@ -20,6 +20,7 @@ import { reviewAddress } from "./review-query.ts";
 const kindRows: readonly (readonly [WaitingKind, string])[] = [
   ["items", "Itens lidos de recibos"],
   ["payments", "Pagamentos"],
+  ["asks", "Pedidos da conversa"],
   ["people", "Quem é quem"],
   ["relinks", "Pagamentos a religar ao banco"],
   ["others", "Outras"],
@@ -37,7 +38,8 @@ function sheet(id: string, title: string, more: string, body: string): string {
 }
 
 /**
- * The decisions that wait, the pairs among the payments (`waitingOf`): how many, with a link to A conferir, then how
+ * The decisions that wait, the pairs among the payments and the reimbursements asked among what the chat asks
+ * (`waitingOf`): how many, with a link to A conferir, then how
  * many of each kind that has any, in the order of the kinds, each linking to A conferir listing that kind; or, when none
  * waits, that there is nothing to check.
  */

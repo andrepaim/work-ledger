@@ -1,6 +1,5 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { dayHash } from "../../src/connectors/kept-files.ts";
 import type { DayReading } from "../../src/core/asks.ts";
 import { type Message, recordAttachment, recordConversationImport, type Scope } from "../../src/core/conversation.ts";
 import { type Day, daySent } from "../../src/core/conversation-day.ts";
@@ -12,6 +11,7 @@ import { accepted, type Outcome, refused } from "../../src/core/outcome.ts";
 import { checkedReading } from "../../src/core/reading.ts";
 import type { ConversationReader, DayProblem } from "../../src/extraction/reader.ts";
 import { type DayReadingReport, type DayReadingRequest, dayReader } from "../../src/intake/day-readings.ts";
+import { dayHash } from "../../src/store/day-hash.ts";
 import { openStore, type Store } from "../../src/store/store.ts";
 import { chatReading, fetchedFile, hashOf } from "../core/conversation-support.ts";
 import { chat, chatMessage, dayReadAt } from "../core/day-support.ts";

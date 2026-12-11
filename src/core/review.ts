@@ -6,6 +6,7 @@ import { itemProposalId } from "./item-proposals.ts";
 import type { Item, Obligation } from "./ledger.ts";
 import { type Identifier, type People, type Person, sameIdentifier } from "./people.ts";
 import type { Change, Proposal } from "./proposals.ts";
+import { type ReimbursementAsked, reimbursementAsked } from "./reimbursements.ts";
 import { type WaitingKind, waitingKindOf, waits } from "./waiting.ts";
 import { givesOwn, isMine, isRegistration, isRenaming } from "./who-is-who.ts";
 
@@ -33,6 +34,9 @@ import { givesOwn, isMine, isRegistration, isRenaming } from "./who-is-who.ts";
  *   confirms first, if it does, whose payment and obligation the ledger is asked for when it is said in words;
  * - an agreement by hand (`agreementAsked`), of the kind of any other: the obligation it records, and the person it is
  *   with, as recorded now, or none when they are no longer recorded;
+ * - a reimbursement asked in the chat (`reimbursementAsked`), of the kind of what is asked in the chat: what it
+ *   records, the other side, the person recorded under their id, as recorded now, else the person it records, or none
+ *   when there is neither, and whether the owner's first answer to it was that it is no reimbursement;
  * - and for every other proposal, of whatever kind, its changes, in order.
  *
  * The appearances of who is who are those, in the order of the list given, that carry any identifier proposed.
@@ -74,6 +78,13 @@ export type Question =
       readonly declined: boolean;
     } & PaymentAsked)
   | ({ readonly kind: "payments"; readonly as: "settlement" } & SettlementAsked)
+  | ({
+      readonly kind: "asks";
+      readonly as: "reimbursement";
+      readonly other: Person | undefined;
+      /** Whether the owner first said it is no reimbursement (`declineReimbursement`). */
+      readonly declined: boolean;
+    } & ReimbursementAsked)
   | {
       readonly kind: "others";
       readonly as: "agreement";
@@ -172,7 +183,8 @@ function mineQuestion(
 
 /**
  * What `proposal` asks when it is about money the owner said by hand: a payment of a document, a payment said of an
- * agreement or an agreement, as `questionOf` tells them; nothing for any other proposal.
+ * agreement, a reimbursement asked in the chat or an agreement, as `questionOf` tells them; nothing for any other
+ * proposal.
  */
 function moneyQuestion(proposal: Proposal, people: People): Question | undefined {
   const paid = paymentAsked(proposal);
@@ -189,6 +201,17 @@ function moneyQuestion(proposal: Proposal, people: People): Question | undefined
   const settling = settlementAsked(proposal);
   if (settling !== undefined) {
     return { kind: "payments", as: "settlement", ...settling };
+  }
+  const reimbursing = reimbursementAsked(proposal);
+  if (reimbursing !== undefined) {
+    const party = agreedParty(reimbursing.obligation);
+    return {
+      kind: "asks",
+      as: "reimbursement",
+      ...reimbursing,
+      other: people.find(({ id }) => id === party) ?? reimbursing.registers,
+      declined: proposal.decisions[0]?.action === "reject",
+    };
   }
   const obligation = agreementAsked(proposal);
   if (obligation === undefined) {

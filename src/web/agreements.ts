@@ -85,8 +85,9 @@ function withWhom(records: Records, { debtor, creditor }: Obligation): string {
 
 /**
  * An agreement as a row: its tag, `A receber` when the other side owes the business and `A pagar` when the business
- * owes them; its amount; `what` it is, its job on a person's page and with whom on a job's; under them what was paid
- * of it, by the allocations in force, and what is left (`openBalance`), or that nothing is; and then `below`.
+ * owes them; its amount; `what` it is, its job on a person's page and with whom on a job's; for a reimbursement, the
+ * description of its item, as the ledger keeps it, in the secondary look; under them what was paid of it, by the
+ * allocations in force, and what is left (`openBalance`), or that nothing is; and then `below`.
  */
 function row(records: Records, obligation: Obligation, what: string, below: string): string {
   const open = openBalance(records.ledger, obligation);
@@ -95,9 +96,20 @@ function row(records: Records, obligation: Obligation, what: string, below: stri
   const left = open === 0 ? "Quitado" : `falta ${reais(open)}`;
   return (
     `<li class="agreement"><span class="tag ${out ? "owe" : "due"}">${owedWords({ obligation })}</span>` +
-    `<span class="agreed">${amount(obligation.amount)}</span>${what}` +
+    `<span class="agreed">${amount(obligation.amount)}</span>${what}${reimbursedItem(records, obligation)}` +
     `<span class="progress">${paid} · ${left}</span>${below}</li>`
   );
+}
+
+/**
+ * The item of a reimbursement, in a row of Combinados: `reembolso de` and its description, as the ledger keeps the item
+ * it points at, in the secondary look; nothing for any other obligation. The ledger holds the item of every
+ * reimbursement it holds.
+ */
+function reimbursedItem(records: Records, { purpose }: Obligation): string {
+  const item =
+    purpose.kind === "reimbursement" ? records.ledger.items.find(({ id }) => id === purpose.item) : undefined;
+  return item === undefined ? "" : `<span class="agreed-what">reembolso de ${escapeHtml(item.description)}</span>`;
 }
 
 /**
