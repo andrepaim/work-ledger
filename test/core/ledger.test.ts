@@ -7,6 +7,7 @@ import {
   emptyLedger,
   type Item,
   netAmount,
+  type Obligation,
   openBalance,
   ownSide,
   type Payment,
@@ -16,7 +17,9 @@ import {
   recordPayment,
   recordRefund,
   reimbursement,
+  removeObligation,
   removePayment,
+  sameObligation,
   withdraw,
 } from "../../src/core/ledger.ts";
 import { centavos } from "../../src/core/money.ts";
@@ -929,5 +932,90 @@ describe("accept-undo-payment: a payment is taken out only as it was recorded, a
     expect(recordOfParty(ledger, "depot")).toEqual({ record: "obligation", id: "owing" });
     expect(recordOfParty(ledger, "electrician")).toEqual({ record: "obligation", id: "owed" });
     expect(recordOfParty(ledger, "nobody")).toBeUndefined();
+  });
+});
+
+describe("accept-obligation-removed: an obligation is taken out only as it was recorded, and only while no allocation names it", () => {
+  const stage = perTest(() => owed("stage", 5000, { debtor: "client", creditor: ownSide }));
+  const transfer = perTest(() => paid("transfer", 800, { payer: "client", receiver: ownSide }));
+
+  it("takes out the obligation, the others keeping their order, and gives back the ledger before it was recorded", () => {
+    const before = ledgerOf([transfer()], [owed("first", 10)]);
+    const recorded = accepted(recordObligation(before, stage()));
+    const after = accepted(recordObligation(recorded, owed("last", 20)));
+
+    expect(removeObligation(recorded, stage())).toEqual({ ok: true, value: before });
+    expect(accepted(removeObligation(after, stage())).obligations).toEqual([owed("first", 10), owed("last", 20)]);
+    expect(recorded.obligations).toEqual([owed("first", 10), stage()]);
+  });
+
+  it("refuses an obligation the ledger does not hold", () => {
+    expect(removeObligation(ledgerOf([], [owed("other", 5000)]), stage())).toEqual({
+      ok: false,
+      refusal: { reason: "unknown-obligation", id: "stage" },
+    });
+  });
+
+  it.each<[string, Partial<Obligation>]>([
+    ["another debtor", { debtor: "depot" }],
+    ["another creditor", { creditor: "contractor" }],
+    ["another amount", { amount: reais(5000.01) }],
+    ["another job", { job: "bathroom" }],
+    ["another purpose", { purpose: { kind: "service" } }],
+  ])("refuses an obligation kept with %s than it was recorded with", (_what, fields) => {
+    const ledger = { ...emptyLedger, obligations: [{ ...stage(), ...fields }] };
+
+    expect(removeObligation(ledger, stage())).toEqual({
+      ok: false,
+      refusal: { reason: "obligation-changed", obligation: "stage" },
+    });
+  });
+
+  it("tells two reimbursements apart by the item each points at, and a reimbursement from any other purpose", () => {
+    const repay = (item: string) => owed("repay", 150, { purpose: { kind: "reimbursement", item } });
+
+    expect(sameObligation(repay("cement"), repay("cement"))).toBe(true);
+    expect(sameObligation(repay("cement"), repay("lime"))).toBe(false);
+    expect(sameObligation(repay("cement"), owed("repay", 150, { purpose: { kind: "contract" } }))).toBe(false);
+    expect(sameObligation(owed("repay", 150), owed("repay", 150, { id: "other" }))).toBe(true);
+  });
+
+  it.each<[string, () => ReturnType<typeof ledgerOf>]>([
+    ["an allocation in force", () => ledgerOf([transfer()], [stage()], [allocation(transfer(), stage(), 100)])],
+    [
+      "an allocation withdrawn, kept as the ledger's history",
+      () =>
+        accepted(
+          withdraw(ledgerOf([transfer()], [stage()], [allocation(transfer(), stage(), 100)]), "transfer-to-stage"),
+        ),
+    ],
+  ])("refuses an obligation %s names, saying which", (_what, ledger) => {
+    expect(removeObligation(ledger(), stage())).toEqual({
+      ok: false,
+      refusal: { reason: "obligation-rested-on", obligation: "stage", allocation: "transfer-to-stage" },
+    });
+  });
+
+  it("names the first allocation that names it, and takes it out when allocations and refunds name only others", () => {
+    const other = owed("other", 5000, { debtor: "client", creditor: ownSide });
+    const allocations = [
+      allocation(transfer(), other, 100),
+      allocation(transfer(), stage(), 100, "first"),
+      allocation(transfer(), stage(), 100, "second"),
+    ];
+    const named = ledgerOf([transfer()], [other, stage()], allocations);
+    const elsewhere = accepted(
+      recordRefund(ledgerOf([transfer()], [other, stage()], allocations.slice(0, 1)), {
+        id: "back",
+        payment: "transfer",
+        amount: reais(10),
+      }),
+    );
+
+    expect(removeObligation(named, stage())).toEqual({
+      ok: false,
+      refusal: { reason: "obligation-rested-on", obligation: "stage", allocation: "first" },
+    });
+    expect(accepted(removeObligation(elsewhere, stage())).obligations).toEqual([other]);
   });
 });

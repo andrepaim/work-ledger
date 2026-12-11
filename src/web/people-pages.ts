@@ -1,3 +1,4 @@
+import { agreementOf } from "../core/agreements.ts";
 import { type Appearances, appearancesOf } from "../core/appearances.ts";
 import { dayIn, jobTimeZone } from "../core/days.ts";
 import {
@@ -18,11 +19,13 @@ import {
 import { everyone, type Someone } from "../core/everyone.ts";
 import type { Centavos } from "../core/money.ts";
 import type { Identifier } from "../core/people.ts";
-import { undoRefusal } from "../core/proposals.ts";
+import { type Proposal, undoRefusal } from "../core/proposals.ts";
 import { longestName } from "../core/reading.ts";
 import { recordingOf, renameOf } from "../core/register.ts";
 import { type Waiting, waitingQuestions } from "../core/review.ts";
 import type { Records } from "../store/rows.ts";
+import type { Agreeing } from "./agreement-fields.ts";
+import { agreementsPart } from "./agreements.ts";
 import { documentPath } from "./document-bank.ts";
 import { labelOf, movementLine } from "./document-pages.ts";
 import { documentsOf } from "./documents.ts";
@@ -40,9 +43,10 @@ import { appearanceCards, identifierWords, keptWords } from "./review-questions.
 import type { Page } from "./shell.ts";
 
 // Pessoas, in Portuguese: everyone the business deals with as the engine finds them, and one entry's page with where it
-// appears, its money at the bank and its documents. Read only but for two forms: on the page of an entry of nobody's
-// that no question waiting touches, one that registers it as a person, and on a person's page one that renames them.
-// Only what the engine can tell is shown: no balance, agreement, role or timeline. Every name comes from the records and
+// appears, what was agreed with a person, its money at the bank and its documents. Read only but for three forms: on the
+// page of an entry of nobody's that no question waiting touches, one that registers it as a person, and on a person's
+// page one that renames them and one that says what was agreed with them. Only what the engine can tell is shown: no
+// balance beyond an agreement's, role or timeline. Every name comes from the records and
 // goes through `escapeHtml`, and is only ever the content of an element, but for the name a form's field holds, its
 // value; an entry's address holds the code of its key, and neither a key nor an id, a person's or a chat sender's, is
 // ever shown.
@@ -195,15 +199,17 @@ function unidentifiedLine({ messages, movements, parties }: Appearances["unident
 
 /**
  * What an entry's page shows besides what the records hold: its money in the period `query` asks for; what its forms
- * carry; what the address says was just done from it, the person registered or renamed; after a registration or a
- * rename refused for its name, the name as it was typed, which the form's field then holds and says cannot be taken;
- * and, after one refused for anything else, the alert that says why.
+ * carry; what the address says was just done from it, the person registered or renamed or an agreement recorded; after
+ * a registration or a rename refused for its name, the name as it was typed, which the form's field then holds and says
+ * cannot be taken; after an agreement whose fields cannot be taken, what was chosen and typed in its form and which
+ * fields cannot be taken; and, after one refused for anything else, the alert that says why.
  */
 export type EntryShown = {
   readonly query: PeriodQuery;
   readonly keys: FormKeys;
   readonly done: EntryDone | undefined;
   readonly name: string | undefined;
+  readonly agreeing: Agreeing | undefined;
   readonly alert: string | undefined;
 };
 
@@ -222,7 +228,8 @@ export function entryPageOf(records: Records, entry: Someone, shown: EntryShown)
 /**
  * The page of `entry`: the way back to the list; the line that says the person was just registered or renamed; its
  * head; the alert of a registration or a rename refused; the form that registers it, for an entry of nobody's that no
- * question touches, or the one that renames a person; then where it appears, its money, its documents and its messages.
+ * question touches, or the one that renames a person; then where it appears, for a person what was agreed with them, its
+ * money, its documents and its messages.
  */
 function pageOf(records: Records, entry: Someone, waiting: readonly Waiting[], shown: EntryShown): Page {
   const name = shownName(entry);
@@ -237,32 +244,45 @@ function pageOf(records: Records, entry: Someone, waiting: readonly Waiting[], s
       `<div class="person-head">${avatar(entry, " lg")}<div class="person-id"><h1>${name}</h1>` +
       `<p class="status">${statusOf(entry)}</p>${unconfirmed(entry, asking)}</div></div>` +
       `${alert}${registerForm(entry, asking, shown)}${renameForm(entry, shown)}` +
-      `${appearing(entry)}${moneyPart(records, entry, shown.query)}${documentsPart(records, entry)}${chatPart(entry)}`,
+      `${appearing(entry)}${agreementsOf(records, entry, shown)}${moneyPart(records, entry, shown.query)}` +
+      `${documentsPart(records, entry)}${chatPart(entry)}`,
   };
 }
 
 /**
- * For a person whose page the address says was just registered or renamed, the line of what was just done, as A
- * conferir draws it: `Registrada.` and a link to the proposal that recorded them, or `Nome mudado.`, a link to their
- * rename by hand in force (`renameOf`) and at its end the form that undoes it, when the engine says it can be undone;
- * each proposal found in the records, never in the address. Nothing for any other entry or address, or when no such
- * proposal stands.
+ * What the line of what was just done says of each thing done from a person's page, how the proposal that did it is
+ * found in the records, and whether the line ends with the form that undoes it: `Registrada.`, the proposal that
+ * recorded them, never undone from here; `Nome mudado.`, their rename by hand in force (`renameOf`); and `Combinado
+ * registrado.`, their agreement by hand in force (`agreementOf`).
+ */
+const dones: Readonly<
+  Record<
+    EntryDone,
+    readonly [string, (proposals: readonly Proposal[], person: string) => Proposal | undefined, boolean]
+  >
+> = {
+  registered: ["Registrada.", recordingOf, false],
+  renamed: ["Nome mudado.", renameOf, true],
+  agreed: ["Combinado registrado.", agreementOf, true],
+};
+
+/**
+ * For a person whose page the address says something was just done from, the line of what was just done, as A conferir
+ * draws it (`dones`): what was done and a link to the proposal that did it, and at its end, for a rename or an
+ * agreement, the form that undoes it, when the engine says it can be undone; each proposal found in the records, never
+ * in the address. Nothing for any other entry or address, or when no such proposal stands.
  */
 function doneLine(records: Records, entry: Someone, shown: EntryShown): string {
-  if (entry.as !== "person") {
+  if (entry.as !== "person" || shown.done === undefined) {
     return "";
   }
-  const { proposals } = records;
-  const id = entry.person.id;
-  const [said, proposal] =
-    shown.done === "renamed" ? ["Nome mudado.", renameOf(proposals, id)] : ["Registrada.", recordingOf(proposals, id)];
-  if (shown.done === undefined || proposal === undefined) {
+  const [said, find, undoable] = dones[shown.done];
+  const proposal = find(records.proposals, entry.person.id);
+  if (proposal === undefined) {
     return "";
   }
   const undo =
-    shown.done === "renamed" && undoRefusal(records, proposal.id) === undefined
-      ? undoForm(proposal, undefined, shown.keys)
-      : "";
+    undoable && undoRefusal(records, proposal.id) === undefined ? undoForm(proposal, undefined, shown.keys) : "";
   return (
     `<div class="done-line" role="status">${icon("done")}<span>${said}</span> ` +
     `<a href="${reviewAddress(undefined, proposalCode(proposal))}">Ver a decisão</a>${undo}</div>`
@@ -339,6 +359,13 @@ function renameForm(entry: Someone, shown: EntryShown): string {
     `${refused ? nameError : ""}<p class="note" id="nome-ajuda">${keptWords}</p></div>` +
     `<button class="btn primary" name="acao" value="${renameAction}">Salvar o nome</button></form></details>`
   );
+}
+
+/** For a person recorded, what was agreed with them (`agreementsPart`); nothing for any other entry. */
+function agreementsOf(records: Records, entry: Someone, shown: EntryShown): string {
+  return entry.as === "person"
+    ? agreementsPart(records, entry.person, entryPath(entry), shown.keys, shown.agreeing)
+    : "";
 }
 
 /** Where the entry appears, a card for each appearance as A conferir draws them, then its identifiers in words. */

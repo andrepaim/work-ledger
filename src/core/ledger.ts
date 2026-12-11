@@ -131,6 +131,8 @@ export type Refusal =
   | { readonly reason: "item-of-another-job"; readonly job: string }
   | { readonly reason: "item-rested-on"; readonly item: string; readonly obligation: string }
   | { readonly reason: "payment-changed"; readonly payment: string }
+  | { readonly reason: "obligation-changed"; readonly obligation: string }
+  | { readonly reason: "obligation-rested-on"; readonly obligation: string; readonly allocation: string }
   | {
       readonly reason: "payment-rested-on";
       readonly payment: string;
@@ -233,6 +235,29 @@ export function recordObligation(ledger: Ledger, obligation: Obligation): Outcom
 }
 
 /**
+ * Takes out the obligation recorded as `obligation`, as undoing the decision that recorded it does. Refused when the
+ * ledger holds no obligation of its id; when the one it holds is no longer exactly `obligation`; or when an allocation
+ * names it, in force or withdrawn, since the ledger keeps every allocation ever made as its history, naming the first.
+ * An allocation is the one record of the ledger that names an obligation: a refund names a payment. A closed settlement
+ * names the obligations it closed over, but settlements are kept beside the ledger, not in it, and nothing records one
+ * yet; one that closed over an obligation with no allocation would not stop it from being taken out.
+ */
+export function removeObligation(ledger: Ledger, obligation: Obligation): Outcome<Ledger, Refusal> {
+  const kept = ledger.obligations.find((each) => each.id === obligation.id);
+  if (kept === undefined) {
+    return refused({ reason: "unknown-obligation", id: obligation.id });
+  }
+  if (!sameObligation(kept, obligation)) {
+    return refused({ reason: "obligation-changed", obligation: obligation.id });
+  }
+  const resting = ledger.allocations.find((each) => each.obligation === obligation.id);
+  if (resting !== undefined) {
+    return refused({ reason: "obligation-rested-on", obligation: obligation.id, allocation: resting.id });
+  }
+  return accepted({ ...ledger, obligations: ledger.obligations.filter((each) => each !== kept) });
+}
+
+/**
  * Records a purchase made for a job, with each field well formed: a description and a supplier's name not blank and at
  * most as long as a reading's, a day that is a real one, a tax number of 11 or 14 digits, and evidence of SHA-256
  * hashes, none twice. It records no payment and no obligation.
@@ -254,8 +279,7 @@ export function recordItem(ledger: Ledger, item: Item): Outcome<Ledger, Refusal>
 /**
  * Takes an item out of the ledger, as undoing the decision that recorded it does. Refused when the ledger holds no item
  * of that id, or when something rests on it: a reimbursement that points at it, the one record of the ledger that
- * refers to an item. An obligation is never taken out, and a closed settlement counts an item only through such an
- * obligation, so an item a settlement counts is never taken out either.
+ * refers to an item. Such an obligation is taken out first (`removeObligation`) for the item to go.
  */
 export function removeItem(ledger: Ledger, id: string): Outcome<Ledger, Refusal> {
   if (!ledger.items.some((each) => each.id === id)) {
@@ -393,6 +417,26 @@ function samePayment(left: Payment, right: Payment): boolean {
     left.documents.length === right.documents.length &&
     left.documents.every((hash, index) => hash === right.documents[index])
   );
+}
+
+/**
+ * Whether two obligations are the same in every field: the debtor, the creditor, the amount, the job, and the purpose,
+ * a reimbursement's item included.
+ */
+export function sameObligation(left: Obligation, right: Obligation): boolean {
+  return (
+    left.debtor === right.debtor &&
+    left.creditor === right.creditor &&
+    left.amount === right.amount &&
+    left.job === right.job &&
+    left.purpose.kind === right.purpose.kind &&
+    itemOf(left.purpose) === itemOf(right.purpose)
+  );
+}
+
+/** The item a reimbursement points at; none for any other purpose. */
+function itemOf(purpose: Purpose): string | undefined {
+  return purpose.kind === "reimbursement" ? purpose.item : undefined;
 }
 
 type Entry = { readonly id: string; readonly amount: Centavos };

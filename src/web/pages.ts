@@ -47,28 +47,30 @@ function receipts(count: number): string {
 
 /**
  * What a job's page shows besides its name: what the business received and paid, as the business named sees it or its
- * own side, when anything of the job is recorded for that side; the items recorded for it, with who paid them; the people recorded, by whom a payer is named; and how many
- * proposals of an item of it wait for a decision.
+ * own side, when anything of the job is recorded for that side; the items recorded for it, with who paid them; the people recorded, by whom a payer is named; how many
+ * proposals of an item of it wait for a decision; and its section of what was agreed for it, drawn as a person's is, or
+ * nothing.
  */
 export type JobView = {
   readonly totals: JobTotals | undefined;
   readonly receipts: JobReceipts;
   readonly people: readonly Person[];
   readonly waiting: number;
+  readonly agreements: string;
 };
 
 /**
  * A job's page: what the business received, what it paid and the advances to recover, side by side, never added, when
- * there are totals to show; then the receipts recorded for the job, with who paid them and what waits counted apart
+ * there are totals to show; then what was agreed for it, when anything was; then the receipts recorded for the job, with who paid them and what waits counted apart
  * and never in them.
  */
-export function jobPage(job: string, { totals, receipts, people, waiting }: JobView): Page {
+export function jobPage(job: string, { totals, receipts, people, waiting, agreements }: JobView): Page {
   return {
     title: job,
     screen: "jobs",
     content:
       `<a class="back" href="/obras">${icon("left")}Obras</a><h1>${escapeHtml(job)}</h1>` +
-      `${totals === undefined ? "" : summary(totals)}${receiptsSection(receipts, people, waiting)}`,
+      `${totals === undefined ? "" : summary(totals)}${agreements}${receiptsSection(receipts, people, waiting)}`,
   };
 }
 

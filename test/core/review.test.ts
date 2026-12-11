@@ -1,6 +1,7 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import type { Appearance } from "../../src/core/appearances.ts";
+import { ownSide } from "../../src/core/ledger.ts";
 import { centavos } from "../../src/core/money.ts";
 import { type Identifier, type Person, sameIdentifier } from "../../src/core/people.ts";
 import type { Change, Command, Proposal, ProposalState } from "../../src/core/proposals.ts";
@@ -291,9 +292,13 @@ describe("accept-review-other: a re-link and any other proposal ask for their ch
       { kind: "record-person", person: recordedMarina },
       { kind: "add-identifier", person: "marina", identifier: marinaTax },
       { kind: "rename-person", person: "marina", replaces: "Marina L.", name: "Marina" },
+      { kind: "record-obligation", obligation: owed("stage", 500) },
     ];
     const someProposal = fc
-      .record({ changes: fc.array(fc.constantFrom(...pool), { maxLength: 4 }), id: fc.constantFrom("p", gravel) })
+      .record({
+        changes: fc.array(fc.constantFrom(...pool), { maxLength: 4 }),
+        id: fc.constantFrom("p", gravel, "agreed:p"),
+      })
       .map(({ changes, id }) => proposalOf(id === gravel ? `item-proposal:${gravel}` : id, changes));
 
     fc.assert(
@@ -306,6 +311,35 @@ describe("accept-review-other: a re-link and any other proposal ask for their ch
         }
       }),
     );
+  });
+});
+
+describe("accept-agreements-shown: an agreement by hand asks to record its obligation, with the person it is with", () => {
+  const owing = owed("o", 500, { debtor: "marina", creditor: ownSide });
+  const owingTo = owed("o", 500, { debtor: ownSide, creditor: "marina" });
+
+  it("asks, of the kind of any other, to record its obligation, with the person as recorded now, of either side", () => {
+    for (const obligation of [owing, owingTo]) {
+      expect(
+        questionOf(proposalOf("agreed:p", [{ kind: "record-obligation", obligation }]), [recordedMarina], []),
+      ).toEqual({ kind: "others", as: "agreement", obligation, person: recordedMarina });
+    }
+  });
+
+  it("asks with no person once they are no longer recorded, and for its changes when it is no agreement by hand", () => {
+    const changes: readonly Change[] = [{ kind: "record-obligation", obligation: owing }];
+
+    expect(questionOf(proposalOf("agreed:p", changes), [], [])).toEqual({
+      kind: "others",
+      as: "agreement",
+      obligation: owing,
+      person: undefined,
+    });
+    expect(questionOf(proposalOf("p", changes), [recordedMarina], [])).toEqual({
+      kind: "others",
+      as: "changes",
+      changes,
+    });
   });
 });
 

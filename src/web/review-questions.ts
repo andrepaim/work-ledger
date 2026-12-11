@@ -83,6 +83,8 @@ export function questionWords(question: Question, kept: Kept): string {
       return `Mudar o nome de ${escapeHtml(question.replaces)} para ${escapeHtml(question.name)}?`;
     case "payment":
       return paymentQuestion(kept.readings.find(({ hash }) => hash === question.document));
+    case "agreement":
+      return `Registrar este combinado? ${agreedWords(question, true)}`;
     case "changes":
       return question.kind === "relinks" ? "Religar um pagamento ao banco?" : `Uma proposta com ${changes(question)}`;
   }
@@ -126,6 +128,32 @@ export function renamedWords(question: RenameQuestion): string {
   return `Nome mudado: ${escapeHtml(question.replaces)} → ${escapeHtml(question.name)}`;
 }
 
+/** A question of an agreement by hand. */
+type AgreementQuestion = Extract<Question, { readonly as: "agreement" }>;
+
+/** What the words of an agreement say of a person who is no longer recorded, in place of their name. */
+const goneWords = "pessoa que não está mais registrada";
+
+/**
+ * What an agreement by hand records, as text, a sentence: `Casa do Cimento paga a você R$ 5.000,00, em cozinha.` when
+ * the person pays, `você paga a Casa do Cimento R$ 5.000,00, em cozinha.` when the business pays; the person by their
+ * name as recorded now, or as `uma pessoa que não está mais registrada`; its first word capitalised when `opening` says
+ * it opens a sentence.
+ */
+export function agreedWords(question: AgreementQuestion, opening: boolean): string {
+  const { obligation, person } = question;
+  const out = obligation.debtor === ownSide;
+  const start = (word: string) => (opening ? `${word.charAt(0).toUpperCase()}${word.slice(1)}` : word);
+  const who = person === undefined ? `${out ? "uma" : start("uma")} ${goneWords}` : escapeHtml(person.name);
+  const said = out ? `${start("você")} paga a ${who}` : `${who} paga a você`;
+  return `${said} ${reais(obligation.amount)}, em ${escapeHtml(obligation.job)}.`;
+}
+
+/** What an agreement by hand recorded, as text: `Combinado registrado: ` and what it records (`agreedWords`). */
+export function agreementRecordedWords(question: AgreementQuestion): string {
+  return `Combinado registrado: ${agreedWords(question, false)}`;
+}
+
 /** A question of a payment of a document. */
 type PaymentQuestion = Extract<Question, { readonly as: "payment" }>;
 
@@ -153,8 +181,9 @@ export type Answers = { readonly confirm: string | undefined; readonly reject: s
 /**
  * The answers of a question that can be decided on this screen: an item, a new person, said as the same person when it
  * appears more than once, identifiers for someone, named as the question names them, or, when that someone is no
- * longer recorded, only dismissing it, since the people would refuse to confirm it, a rename by hand and a payment of a
- * document; none for any other proposal, which has no screen of its own.
+ * longer recorded, only dismissing it, since the people would refuse to confirm it, a rename by hand, a payment of a
+ * document and an agreement by hand, only dismissing it when the person it is with is no longer recorded; none for any
+ * other proposal, which has no screen of its own.
  */
 export function answerWords(question: Question): Answers | undefined {
   switch (question.as) {
@@ -172,6 +201,10 @@ export function answerWords(question: Question): Answers | undefined {
       return { confirm: "Sim, mudar o nome", reject: "Não mudar" };
     case "payment":
       return { confirm: "Sim, registrar o pagamento", reject: "Não" };
+    case "agreement":
+      return question.person === undefined
+        ? { confirm: undefined, reject: "Dispensar" }
+        : { confirm: "Sim, registrar", reject: "Não registrar" };
     case "changes":
       return undefined;
   }
@@ -180,8 +213,8 @@ export function answerWords(question: Question): Answers | undefined {
 /**
  * The muted line under a question in the list: for an item, its supplier and its day, each when known, or else what it
  * is; for who is who, where the appearances are; for a rename, that it is one; for a payment of a document, its other
- * side, when a person is it, its amount and the day of its movement as the bank `kept` keeps it (`paymentLine`); for the
- * rest, how many changes.
+ * side, when a person is it, its amount and the day of its movement as the bank `kept` keeps it (`paymentLine`); for an
+ * agreement, that it is one; for the rest, how many changes.
  */
 export function mutedWords(question: Question, kept: Kept): string {
   switch (question.as) {
@@ -203,6 +236,8 @@ export function mutedWords(question: Question, kept: Kept): string {
         question.payment.amount,
         movementDay(kept.bank, question.evidence, jobTimeZone),
       );
+    case "agreement":
+      return "combinado";
     case "changes":
       return changes(question);
   }
@@ -264,6 +299,15 @@ export function detailWords(
         section("As evidências", readingOf(document))
       );
     }
+    case "agreement":
+      return (
+        section("Por que estou perguntando", `<p>${question.person === undefined ? why.agreedGone : why.agreed}</p>`) +
+        section(
+          "A proposta",
+          `<div class="to-line"><span>${agreedWords(question, true)}</span>` +
+            `<span class="m">${owedWords(question)} na obra ${escapeHtml(question.obligation.job)}</span></div>`,
+        )
+      );
     case "changes": {
       const listed = question.changes.map((change) => `<li>${changeWords[change.kind]}</li>`);
       return (
@@ -316,11 +360,23 @@ const why = {
   declined:
     "Você disse que este movimento do banco não pagou este documento e depois desfez. Confirme para registrar o " +
     "pagamento, ou recuse de novo.",
+  agreed: "Você registrou este combinado e depois desfez. Confirme para registrar de novo, ou recuse.",
+  agreedGone:
+    "Este combinado era com uma pessoa que foi retirada. Dispense a pergunta; se a pessoa voltar a ser registrada, " +
+    "ela pode ser respondida.",
   changes: "Esta proposta ainda não tem uma tela própria.",
   gone:
     "Esta pergunta dava este nome ou número a uma pessoa que foi retirada. Dispense a pergunta; se a pessoa voltar a " +
     "ser registrada, ela pode ser respondida.",
 } as const;
+
+/**
+ * What an agreement's obligation is to the business, as a person's page tags it: `A receber` when the person owes it,
+ * `A pagar` when the business owes the person.
+ */
+export function owedWords({ obligation }: Pick<AgreementQuestion, "obligation">): string {
+  return obligation.debtor === ownSide ? "A pagar" : "A receber";
+}
 
 /** What a rename leaves as it was, as the form that renames and the question of a rename say it. */
 export const keptWords =

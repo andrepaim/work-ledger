@@ -351,8 +351,9 @@ tfoot tr:last-child td { border-bottom: 0; }
 }
 
 /**
- * The jobs: in the list, a job's line under its name, muted; on a job's page, the section of the receipts under its own
- * heading, its figure in the first column of the figures' grid with what the business paid of them under its count, in
+ * The jobs: in the list, a job's line under its name, muted; on a job's page, what was agreed for it under its own
+ * heading, ruled as a person's, each row saying with whom in the secondary text, the person a link; the section of the
+ * receipts under its own heading, its figure in the first column of the figures' grid with what the business paid of them under its count, in
  * the text's colour, the line of what waits and the table ruled as the money page's, a link to each document of an item
  * kept on one line.
  */
@@ -360,8 +361,9 @@ function jobs(): string {
   return `
 .rows .job { display: grid; gap: 2px; min-width: 0; }
 .rows .sub { font-size: 13px; font-weight: 400; color: var(--ink-2); }
-.job-items { display: grid; gap: 16px; min-width: 0; margin-top: 32px; }
-h1 + .job-items { margin-top: 0; }
+.job-items, .job-agreements { display: grid; gap: 16px; min-width: 0; margin-top: 32px; }
+h1 + .job-items, h1 + .job-agreements { margin-top: 0; }
+.agreed-with { min-width: 0; color: var(--ink-2); overflow-wrap: anywhere; }
 .section-title { font-size: 18px; line-height: 1.3; }
 .job-items .figure { margin: 4px 0 2px; }
 .paid-count { margin-top: 2px; font-size: 13px; color: var(--ink); }
@@ -649,7 +651,10 @@ a.ev-card:hover { border-color: var(--rule-strong); background: var(--sheet-2); 
  * wide as the small sheet of the form that registers it; under a person's head, the disclosure that renames them, in
  * the look of the correction's of A conferir; its field of the name in the face of the text beside the primary
  * button, which goes under it where the row is too narrow for both; and its sections, the cards of where it
- * appears in a grid, the money's heading beside the period control; and a sender's name that is a link of its own in a row of the documents that is one. Where
+ * appears in a grid, its agreements as a ruled sheet, each row its tag, as wide in every row, its amount and its job, a plain link, on one
+ * line, the job going under them whole where the row is too narrow, with what was paid of it under them, the tag of what is to be received in the tones of receiving and
+ * that of what is to be paid in those of paying, and the form of a new one, who pays a group of two choices under its legend in
+ * the text's face, the amount beside the job from 720 px as the correction's, the money's heading beside the period control; and a sender's name that is a link of its own in a row of the documents that is one. Where
  * the rail stands beside a narrower content, the table's cells are closer, so that it fits without scrolling.
  */
 function people(): string {
@@ -692,6 +697,26 @@ table.people td.zero .amt, table.people td.zero .amt .cur { color: var(--ink-2);
 .rename { margin-top: 8px; }
 .person-head + .rename { margin-top: 4px; }
 .person-part { display: grid; gap: 16px; min-width: 0; margin-top: 32px; }
+.sheet.agreements { margin: 0; padding: 0; list-style: none; }
+.agreements li + li { border-top: 1px solid var(--rule); }
+.agreement { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 14px 24px; }
+.agreement .tag { min-width: 72px; justify-content: center; }
+.agreement .agreed { font-size: 16px; }
+.agreed-job { min-width: 0; font-weight: 500; overflow-wrap: anywhere; }
+.agreement .progress { flex-basis: 100%; font-size: 13px; color: var(--ink-2); }
+.tag.due { border-color: var(--receive-soft); background: var(--receive-soft); color: var(--receive); }
+.tag.owe { border-color: var(--pay-soft); background: var(--pay-soft); color: var(--pay); }
+.agree-form .pair { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+@media (min-width: 720px) {
+  .agree-form .pair { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+}
+.choices { display: grid; gap: 2px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.choices legend { margin-bottom: 4px; padding: 0; font-size: 13px; font-weight: 600; color: var(--ink-2); }
+.disclosed .choice {
+  display: flex; align-items: center; gap: 10px; min-height: 40px; font-size: 15px; font-weight: 400; color: var(--ink);
+  cursor: pointer;
+}
+.choice input { flex: none; width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }
 .person-part > .head, .person-part > .figures, .person-part > .line { margin-bottom: 0; }
 .sheet h3 { margin: 0 0 12px; font-size: 12px; font-weight: 600; line-height: 1.4; color: var(--ink-2); }
 .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
@@ -816,6 +841,7 @@ function narrow(): string {
   .person-head { gap: 16px; }
   .av.lg { width: 48px; height: 48px; font-size: 17px; }
   .rows a { padding: 8px 16px; }
+  .agreement { padding: 12px 16px; }
   .figure-link { padding: 16px; }
   .sheet-head, .lead-line { padding-left: 16px; padding-right: 16px; }
   .kinds li { padding: 0 16px; }

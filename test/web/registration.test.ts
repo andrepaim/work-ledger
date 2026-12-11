@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Records } from "../../src/store/rows.ts";
 import { askedOf, decided } from "../../src/web/decision.ts";
 import {
-  type Registering,
+  type Naming,
   registered,
   registeringOf,
   registrationAnswer,
@@ -60,10 +60,12 @@ const formOf = (fields: Readonly<Record<string, string>> = {}) =>
   );
 
 /** What the form posted to the entry whose key is `key` asks, checked to be taken. */
-const asking = (key: string, fields: Readonly<Record<string, string>> = {}): Registering => {
+const asking = (key: string, fields: Readonly<Record<string, string>> = {}): Naming => {
   const outcome = registeringOf({ code: codeOf(key), body: formOf(fields) }, keys.secret, at);
-  expect(outcome.ok).toBe(true);
-  return outcome.ok ? outcome.value : { action: "register", code: "", id: "", name: "", at };
+  expect(outcome.ok && outcome.value.action !== "agree").toBe(true);
+  return outcome.ok && outcome.value.action !== "agree"
+    ? outcome.value
+    : { action: "register", code: "", id: "", name: "", at };
 };
 
 /** The records after registering the entry whose key is `key` on `records`, and the answer. */
@@ -169,7 +171,10 @@ describe("accept-register-from-screen: the post's answers", () => {
 
     expect(after.people.at(-1)?.name).toBe("Posto da Avenida");
     expect(await mainAt(`/pessoas/${codeOf(person)}`, after)).toContain("<h1>Posto da Avenida</h1>");
-    expect(asked.ok && renamed(after, asked.value)).toEqual({ ok: true, value: after });
+    expect(asked.ok && asked.value.action === "rename" && renamed(after, asked.value)).toEqual({
+      ok: true,
+      value: after,
+    });
   });
 
   it("answers the same request again as done, sending the browser to the same page and writing nothing more", () => {

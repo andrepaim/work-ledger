@@ -605,7 +605,7 @@ describe("accept-job-own-side: a job's page shows the money as the business's ow
       expect(await mainAt(jobAt("cozinha"), records)).toContain(`<h1>cozinha</h1><div class="figures">`);
     }
     expect(await mainAt(jobAt("cozinha"), owing({ creditor: ownSide }))).toContain(
-      `<h1>cozinha</h1>${nothingMoved}<section class="job-items">`,
+      `<h1>cozinha</h1>${nothingMoved}<section class="job-agreements"><h2 class="section-title">Combinados</h2>`,
     );
     expect(await mainAt(jobAt("cozinha"), own({ payer: "contractor", receiver: "client" }), "contractor")).toContain(
       `<h1>cozinha</h1><div class="figures">`,

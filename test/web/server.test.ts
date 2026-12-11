@@ -1729,6 +1729,103 @@ describe("accept-rename-refused: a rename is refused as a registration is, from 
   });
 });
 
+// Saying what was agreed with Fulana, recorded on the invented street, from her page over HTTP, the secret fixed and the
+// clock at `clock`.
+
+/** A POST of the form under `Novo combinado` of Fulana's page, with `fields`, and `options` as `register` takes. */
+const agreeWithFulana = (
+  own: string,
+  fields: Readonly<Record<string, string>>,
+  options: Parameters<typeof register>[2] = {},
+) =>
+  register(own, streetKeys.fulana, {
+    ...options,
+    fields: { acao: "combinar", quem: "pessoa", valor: "5.000,00", obra: "cozinha", ...fields, ...options.fields },
+  });
+
+describe("accept-agree-from-screen: what was agreed is recorded from the person's page, written whole, once", () => {
+  it("records it with the form her page draws, by the owner at the server's clock, and shows her page saying so", async () => {
+    const { store, own } = await registering();
+    const page = (await ask(`${own}${entryAt(streetKeys.fulana)}`)).body;
+    const fields = { pedido: String(fieldIn(page, "pedido")), chave: String(fieldIn(page, "chave")) };
+
+    const answer = await agreeWithFulana(own, fields);
+    const shown = mainOf((await ask(`${own}${String(answer.headers.location)}`)).body);
+
+    expect(page).toContain('<button class="btn primary" name="acao" value="combinar">Registrar o combinado</button>');
+    expect(answer).toMatchObject({
+      status: 303,
+      headers: { location: `${entryAt(streetKeys.fulana)}?feito=combinado` },
+    });
+    expect(store.read().ledger.obligations).toEqual([
+      {
+        id: `agreement:${fields.pedido}`,
+        debtor: fulana.id,
+        creditor: "own-side",
+        amount: reais(5000),
+        job: "cozinha",
+        purpose: { kind: "contract" },
+      },
+    ]);
+    expect(store.read().proposals.at(-1)?.decisions).toEqual([
+      {
+        id: fields.pedido,
+        proposal: `agreed:${fields.pedido}`,
+        expectedVersion: 1,
+        author: "owner",
+        at: clock,
+        action: "confirm",
+      },
+    ]);
+    expect(shown).toContain("<span>Combinado registrado.</span>");
+    expect(shown).toContain('<span class="tag due">A receber</span>');
+  });
+
+  it("takes the same form sent twice as one agreement, writing once", async () => {
+    const { store, own } = await registering();
+    await agreeWithFulana(own, {});
+    const once = keptIn(store);
+
+    expect((await agreeWithFulana(own, {})).status).toBe(303);
+    expect(keptIn(store)).toBe(once);
+  });
+
+  it("answers values that cannot be taken with 422 and her page holding them, the disclosure open, writing nothing", async () => {
+    const { store, own } = await registering();
+    const before = keptIn(store);
+    const answer = await agreeWithFulana(own, { valor: "quatro" });
+
+    expect(answer.status).toBe(422);
+    expect(answer.body).toContain('<details class="disclosure agree" open>');
+    expect(answer.body).toContain('<p class="field-error" id="valor-erro">Escreva o valor como 1.234,56.</p>');
+    expect(answer.body).toContain(`<input type="hidden" name="chave" value="${secret}">`);
+    expect(keptIn(store)).toBe(before);
+  });
+});
+
+describe("accept-agree-refused: an agreement is refused as a registration is, from anywhere but the application's own page", () => {
+  it.each(elsewhere)("refuses an agreement with %s, reading and writing nothing", async (_what, headers) => {
+    const { store, own } = await registering();
+    store.close();
+
+    await refusedUnread(agreeWithFulana(own, {}, { headers: headers(own) }));
+  });
+
+  it.each(otherChaves)("refuses an agreement with %s, reading and writing nothing", async (_what, fields) => {
+    const { store, own } = await registering();
+    store.close();
+
+    await refusedUnread(agreeWithFulana(own, {}, { fields }));
+  });
+
+  it("refuses an agreement's form whose quem is neither choice with 400, reading and writing nothing", async () => {
+    const { store, own } = await registering();
+    store.close();
+
+    expect(await agreeWithFulana(own, { quem: "ambos" })).toMatchObject({ status: 400, body: "Pedido malformado." });
+  });
+});
+
 // Paying the invented depot's receipt from its page over HTTP, the secret fixed and the clock at `clock`.
 
 /** The application serving the invented street beside a bank near the receipt, the secret fixed and the clock at `clock`. */

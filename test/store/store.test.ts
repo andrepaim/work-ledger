@@ -1636,6 +1636,76 @@ describe("accept-undo-payment: the store lets a payment, its documents and its b
   });
 });
 
+describe("accept-obligation-removed: the store lets an obligation go when an undo takes it out", () => {
+  const wall = perTest(() => owed("wall", 250, { debtor: "client", creditor: ownSide }));
+
+  /** The invented Friday's ledger and a proposal that records the wall's obligation, which an undo takes out. */
+  const steps: readonly Step[] = [
+    fridaySteps[0] as Step,
+    onBooks((books) => suggest(books, { id: "agreed", changes: [{ kind: "record-obligation", obligation: wall() }] })),
+  ];
+
+  /** The decision `action` on the proposal `agreed`, at `version`, under the id `request`. */
+  const deciding =
+    (action: Action, version: number, request: string): Step =>
+    (records) =>
+      onBooks((books) => decide(books, click(request, "agreed", action, version) as Command))(records);
+
+  it("deletes the obligation's row, the others keeping their place, keeps it again when confirmed again, and reads back the same", () => {
+    const file = newFile();
+    const store = openStore(file);
+    const all = [
+      ...steps,
+      deciding("confirm", 1, "click-a"),
+      deciding("undo", 2, "click-b"),
+      deciding("confirm", 3, "click-c"),
+      deciding("undo", 4, "click-d"),
+    ];
+    const kept = all.map((step) => {
+      store.change(step);
+      return store.read();
+    });
+    store.close();
+    const reopened = openStore(file);
+    const records = reopened.read();
+    reopened.close();
+    const ids = (index: number) => kept[index]?.ledger.obligations.map(({ id }) => id);
+
+    expect(kept).toEqual(all.map((_, index) => run(all.slice(0, index + 1))));
+    expect([ids(2), ids(3), ids(4), ids(5)]).toEqual([
+      ["gravel", "sand", "stage", "wall"],
+      ["gravel", "sand", "stage"],
+      ["gravel", "sand", "stage", "wall"],
+      ["gravel", "sand", "stage"],
+    ]);
+    expect(records).toEqual(run(all));
+    const database = new Database(file);
+    expect(database.prepare("SELECT id FROM obligations ORDER BY position").raw().all()).toEqual([
+      ["gravel"],
+      ["sand"],
+      ["stage"],
+    ]);
+    database.close();
+  });
+
+  it("writes nothing of a change that would take out an obligation an allocation names", () => {
+    const store = openStore(":memory:");
+    for (const step of fridaySteps.slice(0, 4)) {
+      store.change(step);
+    }
+    const before = store.read();
+    const dropping: Step = (records) =>
+      accepted({
+        ...records,
+        ledger: { ...records.ledger, obligations: records.ledger.obligations.filter(({ id }) => id !== "gravel") },
+      });
+
+    expect(() => store.change(dropping)).toThrow(/FOREIGN KEY/);
+    expect(store.read()).toEqual(before);
+    store.close();
+  });
+});
+
 describe("accept-store-all-or-nothing: a change is written whole, or not at all", () => {
   const seeded = () => {
     const store = openStore(":memory:");
@@ -1681,11 +1751,15 @@ describe("accept-store-all-or-nothing: a change is written whole, or not at all"
   });
 
   it("refuses a change that would drop something already stored", () => {
-    const { store, before } = seeded();
+    const store = openStore(":memory:");
+    for (const step of fridaySteps.slice(0, 4)) {
+      store.change(step);
+    }
+    const before = store.read();
     const dropping: Step = (records) =>
-      accepted({ ...records, ledger: { ...records.ledger, obligations: records.ledger.obligations.slice(1) } });
+      accepted({ ...records, ledger: { ...records.ledger, allocations: records.ledger.allocations.slice(1) } });
 
-    expect(() => store.change(dropping)).toThrow("obligations: a stored row is missing from the new records");
+    expect(() => store.change(dropping)).toThrow("allocations: a stored row is missing from the new records");
     expect(store.read()).toEqual(before);
     store.close();
   });

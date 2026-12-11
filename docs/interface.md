@@ -254,7 +254,10 @@ Sorted by open amount, largest first. A row opens the person.
 **One person.** Back link "Pessoas". Header: large avatar, name, roles, and the aliases as a muted line ("No WhatsApp:
 Marina L. · Também paga como: João L. Souza"). Right of the header, the **saldo** as the page figure with its words ("me
 deve" / "devo" / "em dia"), and actions: **Registrar pagamento em dinheiro** (opens a small dialog: amount, date, what it
-pays; saving adds a *Declarado* movement), secondary **Novo combinado**.
+pays; saving adds a *Declarado* movement), secondary **Novo combinado**. As built so far (slice 25a) *Novo combinado*
+is a disclosure in a section *Combinados* of the person's page, between *Como aparece* and *Dinheiro*, for the simplest
+shape only: who pays, how much, for which job; the rows are a ruled sheet with a tag, the amount, the job and what is
+left, with no shape tag, bar or date yet.
 
 Tabs:
 

@@ -5,6 +5,7 @@ import type { Readable } from "node:stream";
 import { dayIn, jobTimeZone } from "../core/days.ts";
 import { refused } from "../core/outcome.ts";
 import type { Store } from "../store/store.ts";
+import { agreed, agreementAnswer } from "./agreeing.ts";
 import { askedOf, decided, decisionAnswer, decisionAt } from "./decision.ts";
 import type { Fonts } from "./fonts.ts";
 import { bodyLimit, refusedUnread, tooLarge } from "./own-form.ts";
@@ -40,7 +41,7 @@ const plain = "text/plain; charset=utf-8";
 /**
  * Serves the records of `store` as `options.business` sees them, and the kept files `options.file` reads, on the
  * loopback address only, and takes the decisions of A conferir, the people registered and renamed from Pessoas and
- * the payments of documents said from their pages, sent from its own pages. A `port` of 0 takes any free port; `url` says which.
+ * what was agreed with them, and the payments of documents said from their pages, sent from its own pages. A `port` of 0 takes any free port; `url` says which.
  */
 export function serve(store: Store, options: ServeOptions): Promise<Running> {
   const secret = options.secret ?? randomBytes(32).toString("hex");
@@ -132,8 +133,8 @@ async function answerTo(
 
 /**
  * What takes the form of a POST to `path`, with the query `query`, at the instant `at`, if anything does: a decision on
- * the proposal whose code follows `/conferir/`, the registration of the entry whose code follows `/pessoas/` or the
- * rename of the person it is, as the form's `acao` says, or the payment of the document whose hash follows
+ * the proposal whose code follows `/conferir/`, the registration of the entry whose code follows `/pessoas/`, the
+ * rename of the person it is or what was agreed with them, as the form's `acao` says, or the payment of the document whose hash follows
  * `/documentos/`. Each reads its form, refused when it is not this page's or is malformed, and only then is taken, in
  * one transaction of the store that reads, takes and writes.
  */
@@ -165,19 +166,29 @@ function takenAt(
         return form.refusal;
       }
       const asked = form.value;
-      return asked.action === "rename"
-        ? renamingAnswer(
+      switch (asked.action) {
+        case "agree":
+          return agreementAnswer(
+            store.change((records) => agreed(records, asked)),
+            asked,
+            view,
+            query,
+          );
+        case "rename":
+          return renamingAnswer(
             store.change((records) => renamed(records, asked)),
             asked,
             view,
             query,
-          )
-        : registrationAnswer(
+          );
+        case "register":
+          return registrationAnswer(
             store.change((records) => registered(records, asked)),
             asked,
             view,
             query,
           );
+      }
     };
   }
   const document = paymentAt(path);

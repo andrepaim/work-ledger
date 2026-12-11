@@ -6,6 +6,7 @@ import {
   available,
   type BankEvidence,
   emptyLedger,
+  type Obligation,
   openBalance,
   ownSide,
   recordOfParty,
@@ -1108,7 +1109,7 @@ describe("accept-undo-refused-when-rested-on: an undo is refused, changing nothi
     );
   });
 
-  it("refuses to take out an item a reimbursement of the same proposal points at, the reimbursement having no reverse", () => {
+  it("accept-obligation-removed: takes out an item and the reimbursement of the same proposal that points at it, the reimbursement first", () => {
     const books = confirmedIn(
       proposedIn(start(), [
         { kind: "record-item", item: cementItem() },
@@ -1116,11 +1117,35 @@ describe("accept-undo-refused-when-rested-on: an undo is refused, changing nothi
       ]),
       "who-is-who",
     );
+    const undone = decidedIn(books, on("who-is-who", 2, "undo-click"));
 
-    expect(refusedUndo(books, "who-is-who")).toEqual({
-      ok: false,
-      refusal: { reason: "no-reverse", index: 1, kind: "record-obligation" },
-    });
+    expect(books.ledger.obligations).toContainEqual(cementOwed());
+    expect(undone.ledger).toEqual(start().ledger);
+  });
+
+  it("accept-obligation-removed: refuses to take out an obligation an allocation recorded since names, or one changed or gone", () => {
+    const owing = owed("wall", 250, { debtor: "client", creditor: ownSide });
+    const recorded = confirmedIn(
+      proposedIn({ ...start(), ledger: ledgerOf([paid("cash", 250, { job: "kitchen" })], []) }, [
+        { kind: "record-obligation", obligation: owing },
+      ]),
+      "who-is-who",
+    );
+    const allocated = confirmedIn(
+      proposedIn(recorded, [{ kind: "allocate", allocation: allocation(paid("cash", 250), owing, 100) }], "allocate"),
+      "allocate",
+    );
+    const changed = { ...recorded, ledger: { ...recorded.ledger, obligations: [{ ...owing, amount: reais(251) }] } };
+
+    expect(refusedUndo(allocated, "who-is-who")).toEqual(
+      reverseRefused(0, { reason: "obligation-rested-on", obligation: "wall", allocation: "cash-to-wall" }),
+    );
+    expect(refusedUndo(changed, "who-is-who")).toEqual(
+      reverseRefused(0, { reason: "obligation-changed", obligation: "wall" }),
+    );
+    expect(refusedUndo({ ...recorded, ledger: emptyLedger }, "who-is-who")).toEqual(
+      reverseRefused(0, { reason: "unknown-obligation", id: "wall" }),
+    );
   });
 
   it("refuses to take out an item the ledger no longer holds", () => {
@@ -1585,6 +1610,18 @@ describe("accept-undo-payment: undoing takes out a payment recorded and its bank
   });
 });
 
+/** The parties of the payment or the obligation `change` records; none for any other change. */
+function partiesOf(change: Change): readonly string[] {
+  switch (change.kind) {
+    case "record-payment":
+      return [change.payment.payer, change.payment.receiver];
+    case "record-obligation":
+      return [change.obligation.debtor, change.obligation.creditor];
+    default:
+      return [];
+  }
+}
+
 /** One change of each kind there is, by its kind; the reverse of none of them is tried here. */
 function oneOfEachKind(): Readonly<Record<Change["kind"], Change>> {
   const evidence: BankEvidence = { id: "evidence", payment: "transfer", source: "saldo", transaction: "t-1" };
@@ -1609,6 +1646,7 @@ function oneOfEachKind(): Readonly<Record<Change["kind"], Change>> {
 const reversibleKinds = [
   "record-item",
   "record-payment",
+  "record-obligation",
   "link-bank-evidence",
   "record-person",
   "add-identifier",
@@ -1617,7 +1655,6 @@ const reversibleKinds = [
 
 /** Every other kind of change, which has no reverse; the type below fails to check when one is left out. */
 const irreversibleKinds = [
-  "record-obligation",
   "allocate",
   "assign-job",
   "withdraw",
@@ -1657,7 +1694,7 @@ describe("accept-undo-no-reverse: an undo that would need the reverse of a chang
     },
   );
 
-  it("has a reverse for recording an item, a payment or a person, linking bank evidence, giving an identifier and renaming a person, and for no other kind", () => {
+  it("has a reverse for recording an item, a payment, an obligation or a person, linking bank evidence, giving an identifier and renaming a person, and for no other kind", () => {
     expect(everyKindListed).toEqual({});
     expect([...reversibleKinds, ...irreversibleKinds].toSorted()).toEqual(Object.keys(oneOfEachKind()).toSorted());
     for (const [kind, change] of Object.entries(oneOfEachKind())) {
@@ -1725,6 +1762,22 @@ describe("accept-undo-is-a-decision: for any books and any proposal they can dec
         transaction: fc.constantFrom(fridayTransactions.transfer, fridayTransactions.stage),
       })
       .map((evidence) => ({ kind: "link-bank-evidence" as const, evidence })),
+    fc
+      .record({
+        id: fc.constantFrom("stage-owed", "wall-owed"),
+        debtor: fc.constantFrom("client", "depot", ownSide),
+        creditor: fc.constantFrom("contractor", ownSide),
+        amount: fc.constantFrom(150, 5000),
+        purpose: fc.constantFrom<Obligation["purpose"]>(
+          { kind: "contract" },
+          { kind: "service" },
+          { kind: "reimbursement", item: "cement-receipt" },
+        ),
+      })
+      .map(({ id, amount, ...fields }) => ({
+        kind: "record-obligation" as const,
+        obligation: owed(id, amount, fields),
+      })),
   );
   const anyChange: fc.Arbitrary<Change> = fc.oneof(
     reversibleChange,
@@ -1751,13 +1804,12 @@ describe("accept-undo-is-a-decision: for any books and any proposal they can dec
         const confirmed = decide(books, on("p", 1, "click-1", "confirm"));
         fc.pre(confirmed.ok);
         const outcome = decide(accepted(confirmed), on("p", 2, "click-2"));
-        // When a person's reverse runs, the ledger holds what it held before the proposal and the payments the
-        // proposal recorded before that person; a person who is a party of one of them is never taken out.
+        // When a person's reverse runs, the ledger holds what it held before the proposal and the payments and the
+        // obligations the proposal recorded before that person; a person who is a party of one of them is never taken
+        // out.
         const partyBefore = (index: number, id: string) =>
           recordOfParty(books.ledger, id) !== undefined ||
-          changes
-            .slice(0, index)
-            .some((each) => each.kind === "record-payment" && [each.payment.payer, each.payment.receiver].includes(id));
+          changes.slice(0, index).some((each) => partiesOf(each).includes(id));
         if (changes.some((change, index) => change.kind === "record-person" && partyBefore(index, change.person.id))) {
           expect(outcome).toMatchObject({ ok: false, refusal: { refusal: { reason: "person-rested-on" } } });
           return;

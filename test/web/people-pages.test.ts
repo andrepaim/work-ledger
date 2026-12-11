@@ -443,7 +443,7 @@ describe("accept-person-page: /pessoas/<code of a key> is one entry: who, whethe
     expect(String(answer.body)).toContain("<title>Página não encontrada · Work Ledger</title>");
   });
 
-  it("shows nothing of balances, agreements, roles or a timeline, not even as a zero", async () => {
+  it("shows nothing of balances, roles or a timeline, not even as a zero, and what was agreed only under Combinados", async () => {
     for (const key of ["p:person:marina", contractorKey, depotKey, postKey]) {
       expect(await mainAt(entryAt(key))).not.toMatch(
         /Saldo|Acordo|Papel|Linha do tempo|Extrato|Pagamento em dinheiro/i,
@@ -609,7 +609,7 @@ describe("accept-person-documents-and-chat: an entry's documents, each as which 
     const records = { ...recordsOf({}), people: [{ id: "person:sem", name: "Sem Rastro", identifiers: [] }] };
 
     expect(await mainAt(entryAt("p:person:sem"), records)).toMatch(
-      /<div class="cards"><p class="m">Nada do que foi importado traz estes nomes ou números\.<\/p><\/div><\/section><\/main>$/,
+      /<div class="cards"><p class="m">Nada do que foi importado traz estes nomes ou números\.<\/p><\/div><\/section><section class="person-part"><h2 class="section-title">Combinados<\/h2>/,
     );
   });
 });

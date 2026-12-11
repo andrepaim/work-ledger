@@ -41,22 +41,32 @@ const kinds: Readonly<Record<CorrectionField, string>> = {
  */
 export function correctionInside(item: Item, correcting: Correcting | undefined, known: readonly string[]): string {
   const typed = correcting?.typed ?? typedFrom(item);
-  const field = (which: CorrectionField, more = "") => {
-    const name = fieldNames[which];
-    const faulty = correcting?.faults.includes(which) ?? false;
-    const fault = faulty ? ` aria-invalid="true" aria-describedby="${name}-erro"` : "";
-    const line = faulty ? `<p class="field-error" id="${name}-erro">${faultWords[which]}</p>` : "";
-    return (
-      `<div class="field"><label for="${name}">${labels[which]}</label><input ${kinds[which]} id="${name}" ` +
-      `name="${name}" value="${escapeHtml(typed[which])}"${fault}>${more}${line}</div>`
-    );
-  };
-  const options = known.map((job) => `<option value="${escapeHtml(job)}">`).join("");
+  const field = (which: CorrectionField, more = "") =>
+    correctionField(which, typed[which], correcting?.faults.includes(which) ?? false, more);
   return (
-    `${field("job", `<datalist id="obras">${options}</datalist>`)}<div class="pair">${field("amount")}` +
+    `${field("job", jobList(known))}<div class="pair">${field("amount")}` +
     `${field("day")}</div>${field("description")}` +
     '<button class="btn primary" name="acao" value="corrigir">Confirmar com as correções</button>'
   );
+}
+
+/**
+ * One field of the correction's form, `which`, under its label, holding `value` as typed, and `more` after it; when
+ * `faulty`, marked as one that cannot be taken, with the line that says why under it.
+ */
+export function correctionField(which: CorrectionField, value: string, faulty: boolean, more = ""): string {
+  const name = fieldNames[which];
+  const fault = faulty ? ` aria-invalid="true" aria-describedby="${name}-erro"` : "";
+  const line = faulty ? `<p class="field-error" id="${name}-erro">${faultWords[which]}</p>` : "";
+  return (
+    `<div class="field"><label for="${name}">${labels[which]}</label><input ${kinds[which]} id="${name}" ` +
+    `name="${name}" value="${escapeHtml(value)}"${fault}>${more}${line}</div>`
+  );
+}
+
+/** The list the field of the job offers, `obras`: each of the jobs `known` once, as given. */
+export function jobList(known: readonly string[]): string {
+  return `<datalist id="obras">${known.map((job) => `<option value="${escapeHtml(job)}">`).join("")}</datalist>`;
 }
 
 /** What a correction changed, one line per field, in the secondary text; nothing when it changed nothing. */

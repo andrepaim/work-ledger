@@ -38,12 +38,13 @@ export function typedOf(form: URLSearchParams): Typed | undefined {
 }
 
 /**
- * The values `typed` gives an item: the job and the description `collapsed`, each refused when that leaves nothing; the
+ * The values `typed` gives an item: the job as `jobOf` reads it and the description `collapsed`, refused when that
+ * leaves nothing; the
  * amount as `amountOf` reads it; the day as `dayOf` reads it. Refused, naming every field that cannot be taken, in the
  * order the form draws them.
  */
 export function readCorrection(typed: Typed): Outcome<ItemValues, readonly CorrectionField[]> {
-  const job = said(typed.job, "job");
+  const job = jobOf(typed.job);
   const amount = amountOf(typed.amount);
   const day = dayOf(typed.day);
   const description = said(typed.description, "description");
@@ -51,6 +52,11 @@ export function readCorrection(typed: Typed): Outcome<ItemValues, readonly Corre
     return accepted({ job: job.value, amount: amount.value, day: day.value, description: description.value });
   }
   return refused([job, amount, day, description].flatMap((each) => (each.ok ? [] : [each.refusal])));
+}
+
+/** A job as typed, `collapsed`, unless that leaves nothing, which is refused as the job. */
+export function jobOf(text: string): Outcome<string, CorrectionField> {
+  return said(text, "job");
 }
 
 /** `text` `collapsed`, unless that leaves nothing, which is refused by the name of its field. */

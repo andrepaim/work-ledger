@@ -1152,7 +1152,7 @@ describe("accept-undo-from-screen: an undo the engine refuses is answered 409, s
                 author: "intake",
                 at,
                 action: "correct",
-                changes: [{ kind: "record-obligation", obligation: owed("x", 1) }],
+                changes: [{ kind: "withdraw", allocation: "x" }],
               },
             ],
           }

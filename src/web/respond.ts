@@ -8,6 +8,7 @@ import { jobs, jobTotals, recordedFor } from "../core/totals.ts";
 import { waitingItemsFor } from "../core/waiting.ts";
 import type { Records } from "../store/rows.ts";
 import { coded } from "./address-code.ts";
+import { jobAgreementsPart } from "./agreements.ts";
 import { type BankShown, bankSection, paidOf } from "./document-bank.ts";
 import { documentPage, documentsPage, movementLine, sendersOf } from "./document-pages.ts";
 import { documentsOf } from "./documents.ts";
@@ -208,8 +209,8 @@ export async function documentAnswer(
 
 /**
  * The page of the entry of Pessoas whose code, the code of its key, is `code`, with its money in the period `query`
- * asks for, by default everything, and the line of a person just registered or renamed when `query` says one was; not found when
- * no entry has that code now.
+ * asks for, by default everything, and the line of a person just registered or renamed, or of an agreement just
+ * recorded, when `query` says one was; not found when no entry has that code now.
  */
 function entryAnswer(records: Records, view: View, frame: Frame, code: string, query: string): Response {
   const shown = entryPage(records, code, {
@@ -217,6 +218,7 @@ function entryAnswer(records: Records, view: View, frame: Frame, code: string, q
     keys: view.keys,
     done: entryDoneOf(query),
     name: undefined,
+    agreeing: undefined,
     alert: undefined,
   });
   return shown === undefined ? notFound(frame) : page(frame, shown);
@@ -250,7 +252,8 @@ async function shownFile(file: FileReader, hash: string) {
  * The page of the job whose code `path` gives after `/obras/`, the first of the ledger's jobs in their order with that
  * code: with what the business received and paid, as the business named sees it or, when none is, as the business's
  * own side does (`ownSide`), only when something of the job is recorded for that side (`recordedFor`); the items
- * recorded for it with who paid them; and how many proposals of an item of it wait; not found when no job has it.
+ * recorded for it with who paid them; how many proposals of an item of it wait; and what was agreed for it
+ * (`jobAgreementsPart`); not found when no job has it.
  */
 function jobAnswer(records: Records, view: View, frame: Frame, path: string): Response {
   const code = after(path, "/obras/");
@@ -266,6 +269,7 @@ function jobAnswer(records: Records, view: View, frame: Frame, path: string): Re
       receipts: jobReceipts(records.ledger, records.bank, job, jobTimeZone),
       people: records.people,
       waiting: waitingItemsFor(records.proposals, job),
+      agreements: jobAgreementsPart(records, job),
     }),
   );
 }

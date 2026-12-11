@@ -20,6 +20,7 @@ import { pairCode, pairsOf } from "./pairs.ts";
 import { pairAddress, proposalCode, proposalCoded, type ReviewFilter, reviewAddress } from "./review-query.ts";
 import {
   type Answers,
+  agreementRecordedWords,
   answerWords,
   detailWords,
   kindIcons,
@@ -252,8 +253,8 @@ const later = '<span class="tag">deixada para depois</span>';
 
 /**
  * What `proposal` asks, as its row, its heading and the line of what was just decided say it: once confirmed, for a
- * payment of a document what it recorded (`paidWords`), as `records` keep its movement, and for a rename by hand what it
- * changed (`renamedWords`); else its question.
+ * payment of a document what it recorded (`paidWords`), as `records` keep its movement, for a rename by hand what it
+ * changed (`renamedWords`) and for an agreement by hand what it recorded (`agreementRecordedWords`); else its question.
  */
 function headingOf(records: Records, proposal: Proposal, question: Question): string {
   if (proposal.state !== "confirmed") {
@@ -264,6 +265,8 @@ function headingOf(records: Records, proposal: Proposal, question: Question): st
       return paidWords(question, records.bank);
     case "rename":
       return renamedWords(question);
+    case "agreement":
+      return agreementRecordedWords(question);
     default:
       return questionWords(question, records);
   }
@@ -345,19 +348,22 @@ const deferWords = "Decidir depois";
 
 /**
  * Why the last decision on a proposal cannot be undone, in plain words: from elsewhere only; a rename by hand in force
- * since names the person, or the person was renamed again since, each undone first; or something rests on it.
+ * since names the person, the person was renamed again since, or an agreement is with the person, each undone first;
+ * or something rests on it.
  */
 const cannotUndo = {
   elsewhere: "Não dá para desfazer por aqui.",
   renamedSince: "Não dá para desfazer: o nome desta pessoa foi mudado depois. Desfaça primeiro a mudança de nome.",
   renamedAgain: "Não dá para desfazer: o nome foi mudado de novo depois. Desfaça primeiro a mudança mais recente.",
+  agreedSince: "Não dá para desfazer: há um combinado com esta pessoa. Desfaça primeiro o combinado.",
   restedOn: "Não dá para desfazer: outro registro já depende deste.",
 } as const;
 
 /**
  * Why the engine refuses to undo a decided proposal's last decision, as the page says it: that a change it took back
  * has no reverse, so it cannot be undone from here; that a rename by hand (`renamingId`) in force names the person it
- * would take out, or that the person it would rename back was renamed again since, each to be undone first; or, for any
+ * would take out, or that the person it would rename back was renamed again since, or that the ledger holds an obligation,
+ * an agreement, of which the person it would take out is a party, each to be undone first; or, for any
  * other reason, such as a record that rests on what it would take out or that changed since, that another record
  * depends on it.
  */
@@ -368,6 +374,9 @@ export function undoRefusalWords(refusal: ProposalRefusal): string {
   const why = refusal.reason === "reverse-refused" ? refusal.refusal : undefined;
   if (why?.reason === "person-referred-to" && isRenaming(why.proposal)) {
     return cannotUndo.renamedSince;
+  }
+  if (why?.reason === "person-rested-on" && why.record === "obligation") {
+    return cannotUndo.agreedSince;
   }
   return why?.reason === "name-changed" ? cannotUndo.renamedAgain : cannotUndo.restedOn;
 }

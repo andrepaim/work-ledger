@@ -9,6 +9,7 @@ import { type Identifier, nameKey } from "../../src/core/people.ts";
 import type { Change, Proposal } from "../../src/core/proposals.ts";
 import { jobs } from "../../src/core/totals.ts";
 import type { Records } from "../../src/store/rows.ts";
+import { agreed, agreementAnswer } from "../../src/web/agreeing.ts";
 import { askedOf, decided, decisionAnswer } from "../../src/web/decision.ts";
 import { pairCode, pairsOf } from "../../src/web/pairs.ts";
 import { paid, payingOf, paymentAnswer } from "../../src/web/payment.ts";
@@ -261,6 +262,16 @@ async function everyAddress(texts: Texts): Promise<Seen> {
   await walk(records, view, ["/", "/conferir?tipo=decididas", ...proposals], seen);
   const forms = [...seen.pages.values()].flatMap(postedIn);
   for (const { action, buttons } of forms.filter((form) => form.action.startsWith("/pessoas/"))) {
+    if (buttons[0] === "combinar") {
+      for (const fields of [
+        { quem: "pessoa", valor: "5.000,00", obra: texts.job },
+        { quem: "voce", valor: "1,00", obra: texts.otherJob },
+        { valor: "quatro", obra: " " },
+      ]) {
+        await agree(records, view, action, fields, seen);
+      }
+      continue;
+    }
     for (const nome of [texts.newPersonName, ""]) {
       await register(records, view, { action, acao: buttons[0] }, nome, seen);
     }
@@ -339,9 +350,14 @@ async function register(
   if (!asked.ok) {
     return;
   }
-  const renaming = asked.value.action === "rename";
-  const outcome = renaming ? renamed(records, asked.value) : registered(records, asked.value);
-  const answer = (renaming ? renamingAnswer : registrationAnswer)(outcome, asked.value, view, "");
+  const asking = asked.value;
+  expect(asking.action).not.toBe("agree");
+  if (asking.action === "agree") {
+    return;
+  }
+  const renaming = asking.action === "rename";
+  const outcome = renaming ? renamed(records, asking) : registered(records, asking);
+  const answer = (renaming ? renamingAnswer : registrationAnswer)(outcome, asking, view, "");
   const after = outcome.ok ? outcome.value : records;
   if (answer.location === undefined) {
     seen.written.push(...addressesIn(String(answer.body)).map((address) => ({ address, records: after })));
@@ -350,6 +366,45 @@ async function register(
   seen.written.push({ address: answer.location, records: after });
   const page = String((await get(after, view, answer.location)).body);
   seen.written.push(...addressesIn(page).map((address) => ({ address, records: after })));
+}
+
+/**
+ * The agreement the form sent to `action` asks with `fields`, as the server takes it, and the page its answer sends the
+ * browser to, what was decided and the jobs' pages then, adding to `seen`.
+ */
+async function agree(
+  records: Records,
+  view: View,
+  action: string,
+  fields: Readonly<Record<string, string>>,
+  seen: Seen,
+): Promise<void> {
+  const body = new URLSearchParams({ pedido: `pedido-${seen.written.length}`, chave: keys.secret, acao: "combinar" });
+  for (const [name, value] of Object.entries(fields)) {
+    body.set(name, value);
+  }
+  const asked = registeringOf(
+    { code: action.slice("/pessoas/".length), body: new TextEncoder().encode(String(body)) },
+    keys.secret,
+    at,
+  );
+  expect(asked.ok && asked.value.action).toBe("agree");
+  if (!asked.ok || asked.value.action !== "agree") {
+    return;
+  }
+  const outcome = agreed(records, asked.value);
+  const answer = agreementAnswer(outcome, asked.value, view, "");
+  const after = outcome.ok ? outcome.value : records;
+  if (answer.location === undefined) {
+    seen.written.push(...addressesIn(String(answer.body)).map((address) => ({ address, records: after })));
+    return;
+  }
+  seen.written.push({ address: answer.location, records: after });
+  const jobsAfter = jobs(after.ledger).map((job) => `/obras/${codeOf(job)}`);
+  for (const address of [answer.location, "/conferir?tipo=decididas", ...jobsAfter]) {
+    const page = String((await get(after, view, address)).body);
+    seen.written.push(...addressesIn(page).map((each) => ({ address: each, records: after })));
+  }
 }
 
 /**
@@ -450,7 +505,7 @@ const paths = [
 /** The names and values of a query the application defines. */
 const parameters = [
   "tipo=(?:itens|pagamentos|pessoas|religar|outras|decididas)",
-  `feito=(?:${hex32}|registrada|nome)`,
+  `feito=(?:${hex32}|registrada|nome|combinado)`,
   "mostrar=(?:registradas|conversa|documentos|banco)",
   "periodo=(?:dia|semana|15dias|mes|total|outro)",
   `de=${day}`,

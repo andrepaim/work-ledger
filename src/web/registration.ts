@@ -3,6 +3,7 @@ import { everyone, type Someone } from "../core/everyone.ts";
 import { accepted, type Outcome, refused } from "../core/outcome.ts";
 import { type RegistrationRefusal, type RenamingRefusal, registerPerson, registrationUnder } from "../core/register.ts";
 import type { Records } from "../store/rows.ts";
+import { type Agreeing, type AgreementTyped, agreeAction, agreementTypedOf } from "./agreement-fields.ts";
 import { formFrom, malformed, requestIdOf, seeOther } from "./own-form.ts";
 import { entryPageOf, renameAction } from "./people-pages.ts";
 import { entryCoded, registeredAddress } from "./people-query.ts";
@@ -12,9 +13,9 @@ import { after, frameOf, notFound, page, type Response, type View } from "./resp
 // A person registered from an entry's page of Pessoas: a POST of the page's form to the entry's own address, which holds
 // the code of its key, never the key. It is taken only from the application's own page, with the same checks as a
 // decision of A conferir (`own-form.ts`), under the id of the page's request, so the same form sent twice is one
-// registration. The form that renames a person is posted to the same address and read here too, told apart by its
-// `acao` (`renaming.ts` takes it). This module only works out answers: the server reads the headers and the body, and
-// runs `registered` in one transaction of the store.
+// registration. The forms that rename a person and that say what was agreed with them are posted to the same address
+// and read here too, told apart by their `acao` (`renaming.ts` and `agreeing.ts` take them). This module only works out
+// answers: the server reads the headers and the body, and runs `registered` in one transaction of the store.
 
 /** The code, as the address writes it, of the entry a POST to `path` registers or renames; none for any other path. */
 export function registrationAt(path: string): string | undefined {
@@ -22,23 +23,25 @@ export function registrationAt(path: string): string | undefined {
 }
 
 /**
- * What a form posted to an entry's address asks: to register the entry, or to rename the person it is; the code of the
- * entry its address names, and the name the form gives, as it was typed, under the id the form gives, at the instant
- * the server's clock said.
+ * What a form posted to an entry's address asks: to register the entry, or to rename the person it is, with the name
+ * the form gives, as it was typed; or to record what was agreed with the person, with what was chosen and typed in its
+ * fields; for the entry whose code its address names, under the id the form gives, at the instant the server's clock
+ * said.
  */
-export type Registering = {
-  readonly action: "register" | "rename";
-  readonly code: string;
-  readonly id: string;
-  readonly name: string;
-  readonly at: string;
-};
+export type Registering = { readonly code: string; readonly id: string; readonly at: string } & (
+  | { readonly action: "register" | "rename"; readonly name: string }
+  | { readonly action: "agree"; readonly typed: AgreementTyped }
+);
+
+/** What a form posted to an entry's address asks with a name: to register the entry, or to rename the person. */
+export type Naming = Extract<Registering, { readonly action: "register" | "rename" }>;
 
 /**
  * What the form posted to an entry's address asks, each field by its first value: refused, before any field is used,
  * when its `chave` is not `secret` (`formFrom`); and refused as malformed when its `pedido` is not an id of a request
- * (`requestIdOf`), it has no `nome`, or it has an `acao` other than the rename's. With no `acao` it registers, with the
- * rename's it renames.
+ * (`requestIdOf`), it has an `acao` other than the rename's or the agreement's, or, with the agreement's, its fields are
+ * not the agreement's (`agreementTypedOf`), and with any other, it has no `nome`. With no `acao` it registers, with the
+ * rename's it renames, with the agreement's it records what was agreed.
  */
 export function registeringOf(
   posted: { readonly code: string; readonly body: Uint8Array },
@@ -50,22 +53,32 @@ export function registeringOf(
     return form;
   }
   const id = requestIdOf(form.value);
-  const name = form.value.get("nome");
   const action = actions.get(form.value.get("acao"));
-  return id === undefined || name === null || action === undefined
-    ? refused(malformed)
-    : accepted({ action, code: posted.code, id, name, at });
+  if (id === undefined || action === undefined) {
+    return refused(malformed);
+  }
+  if (action === "agree") {
+    const typed = agreementTypedOf(form.value);
+    return typed === undefined ? refused(malformed) : accepted({ action, code: posted.code, id, typed, at });
+  }
+  const name = form.value.get("nome");
+  return name === null ? refused(malformed) : accepted({ action, code: posted.code, id, name, at });
 }
 
-/** What each `acao` a form posted to an entry's address may send asks: none, to register; the rename's, to rename. */
+/**
+ * What each `acao` a form posted to an entry's address may send asks: none, to register; the rename's, to rename; the
+ * agreement's, to record what was agreed.
+ */
 const actions = new Map<string | null, Registering["action"]>([
   [null, "register"],
   [renameAction, "rename"],
+  [agreeAction, "agree"],
 ]);
 
 /**
- * Why a registration or a rename was not taken, with the records as they are kept: no entry has the code; or the engine
- * refused to register or rename the entry that has it, and why.
+ * Why a registration, a rename or an agreement was not taken, with the records as they are kept: no entry has the code;
+ * the engine refused to register or rename the entry that has it, or to record the agreement, and why; or, for an
+ * agreement with a person recorded, a field cannot be taken, with what was chosen and typed.
  */
 export type NotRegistered = { readonly records: Records } & (
   | { readonly reason: "unknown" }
@@ -74,6 +87,7 @@ export type NotRegistered = { readonly records: Records } & (
       readonly entry: Someone;
       readonly refusal: RegistrationRefusal | RenamingRefusal;
     }
+  | { readonly reason: "unreadable"; readonly entry: Someone; readonly agreeing: Agreeing }
 );
 
 /**
@@ -82,7 +96,7 @@ export type NotRegistered = { readonly records: Records } & (
  * it recorded is still recorded; or, changing nothing, why it was not taken. A request taken once and since undone is
  * taken again as any other, and refused: its question waits again, or, decided since, its id is taken.
  */
-export function registered(records: Records, asked: Registering): Outcome<Records, NotRegistered> {
+export function registered(records: Records, asked: Naming): Outcome<Records, NotRegistered> {
   const done = registrationUnder(records.proposals, asked.id);
   if (done !== undefined && records.people.some(({ id }) => id === done.id)) {
     return accepted(records);
@@ -109,7 +123,7 @@ const changedMeanwhile = "Isto mudou enquanto você olhava. Confira de novo.";
  */
 export function registrationAnswer(
   outcome: Outcome<Records, NotRegistered>,
-  asked: Registering,
+  asked: Naming,
   view: View,
   query: string,
 ): Response {
@@ -117,28 +131,34 @@ export function registrationAnswer(
     const person = registrationUnder(outcome.value.proposals, asked.id);
     return person === undefined ? notFound(frameOf(outcome.value, view)) : seeOther(registeredAddress(person));
   }
-  return refusedAnswer(outcome.refusal, asked, view, query);
+  return refusedAnswer(outcome.refusal, asked.name, view, query);
 }
 
 /**
- * The answer to a registration or a rename not taken: the page not found for an unknown entry; `422` with the entry's
- * page, the name as it was typed in its field, marked as one that cannot be taken, with the line under it that says how
- * long a name may be, for a name the people refuse, as a correction's fields that cannot be taken are answered; and else
- * `409` with the entry's page as it is kept and an alert that says it changed meanwhile. Either page shows the money of
- * the period `query`, the query of the address posted to, says, as the entry's page at that address would.
+ * The answer to a registration, a rename or an agreement not taken: the page not found for an unknown entry; `422` with
+ * the entry's page, the name typed, `name`, in its field, marked as one that cannot be taken, with the line under it that
+ * says how long a name may be, for a name the people refuse, as a correction's fields that cannot be taken are answered;
+ * `422` with the person's page, the form of the agreement open holding what was chosen and typed, each field that
+ * cannot be taken marked, for an agreement whose fields cannot be taken; and else `409` with the entry's page as it is
+ * kept and an alert that says it changed meanwhile. Either page shows the money of the period `query`, the query of the
+ * address posted to, says, as the entry's page at that address would.
  */
-export function refusedAnswer(why: NotRegistered, asked: Registering, view: View, query: string): Response {
+export function refusedAnswer(why: NotRegistered, name: string | undefined, view: View, query: string): Response {
   const frame = frameOf(why.records, view);
   if (why.reason === "unknown") {
     return notFound(frame);
   }
+  const base = { query: periodQueryOf(query, view.today, "total"), keys: view.keys, done: undefined };
+  if (why.reason === "unreadable") {
+    const shown = { ...base, name: undefined, agreeing: why.agreeing, alert: undefined };
+    return page(frame, entryPageOf(why.records, why.entry, shown), 422);
+  }
   const { refusal } = why;
   const named = refusal.reason === "change-refused" && refusal.refusal.reason === "malformed-name";
   const shown = {
-    query: periodQueryOf(query, view.today, "total"),
-    keys: view.keys,
-    done: undefined,
-    name: named ? asked.name : undefined,
+    ...base,
+    name: named ? name : undefined,
+    agreeing: undefined,
     alert: named ? undefined : changedMeanwhile,
   };
   return page(frame, entryPageOf(why.records, why.entry, shown), named ? 422 : 409);

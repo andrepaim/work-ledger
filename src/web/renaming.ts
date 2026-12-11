@@ -5,7 +5,7 @@ import { renamedUnder, renameRecorded } from "../core/register.ts";
 import type { Records } from "../store/rows.ts";
 import { seeOther } from "./own-form.ts";
 import { entryCoded, renamedAddress } from "./people-query.ts";
-import { type NotRegistered, type Registering, refusedAnswer } from "./registration.ts";
+import { type Naming, type NotRegistered, refusedAnswer } from "./registration.ts";
 import type { Response, View } from "./respond.ts";
 
 // A person renamed from their page of Pessoas: a POST of the form under `Mudar o nome` to the entry's own address, which
@@ -19,7 +19,7 @@ import type { Response, View } from "./respond.ts";
  * its order, whose code is the one asked; or, changing nothing, why it was not taken. The name the person has already
  * is taken as nothing to do, and so is the same request again while its rename leaves the person under the name it gave.
  */
-export function renamed(records: Records, asked: Registering): Outcome<Records, NotRegistered> {
+export function renamed(records: Records, asked: Naming): Outcome<Records, NotRegistered> {
   const { appearances } = appearancesOf(records.conversations, records.bank, records.readings);
   const entry = entryCoded(everyone(records.people, appearances), asked.code);
   if (entry === undefined) {
@@ -40,11 +40,11 @@ export function renamed(records: Records, asked: Registering): Outcome<Records, 
  */
 export function renamingAnswer(
   outcome: Outcome<Records, NotRegistered>,
-  asked: Registering,
+  asked: Naming,
   view: View,
   query: string,
 ): Response {
   return outcome.ok
     ? seeOther(renamedAddress(asked.code, renamedUnder(outcome.value.proposals, asked.id)))
-    : refusedAnswer(outcome.refusal, asked, view, query);
+    : refusedAnswer(outcome.refusal, asked.name, view, query);
 }

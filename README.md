@@ -177,7 +177,7 @@ recorded. Such a decision can be undone
 from the line that says what was just decided or from the proposal's page, found under the chip *Decididas*, which
 lists what was decided, the latest first: *Desfazer* takes back what the decision recorded and puts the question back
 in the queue, unless something recorded since rests on it, which the page then says. A decision, an undo among them, a
-registration or a rename from *Pessoas* and a payment said from a document's page or from *Pagamentos* are the only things the application writes: a decision is written to the database with its history, in one transaction, against the version of the
+registration, a rename or an agreement from *Pessoas* and a payment said from a document's page or from *Pagamentos* are the only things the application writes: a decision is written to the database with its history, in one transaction, against the version of the
 proposal the page showed, the same form sent twice counting once, and a decision made meanwhile in another window is
 refused with the proposal shown again. All of them are taken only from the application's own page, as the browser tells it and as
 a secret made each time the server starts, carried by the page's form, shows; any other request that is not a GET is
@@ -220,7 +220,13 @@ person's page saying *Registrada.* with a link to that decision, where it can be
 which changes only how they appear, never what identifies them, nor the address of their page; the rename is recorded
 the same way, opens their page saying *Nome mudado.* with *Desfazer*, is listed under *Decididas* as *Nome mudado:*
 the earlier name and the new, and once undone waits in *A conferir* as *Mudar o nome de … para …?*. A rename is
-undone before a later one, and before the registration or payment that recorded the person. The page
+undone before a later one, and before the registration or payment that recorded the person. A person's page also
+says, under *Combinados*, what was agreed with them, the latest first: who pays, *A receber* or *A pagar*, how much,
+for which job, and how much of it was received or paid so far, or *Quitado*. *Novo combinado* says a new one: who
+pays, the value and the job, the job offering those already known; it is recorded the same way, opens their page
+saying *Combinado registrado.* with *Desfazer*, is listed under *Decididas* as *Combinado registrado:* and what was
+agreed, and once undone waits in *A conferir*, under *Outras*, as *Registrar este combinado?*. An agreement is undone
+before the registration of its person, and a job named only by an agreement is a job. The page
 *Obras*, at `/obras`, lists the jobs the payments count for and the obligations and the items recorded name, each with how many
 receipts were recorded for it and their total, and opens the page of each: what the business received and paid for the
 job, as the business `--business` names sees it or, by default, as the business's own side, the side the payments said

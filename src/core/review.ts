@@ -1,8 +1,9 @@
+import { agreedParty, agreementAsked } from "./agreements.ts";
 import type { Appearance } from "./appearances.ts";
 import { otherSideOf, type PaymentAsked, paymentAsked } from "./document-payments.ts";
 import { correctedItem } from "./item-corrections.ts";
 import { itemProposalId } from "./item-proposals.ts";
-import type { Item } from "./ledger.ts";
+import type { Item, Obligation } from "./ledger.ts";
 import { type Identifier, type People, type Person, sameIdentifier } from "./people.ts";
 import type { Change, Proposal } from "./proposals.ts";
 import { type WaitingKind, waitingKindOf, waits } from "./waiting.ts";
@@ -24,6 +25,8 @@ import { isRegistration, isRenaming } from "./who-is-who.ts";
  * - a payment of a document: the proposal is one (`paymentAsked`), with what it pays and the other side, the person
  *   recorded under the other side's id, as recorded now, else the person it records, or none when there is neither, and
  *   whether the owner's first answer to it was that the movement did not pay the document;
+ * - an agreement by hand (`agreementAsked`), of the kind of any other: the obligation it records, and the person it is
+ *   with, as recorded now, or none when they are no longer recorded;
  * - and for every other proposal, of whatever kind, its changes, in order.
  *
  * The appearances of who is who are those, in the order of the list given, that carry any identifier proposed.
@@ -55,6 +58,12 @@ export type Question =
       /** Whether the owner first said the movement did not pay the document (`declinePayment`). */
       readonly declined: boolean;
     } & PaymentAsked)
+  | {
+      readonly kind: "others";
+      readonly as: "agreement";
+      readonly obligation: Obligation;
+      readonly person: Person | undefined;
+    }
   | { readonly kind: WaitingKind; readonly as: "changes"; readonly changes: readonly Change[] };
 
 /** A proposal that waits, with what it asks. */
@@ -120,6 +129,11 @@ export function questionOf(proposal: Proposal, people: People, appearances: read
       other: people.find(({ id }) => id === party) ?? paid.registers,
       declined: proposal.decisions[0]?.action === "reject",
     };
+  }
+  const obligation = agreementAsked(proposal);
+  if (obligation !== undefined) {
+    const party = agreedParty(obligation);
+    return { kind: "others", as: "agreement", obligation, person: people.find(({ id }) => id === party) };
   }
   return { kind: waitingKindOf(proposal), as: "changes", changes };
 }
