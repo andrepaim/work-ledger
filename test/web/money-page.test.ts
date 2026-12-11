@@ -9,7 +9,7 @@ import { amount, signedAmount } from "../../src/web/markup.ts";
 import { type MoneyFilter, moneyQueryOf } from "../../src/web/money-query.ts";
 import { respond } from "../../src/web/respond.ts";
 import { readFile } from "../core/reading-support.ts";
-import { accepted, reading, saturdayMovements, weekMovements } from "../core/support.ts";
+import { accepted, nothingSaid, reading, saturdayMovements, weekMovements } from "../core/support.ts";
 import {
   bankOf,
   cardSide,
@@ -399,7 +399,7 @@ const listedIn = (page: string) =>
 /** The engine's movements for `query`, as the page reads the query. */
 function engineFor(bank: Bank, query: string) {
   const { shown } = moneyQueryOf(query, january);
-  return moneyMoved(bank, shown.kind === "days" ? shown.period : undefined, jobTimeZone);
+  return moneyMoved(bank, shown.kind === "days" ? shown.period : undefined, jobTimeZone, nothingSaid);
 }
 
 describe("accept-money-screen: the figures and the rows are the engine's, for any movements and period", () => {

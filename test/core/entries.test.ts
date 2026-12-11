@@ -43,7 +43,7 @@ import {
   worksName,
 } from "./everyone-support.ts";
 import { readFile, receipt, unsupportedFile } from "./reading-support.ts";
-import { accepted, reading } from "./support.ts";
+import { accepted, nothingSaid, reading } from "./support.ts";
 
 // Invented people, the invented ways they appear in the chat, the bank and the documents, an invented week at the bank
 // and invented proposals of who is who. Every id, name, tax number, amount and hash is invented.
@@ -367,7 +367,7 @@ describe("accept-person-money: the money that moved with an entry at the bank", 
       bank,
       entries: [person],
     } = entries() as { bank: ReturnType<typeof week>; entries: [Someone] };
-    const money = moneyWith(bank, person, undefined, jobTimeZone);
+    const money = moneyWith(bank, person, undefined, jobTimeZone, nothingSaid);
 
     expect(money.rows.map((row) => row.movement.transaction)).toEqual(["b", "a", "c", "f"]);
     expect(money.rows.map((row) => row.day)).toEqual(["2026-01-09", "2026-01-09", "2026-01-09", "2026-01-06"]);
@@ -380,7 +380,7 @@ describe("accept-person-money: the money that moved with an entry at the bank", 
       bank,
       entries: [person],
     } = entries() as { bank: ReturnType<typeof week>; entries: [Someone] };
-    const money = moneyWith(bank, person, { from: "2026-01-06", to: "2026-01-08" }, jobTimeZone);
+    const money = moneyWith(bank, person, { from: "2026-01-06", to: "2026-01-08" }, jobTimeZone, nothingSaid);
 
     expect(money.rows.map((row) => row.movement.transaction)).toEqual(["f"]);
     expect(money.counted).toEqual({ in: 0, out: 100_00, movements: 1 });
@@ -390,9 +390,13 @@ describe("accept-person-money: the money that moved with an entry at the bank", 
     const bank = week();
     const ambiguous: Someone = { as: "ambiguous", people: [], appearance: inDocuments([clientName, depotTax]) };
 
-    expect(moneyWith(bank, ambiguous, undefined, jobTimeZone).rows).toEqual([]);
-    expect(moneyWith(bank, { as: "person", person: client, appearances: [] }, undefined, jobTimeZone).rows).toEqual([]);
-    expect(moneyWith(bank, nobodys(undefined, inChat(contractorChat)), undefined, jobTimeZone).rows).toEqual([]);
+    expect(moneyWith(bank, ambiguous, undefined, jobTimeZone, nothingSaid).rows).toEqual([]);
+    expect(
+      moneyWith(bank, { as: "person", person: client, appearances: [] }, undefined, jobTimeZone, nothingSaid).rows,
+    ).toEqual([]);
+    expect(
+      moneyWith(bank, nobodys(undefined, inChat(contractorChat)), undefined, jobTimeZone, nothingSaid).rows,
+    ).toEqual([]);
   });
 
   /** Movements of a few counterparties, none between the owner's own accounts, each once. */
@@ -421,7 +425,7 @@ describe("accept-person-money: the money that moved with an entry at the bank", 
           ...held.map((key) => ({ id: key, name: key, identifiers: [{ kind: "name", value: key } as const] })),
         );
         for (const entry of everyone(people, appearancesOf(emptyConversations, bank, []).appearances)) {
-          const money = moneyWith(bank, entry, undefined, jobTimeZone);
+          const money = moneyWith(bank, entry, undefined, jobTimeZone, nothingSaid);
           const keys = identifiersIn(entry).map((identifier) => identifier.value);
           const { bank: atBank } = seenOf(entry);
 

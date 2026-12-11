@@ -1,12 +1,12 @@
-import { type Appearance, partyIdentifier } from "./appearances.ts";
-import type { Bank } from "./bank.ts";
+import { type Appearance, bankAppearances, partyIdentifier } from "./appearances.ts";
+import type { Bank, Movement } from "./bank.ts";
 import { dayIn, type Period } from "./days.ts";
-import type { Someone } from "./everyone.ts";
+import { everyone, type Someone } from "./everyone.ts";
 import type { ReadingRecord } from "./kept-readings.ts";
 import { ownSide } from "./ledger.ts";
 import { type Centavos, sum } from "./money.ts";
-import { type MoneyMoved, moneyMoved, moneyOf } from "./money-moved.ts";
-import { type Identifier, nameKey, sameIdentifier } from "./people.ts";
+import { type MoneyMoved, moneyMoved, moneyOf, type OwnerSaid } from "./money-moved.ts";
+import { type Identifier, nameKey, type People, sameIdentifier } from "./people.ts";
 import type { Waiting } from "./review.ts";
 import { identifierFields } from "./who-is-who.ts";
 
@@ -193,21 +193,41 @@ function placeOf(entry: Someone): number {
 
 /**
  * The money that moved with `entry` at the bank in `period`, or ever when there is none, as `moneyMoved` gives it for
- * `zone`: the bank's movements whose counterparty's name has the key that one of the entry's appearances at the bank is
- * listed under, newest first, with what they add up to, what counts apart from what moved between the owner's own
- * accounts. For a person and an entry of nobody's these are exactly the movements whose counterparty's key is one of
- * its identifiers; an ambiguous appearance, always of the documents, has none.
+ * `zone` and what the owner said (`ownerSaid`): the entry's movements (`movementOf`), newest first, with what they add
+ * up to, what counts apart from what moved between the owner's own accounts.
  */
-export function moneyWith(bank: Bank, entry: Someone, period: Period | undefined, zone: string): MoneyMoved {
+export function moneyWith(
+  bank: Bank,
+  entry: Someone,
+  period: Period | undefined,
+  zone: string,
+  ownerSaid: OwnerSaid,
+): MoneyMoved {
+  const of = movementOf(entry);
+  return moneyOf(moneyMoved(bank, period, zone, ownerSaid).rows.filter(({ movement }) => of(movement)));
+}
+
+/**
+ * Whether a movement of the bank is one of `entry`'s: its counterparty's name has the key that one of the entry's
+ * appearances at the bank is listed under. For a person and an entry of nobody's these are exactly the movements whose
+ * counterparty's key is one of its identifiers; an ambiguous appearance, always of the documents, has none.
+ */
+function movementOf(entry: Someone): (movement: Movement) => boolean {
   const keys = appearancesIn(entry)
     .filter((appearance) => appearance.in === "bank")
     .map((appearance) => appearance.identifiers[0].value);
-  return moneyOf(
-    moneyMoved(bank, period, zone).rows.filter(
-      ({ movement: { counterparty } }) =>
-        counterparty !== undefined && keys.some((key) => key === nameKey(counterparty)),
-    ),
-  );
+  return ({ counterparty }) => counterparty !== undefined && keys.some((key) => key === nameKey(counterparty));
+}
+
+/**
+ * What the owner said of the movements of `bank`, given `people`: that a movement's other side is the business itself
+ * when it is one of the movements (`movementOf`) of the entry of the business's own record (`isOwnEntry`) among
+ * everyone; of none, when there is no own record. Only an entry's appearances at the bank tell its movements, so
+ * everyone is worked out from those alone (`bankAppearances`).
+ */
+export function ownerSaid(people: People, bank: Bank): OwnerSaid {
+  const own = everyone(people, bankAppearances(bank)).filter(isOwnEntry).map(movementOf);
+  return (movement) => own.some((of) => of(movement));
 }
 
 /**

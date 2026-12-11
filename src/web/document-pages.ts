@@ -4,7 +4,7 @@ import type { Message, MessageObservation } from "../core/conversation.ts";
 import { dayIn, jobTimeZone } from "../core/days.ts";
 import { type MovementPayment, movementPayments, type PaidDocument } from "../core/document-payments.ts";
 import type { DocumentType } from "../core/document-type.ts";
-import { entryHolding } from "../core/entries.ts";
+import { entryHolding, ownerSaid } from "../core/entries.ts";
 import { everyone } from "../core/everyone.ts";
 import { correctedItem, itemChanges } from "../core/item-corrections.ts";
 import type { FailedProblem, ReadingRecord, UnsupportedProblem } from "../core/kept-readings.ts";
@@ -362,11 +362,12 @@ function remarksView(remarks: readonly string[], heading: "h2" | "h4"): string {
 /**
  * The line under a movement's description in the money page's table, wherever it lists the movement, of `records`:
  * what it pays, when it is the current evidence of a payment (`movementPayments`, `paidLine`); else the documents it is
- * near (`nearDocuments`, in São Paulo), which leave out what a payment settles.
+ * near (`nearDocuments`, in São Paulo, with what the owner said of the bank), which leave out what a payment settles.
  */
 export function movementLine(records: Records): Aside {
   const pays = movementPayments(records.ledger, records.readings);
-  const near = nearDocumentsLine(nearDocuments(records.bank, records.ledger, records.readings, jobTimeZone));
+  const said = ownerSaid(records.people, records.bank);
+  const near = nearDocumentsLine(nearDocuments(records.bank, records.ledger, records.readings, jobTimeZone, said));
   return (row) => {
     const paying = pays(row.movement);
     return paying === undefined ? near(row) : paidLine(paying, row.movement);

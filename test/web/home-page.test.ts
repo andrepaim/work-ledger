@@ -15,7 +15,7 @@ import { periodQueryOf } from "../../src/web/period-query.ts";
 import { respond } from "../../src/web/respond.ts";
 import { chatReading, hashOf, supplier } from "../core/conversation-support.ts";
 import { failedFile, readFile, unsupportedFile } from "../core/reading-support.ts";
-import { accepted, reading, weekMovements } from "../core/support.ts";
+import { accepted, nothingSaid, reading, weekMovements } from "../core/support.ts";
 import {
   bankOf,
   invented,
@@ -698,7 +698,7 @@ describe("accept-home-latest-movements: the five latest movements that count, of
       fc.asyncProperty(someMovements, someQuery, async (movements, query) => {
         const bank = bankOf(movements, { from: "2026-01-01", to: "2026-01-31" });
         const sheet = latestOf(await homeAt(query, recordsWith(bank), "2026-01-20")) ?? "";
-        const expected = moneyMoved(bank, undefined, jobTimeZone)
+        const expected = moneyMoved(bank, undefined, jobTimeZone, nothingSaid)
           .rows.filter((row) => row.own === undefined)
           .slice(0, 5)
           .map(({ movement }) => [

@@ -6,7 +6,7 @@ import type { ReadingRecord } from "./kept-readings.ts";
 import type { Ledger } from "./ledger.ts";
 import { asRead, lookedFor } from "./looked-for.ts";
 import type { Centavos } from "./money.ts";
-import { bankReach, type MoneyRow, moneyMoved } from "./money-moved.ts";
+import { bankReach, type MoneyRow, moneyMoved, type OwnerSaid } from "./money-moved.ts";
 import { nameKey } from "./people.ts";
 import type { DocumentKind } from "./reading.ts";
 import { inside } from "./who-is-who.ts";
@@ -63,7 +63,8 @@ export type NearMovements = {
  * document of another kind or of a kind not read, one with no amount or no day to look for it by, or a file not read,
  * gives `undefined`.
  *
- * The candidates are the movements the bank still brings, as `moneyMoved` gives them in `zone`, of exactly that
+ * The candidates are the movements the bank still brings, as `moneyMoved` gives them in `zone` with what the owner
+ * said (`ownerSaid`), so each row with why it is between the owner's own accounts when it is, of exactly that
  * amount, in or out, between the owner's own accounts or not, whose day in `zone` is at most `nearDays` days before or
  * after that day, the window being held within the calendar. Those whose counterparty's name is the same as the name
  * read of the receiver or of the payer come first, then the nearest day first, the same day before any other, then as
@@ -78,6 +79,7 @@ export function nearMovements(
   ledger: Ledger,
   record: ReadingRecord,
   zone: string,
+  ownerSaid: OwnerSaid,
 ): NearMovements | undefined {
   if (record.state !== "read") {
     return undefined;
@@ -89,7 +91,7 @@ export function nearMovements(
   }
   const window = { from: dayAfter(day, -nearDays), to: dayAfter(day, nearDays) };
   const names = [receiver.name, payer.name].map((name) => (name.state === "read" ? nameKey(name.value) : undefined));
-  const candidates = moneyMoved(bank, window, zone)
+  const candidates = moneyMoved(bank, window, zone, ownerSaid)
     .rows.filter((row) => row.movement.amount === amount)
     .map((row) => ({
       row,
@@ -123,7 +125,7 @@ export type NearDocuments = (movement: Pick<Movement, "source" | "transaction">)
 
 /**
  * The documents near each movement of `bank`, for a page to ask of each of its rows: a movement's documents are exactly
- * those of `readings` among whose candidates (`nearMovements`, on `ledger`, in `zone`) it is, in the order of
+ * those of `readings` among whose candidates (`nearMovements`, on `ledger`, in `zone`, with `ownerSaid`) it is, in the order of
  * `readings`, but that the likeness gives way to the fact: a document a payment of `ledger` names (`documentPayment`)
  * is near no movement, and a movement that is the current evidence of a payment of `ledger` (`currentLinkTo`) is near
  * no document. A movement no document is near, or that the bank does not bring, has none.
@@ -133,10 +135,13 @@ export function nearDocuments(
   ledger: Ledger,
   readings: readonly ReadingRecord[],
   zone: string,
+  ownerSaid: OwnerSaid,
 ): NearDocuments {
   const pairs = readings.flatMap((record) => {
     const near =
-      documentPayment(ledger, record.hash) === undefined ? nearMovements(bank, ledger, record, zone) : undefined;
+      documentPayment(ledger, record.hash) === undefined
+        ? nearMovements(bank, ledger, record, zone, ownerSaid)
+        : undefined;
     if (near === undefined) {
       return [];
     }

@@ -18,7 +18,7 @@ import { moneyMoved } from "../../src/core/money-moved.ts";
 import { type Candidate, nearDays, nearDocuments, nearMovements } from "../../src/core/near-movements.ts";
 import { checkedReading, type Draft } from "../../src/core/reading.ts";
 import { absent, receipt, unreadable } from "./reading-support.ts";
-import { accepted, reading } from "./support.ts";
+import { accepted, nothingSaid, reading } from "./support.ts";
 
 // A receipt and a proof read from documents, and the bank's movements that may be what paid them: invented movements
 // around 21 January 2026, of the receipt's R$ 2.020,00 and of other amounts. Every name, text and amount is invented.
@@ -86,7 +86,7 @@ const transactionsOf = (candidates: readonly Candidate[] | undefined) =>
   candidates?.map(({ row }) => row.movement.transaction);
 
 const near = (bank: Bank, record: ReadingRecord = document(), ledger: Ledger = emptyLedger) =>
-  nearMovements(bank, ledger, record, jobTimeZone);
+  nearMovements(bank, ledger, record, jobTimeZone, nothingSaid);
 
 describe("accept-near-movements: a receipt or a proof read with a total and a date has the bank's movements near it", () => {
   it("looks at receipts and proofs of payment read with their total and their date", () => {
@@ -153,7 +153,9 @@ describe("accept-near-movements: a receipt or a proof read with a total and a da
 
     expect(transactionsOf(near(bank)?.candidates)).toEqual(["late"]);
     expect(near(bank)?.candidates.map(({ row }) => row.day)).toEqual(["2026-01-24"]);
-    expect(transactionsOf(nearMovements(bank, emptyLedger, document(), "UTC")?.candidates)).toEqual(["early"]);
+    expect(transactionsOf(nearMovements(bank, emptyLedger, document(), "UTC", nothingSaid)?.candidates)).toEqual([
+      "early",
+    ]);
   });
 
   it("leaves nothing out for being between the owner's own accounts, and leaves out what the bank no longer brings", () => {
@@ -176,7 +178,7 @@ describe("accept-near-movements: a receipt or a proof read with a total and a da
     const bank = bankOf([movement]);
 
     expect(near(bank)?.candidates).toEqual([
-      { row: moneyMoved(bank, undefined, jobTimeZone).rows[0], daysAfter: -2, sameName: true },
+      { row: moneyMoved(bank, undefined, jobTimeZone, nothingSaid).rows[0], daysAfter: -2, sameName: true },
     ]);
   });
 
@@ -327,7 +329,7 @@ describe("accept-near-movements: properties of the movements near a document", (
       fc.property(someMovements, someDocument, (movements, { record, total, date }) => {
         const bank = bankOf(movements);
         const found = near(bank, record);
-        const within = moneyMoved(bank, undefined, jobTimeZone).rows.filter(
+        const within = moneyMoved(bank, undefined, jobTimeZone, nothingSaid).rows.filter(
           (row) => row.movement.amount === total && Math.abs(daysBetween(date, row.day)) <= nearDays,
         );
 
@@ -550,7 +552,7 @@ const documentNumber = (n: number, changes: Partial<Draft> = {}) => document(cha
 const dated = (day: string) => ({ date: { state: "read", value: day, excerpt: day } }) as const;
 
 const documentsNear = (bank: Bank, readings: readonly ReadingRecord[], ledger: Ledger = emptyLedger) =>
-  nearDocuments(bank, ledger, readings, jobTimeZone);
+  nearDocuments(bank, ledger, readings, jobTimeZone, nothingSaid);
 
 describe("accept-near-documents: a movement has the documents it is near", () => {
   it("gives a movement every document read that has it among its movements, in the order the readings are kept, each with its date", () => {
@@ -603,7 +605,9 @@ describe("accept-near-documents: a movement has the documents it is near", () =>
     const bank = bankOf([moved("late", 25, { date: "2026-01-25T02:30:00.000Z" })]);
 
     expect(documentsNear(bank, [document()])({ source: "saldo", transaction: "late" })).toHaveLength(1);
-    expect(nearDocuments(bank, emptyLedger, [document()], "UTC")({ source: "saldo", transaction: "late" })).toEqual([]);
+    expect(
+      nearDocuments(bank, emptyLedger, [document()], "UTC", nothingSaid)({ source: "saldo", transaction: "late" }),
+    ).toEqual([]);
   });
 });
 
@@ -633,7 +637,7 @@ describe("accept-near-documents: properties of the documents near a movement", (
       fc.property(someMovements, someDocuments, (movements, readings) => {
         const bank = bankOf(movements);
         const documents = documentsNear(bank, readings);
-        for (const { movement } of moneyMoved(bank, undefined, jobTimeZone).rows) {
+        for (const { movement } of moneyMoved(bank, undefined, jobTimeZone, nothingSaid).rows) {
           const holding = readings.filter((record) =>
             near(bank, record)?.candidates.some(({ row }) => row.movement.transaction === movement.transaction),
           );
@@ -684,7 +688,7 @@ describe("accept-near-by-registered: a movement has the documents it is near by 
         const bank = bankOf(movements);
         const ledger = holdingItems(...items.map((item, index) => ({ ...item, id: `item-${index}` })));
         const documents = documentsNear(bank, readings, ledger);
-        for (const { movement } of moneyMoved(bank, undefined, jobTimeZone).rows) {
+        for (const { movement } of moneyMoved(bank, undefined, jobTimeZone, nothingSaid).rows) {
           const holding = readings.flatMap((record) => {
             const found = near(bank, record, ledger);
             return found?.candidates.some(({ row }) => row.movement.transaction === movement.transaction)
@@ -912,14 +916,14 @@ describe("accept-movement-pays: properties of what a movement pays", () => {
       fc.property(someMovements, someDocuments, someLedger, (movements, readings, ledger) => {
         const bank = bankOf(movements);
         const documents = documentsNear(bank, readings, ledger);
-        const linked = moneyMoved(bank, undefined, jobTimeZone).rows.flatMap(({ movement }) =>
+        const linked = moneyMoved(bank, undefined, jobTimeZone, nothingSaid).rows.flatMap(({ movement }) =>
           readings
             .filter((record) => holds(ledger, movement.transaction, record.hash))
             .map((record) => ({ movement, record })),
         );
         for (const { movement, record } of linked) {
           expect(documents(movement)).toEqual([]);
-          for (const { movement: any } of moneyMoved(bank, undefined, jobTimeZone).rows) {
+          for (const { movement: any } of moneyMoved(bank, undefined, jobTimeZone, nothingSaid).rows) {
             expect(documents(any).map((each) => each.record)).not.toContain(record);
           }
         }
@@ -934,7 +938,7 @@ describe("accept-movement-pays: properties of what a movement pays", () => {
         const documents = documentsNear(bank, readings, ledger);
         const pays = movementPayments(ledger, readings);
         const named = new Set(ledger.payments.flatMap((each) => each.documents));
-        for (const { movement } of moneyMoved(bank, undefined, jobTimeZone).rows) {
+        for (const { movement } of moneyMoved(bank, undefined, jobTimeZone, nothingSaid).rows) {
           const expected =
             pays(movement) === undefined
               ? readings.filter(

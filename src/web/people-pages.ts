@@ -13,6 +13,7 @@ import {
   listedIn,
   moneyWith,
   nameOf,
+  ownerSaid,
   type Seen,
   seenOf,
   touching,
@@ -459,12 +460,14 @@ function appearing(entry: Someone): string {
 
 /**
  * The money at the bank, when the entry appears there at all: the period control, then for the period what came in
- * and went out, counting only what counts, and the movements as the money page's table, each with what it pays or the
+ * and went out, counting only what counts, with what the owner said of the bank (`ownerSaid`), and the movements as the
+ * money page's table, each with what it pays or the
  * documents it is near under its description (`movementLine`), or that there are none; for Outro with no days yet, how
  * to choose them.
  */
 function moneyPart(records: Records, entry: Someone, query: PeriodQuery): string {
-  if (moneyWith(records.bank, entry, undefined, jobTimeZone).rows.length === 0) {
+  const said = ownerSaid(records.people, records.bank);
+  if (moneyWith(records.bank, entry, undefined, jobTimeZone, said).rows.length === 0) {
     return "";
   }
   const { shown } = query;
@@ -474,7 +477,7 @@ function moneyPart(records: Records, entry: Someone, query: PeriodQuery): string
   if (shown.kind === "nothing") {
     return `<section class="person-part">${head}${chooseDays}</section>`;
   }
-  const money = moneyWith(records.bank, entry, shown.kind === "days" ? shown.period : undefined, jobTimeZone);
+  const money = moneyWith(records.bank, entry, shown.kind === "days" ? shown.period : undefined, jobTimeZone, said);
   const listed = money.rows.length === 0 ? noMovement : movementsTable(money.rows, "tudo", movementLine(records));
   return `<section class="person-part">${head}${figures(figuresOf(money), "h3")}${listed}</section>`;
 }

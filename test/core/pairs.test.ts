@@ -21,7 +21,7 @@ import type { Books, Change, Proposal, ProposalState } from "../../src/core/prop
 import { checkedReading, type Draft } from "../../src/core/reading.ts";
 import { proposedPersonId } from "../../src/core/who-is-who.ts";
 import { absent, receipt } from "./reading-support.ts";
-import { accepted, bought, paid, reading } from "./support.ts";
+import { accepted, bought, nothingSaid, paid, reading } from "./support.ts";
 
 // The payments that can be told at a glance: invented receipts and proofs of R$ 2.020,00 and R$ 990,00 of January
 // 2026, from an invented contractor to invented shops, and invented movements near them. Every name, id, tax number,
@@ -107,7 +107,7 @@ function asked(
 describe("accept-pairs: a document and the one movement that may have paid it, and paid nothing else", () => {
   it("pairs a receipt with its one movement near it, saying the record, what it was looked for by, the candidate and the other side", () => {
     const kept = world([moved("pix", 22)], [document(hashes.a, 21)]);
-    const near = nearMovements(kept.books.bank, kept.books.ledger, document(hashes.a, 21), jobTimeZone);
+    const near = nearMovements(kept.books.bank, kept.books.ledger, document(hashes.a, 21), jobTimeZone, nothingSaid);
 
     expect(pairsOf(kept)).toEqual([
       {

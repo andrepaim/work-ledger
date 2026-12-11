@@ -10,6 +10,7 @@ import {
   beforeFacts,
   fridayMovements,
   fridayTransactions,
+  nothingSaid,
   reading,
   saturdayMovements,
   saturdayTransactions,
@@ -84,39 +85,42 @@ const bankOf = (movements: readonly Movement[]) => imported(emptyBank, reading("
 const week = perTest(() => bankOf(weekMovements()));
 
 const transactionsOf = (bank: Bank, period: Period | undefined) =>
-  moneyMoved(bank, period, jobTimeZone).rows.map((row) => row.movement.transaction);
+  moneyMoved(bank, period, jobTimeZone, nothingSaid).rows.map((row) => row.movement.transaction);
 
 describe("accept-money-own-accounts: what moves between the owner's own accounts counts as neither in nor out", () => {
   it("tells the invented Saturday's redemption and card bill by the rail, and its transfer by the classification", () => {
     const [redemption, cardBill, toSavings, fuel] = saturdayMovements();
 
-    expect(ownOf(redemption)).toEqual({ why: "redemption", saidBy: "rail" });
-    expect(ownOf(cardBill)).toEqual({ why: "card-bill", saidBy: "rail" });
-    expect(ownOf(toSavings)).toEqual({ why: "transfer", saidBy: "classification" });
-    expect(ownOf(fuel)).toBeUndefined();
+    expect(ownOf(redemption, nothingSaid)).toEqual({ why: "redemption", saidBy: "rail" });
+    expect(ownOf(cardBill, nothingSaid)).toEqual({ why: "card-bill", saidBy: "rail" });
+    expect(ownOf(toSavings, nothingSaid)).toEqual({ why: "transfer", saidBy: "classification" });
+    expect(ownOf(fuel, nothingSaid)).toBeUndefined();
   });
 
   it("looks at the rail before the classification: the bill paid from the bank account is said by its rail", () => {
     const cardBill = saturdayMovements()[1];
 
     expect(cardBill.classification).toBe("debt_payment");
-    expect(ownOf(cardBill)).toEqual({ why: "card-bill", saidBy: "rail" });
-    expect(ownOf({ ...cardBill, rail: "PIX" })).toEqual({ why: "card-bill", saidBy: "classification" });
-    expect(ownOf({ ...cardBill, rail: undefined })).toEqual({ why: "card-bill", saidBy: "classification" });
+    expect(ownOf(cardBill, nothingSaid)).toEqual({ why: "card-bill", saidBy: "rail" });
+    expect(ownOf({ ...cardBill, rail: "PIX" }, nothingSaid)).toEqual({ why: "card-bill", saidBy: "classification" });
+    expect(ownOf({ ...cardBill, rail: undefined }, nothingSaid)).toEqual({
+      why: "card-bill",
+      saidBy: "classification",
+    });
   });
 
   it("tells the card's side of a bill by its rail and money put into an investment by its classification", () => {
-    expect(ownOf(cardSide())).toEqual({ why: "card-bill", saidBy: "rail" });
-    expect(ownOf(invested())).toEqual({ why: "investment", saidBy: "classification" });
+    expect(ownOf(cardSide(), nothingSaid)).toEqual({ why: "card-bill", saidBy: "rail" });
+    expect(ownOf(invested(), nothingSaid)).toEqual({ why: "investment", saidBy: "classification" });
   });
 
   it("counts the rest: the Friday's income and bill, a purchase on a card, and movements whose facts are not known", () => {
     for (const movement of fridayMovements()) {
-      expect(ownOf(movement)).toBeUndefined();
+      expect(ownOf(movement, nothingSaid)).toBeUndefined();
     }
-    expect(ownOf(saturdayMovements()[3])).toBeUndefined();
+    expect(ownOf(saturdayMovements()[3], nothingSaid)).toBeUndefined();
     for (const movement of [...weekMovements(), cardSide(), invested()]) {
-      expect(ownOf(beforeFacts(movement))).toBeUndefined();
+      expect(ownOf(beforeFacts(movement), nothingSaid)).toBeUndefined();
     }
   });
 
@@ -135,7 +139,7 @@ describe("accept-money-own-accounts: what moves between the owner's own accounts
     ["the investment's classification as the rail", { rail: "investment" }],
     ["an empty rail and classification", { rail: "", classification: "" }],
   ] as const)("matches the source's text exactly, so %s counts", (_what, fields) => {
-    expect(ownOf(invented("t", fields))).toBeUndefined();
+    expect(ownOf(invented("t", fields), nothingSaid)).toBeUndefined();
   });
 
   /** The five cases, in the order they are looked at. */
@@ -158,9 +162,11 @@ describe("accept-money-own-accounts: what moves between the owner's own accounts
           const movement = invented("t", { rail, classification, accountKind, direction });
           const first = cases.find(({ field, text }) => movement[field] === text);
 
-          expect(ownOf(movement)).toEqual(first === undefined ? undefined : { why: first.why, saidBy: first.field });
+          expect(ownOf(movement, nothingSaid)).toEqual(
+            first === undefined ? undefined : { why: first.why, saidBy: first.field },
+          );
           if (rail === "RESGATE_APLIC_FINANCEIRA" || rail === "PAGAMENTO_FATURA") {
-            expect(ownOf(movement)?.saidBy).toBe("rail");
+            expect(ownOf(movement, nothingSaid)?.saidBy).toBe("rail");
           }
         },
       ),
@@ -170,11 +176,13 @@ describe("accept-money-own-accounts: what moves between the owner's own accounts
 
 describe("accept-money-moved-in-period: the money that moved in a period", () => {
   it("lists the invented week newest first, each on its day in São Paulo, with what moved between the owner's accounts kept apart", () => {
-    const moved = moneyMoved(week(), undefined, jobTimeZone);
+    const moved = moneyMoved(week(), undefined, jobTimeZone, nothingSaid);
     const { transfer, stage, bill } = fridayTransactions;
     const { redemption, cardBill, toSavings, fuel } = saturdayTransactions;
 
-    expect(moved.rows.map(({ movement, day, own }) => [movement.transaction, day, own?.why])).toEqual([
+    expect(
+      moved.rows.map(({ movement, day, own }) => [movement.transaction, day, own && "why" in own ? own.why : own]),
+    ).toEqual([
       [fuel, "2026-01-10", undefined],
       [toSavings, "2026-01-10", "transfer"],
       [cardBill, "2026-01-10", "card-bill"],
@@ -191,8 +199,8 @@ describe("accept-money-moved-in-period: the money that moved in a period", () =>
   });
 
   it("counts the Friday alone, and the Saturday alone with its purchase on the card as money out on its day", () => {
-    const friday = moneyMoved(week(), { from: "2026-01-09", to: "2026-01-09" }, jobTimeZone);
-    const saturday = moneyMoved(week(), { from: "2026-01-10", to: "2026-01-10" }, jobTimeZone);
+    const friday = moneyMoved(week(), { from: "2026-01-09", to: "2026-01-09" }, jobTimeZone, nothingSaid);
+    const saturday = moneyMoved(week(), { from: "2026-01-10", to: "2026-01-10" }, jobTimeZone, nothingSaid);
 
     expect(friday.counted).toEqual({ in: centavos(5_800_00), out: centavos(89_90), movements: 3 });
     expect(friday.own).toEqual(zeros);
@@ -215,7 +223,7 @@ describe("accept-money-moved-in-period: the money that moved in a period", () =>
     const bank = bankOf([...weekMovements(), lateFriday()]);
     const late = lateFriday().transaction;
 
-    expect(moneyMoved(bank, { from: "2026-01-09", to: "2026-01-09" }, jobTimeZone).rows[0]).toEqual({
+    expect(moneyMoved(bank, { from: "2026-01-09", to: "2026-01-09" }, jobTimeZone, nothingSaid).rows[0]).toEqual({
       movement: lateFriday(),
       day: "2026-01-09",
       own: undefined,
@@ -231,9 +239,15 @@ describe("accept-money-moved-in-period: the money that moved in a period", () =>
     const firstOfSaturday = invented("first", { date: "2026-01-10T03:00:00.000Z" });
     const bank = bankOf([lastOfFriday, firstOfSaturday]);
 
-    expect(moneyMoved(bank, undefined, jobTimeZone).rows.map((row) => row.day)).toEqual(["2026-01-10", "2026-01-09"]);
-    expect(moneyMoved(bank, undefined, "UTC").rows.map((row) => row.day)).toEqual(["2026-01-10", "2026-01-10"]);
-    expect(moneyMoved(week(), undefined, "Asia/Kolkata").rows.map((row) => row.day)).toEqual([
+    expect(moneyMoved(bank, undefined, jobTimeZone, nothingSaid).rows.map((row) => row.day)).toEqual([
+      "2026-01-10",
+      "2026-01-09",
+    ]);
+    expect(moneyMoved(bank, undefined, "UTC", nothingSaid).rows.map((row) => row.day)).toEqual([
+      "2026-01-10",
+      "2026-01-10",
+    ]);
+    expect(moneyMoved(week(), undefined, "Asia/Kolkata", nothingSaid).rows.map((row) => row.day)).toEqual([
       "2026-01-10",
       "2026-01-10",
       "2026-01-10",
@@ -250,12 +264,14 @@ describe("accept-money-moved-in-period: the money that moved in a period", () =>
     const tuesday = imported(monday, reading("tuesday", weekMovements(), { at: "2026-01-13T12:00:00.000Z" }));
 
     expect(transactionsOf(monday, undefined)).not.toContain(fridayTransactions.stage);
-    expect(moneyMoved(monday, undefined, jobTimeZone).counted).toEqual({
+    expect(moneyMoved(monday, undefined, jobTimeZone, nothingSaid).counted).toEqual({
       in: centavos(800_00),
       out: centavos(134_90),
       movements: 3,
     });
-    expect(moneyMoved(tuesday, undefined, jobTimeZone)).toEqual(moneyMoved(week(), undefined, jobTimeZone));
+    expect(moneyMoved(tuesday, undefined, jobTimeZone, nothingSaid)).toEqual(
+      moneyMoved(week(), undefined, jobTimeZone, nothingSaid),
+    );
   });
 
   it("keeps movements of the same instant in the order they are kept", () => {
@@ -272,14 +288,14 @@ describe("accept-money-moved-in-period: the money that moved in a period", () =>
   });
 
   it("counts a purchase on a card as money out, and every movement whose facts are not known, in or out", () => {
-    const moved = moneyMoved(bankOf(weekMovements().map(beforeFacts)), undefined, jobTimeZone);
+    const moved = moneyMoved(bankOf(weekMovements().map(beforeFacts)), undefined, jobTimeZone, nothingSaid);
 
     expect(moved.counted).toEqual({ in: centavos(6_800_00), out: centavos(934_90), movements: 7 });
     expect(moved.own).toEqual(zeros);
   });
 
   it("keeps the card's side of the bill and money put into an investment apart", () => {
-    const moved = moneyMoved(bankOf([...weekMovements(), cardSide(), invested()]), undefined, jobTimeZone);
+    const moved = moneyMoved(bankOf([...weekMovements(), cardSide(), invested()]), undefined, jobTimeZone, nothingSaid);
 
     expect(moved.counted).toEqual({ in: centavos(5_800_00), out: centavos(134_90), movements: 4 });
     expect(moved.own).toEqual({ in: centavos(1_300_00), out: centavos(2_800_00), movements: 5 });
@@ -292,11 +308,15 @@ describe("accept-money-moved-in-period: the money that moved in a period", () =>
     ["starts on a day written otherwise", { from: "2026-1-09", to: "2026-01-10" }],
     ["ends on a day written otherwise", { from: "2026-01-09", to: "2026-01-10T23:59:59.999Z" }],
   ])("gives no row and zeros for a period that %s", (_what, period) => {
-    expect(moneyMoved(week(), period, jobTimeZone)).toEqual({ rows: [], counted: zeros, own: zeros });
+    expect(moneyMoved(week(), period, jobTimeZone, nothingSaid)).toEqual({ rows: [], counted: zeros, own: zeros });
   });
 
   it("gives no row and zeros for a bank that kept nothing", () => {
-    expect(moneyMoved(emptyBank, undefined, jobTimeZone)).toEqual({ rows: [], counted: zeros, own: zeros });
+    expect(moneyMoved(emptyBank, undefined, jobTimeZone, nothingSaid)).toEqual({
+      rows: [],
+      counted: zeros,
+      own: zeros,
+    });
   });
 
   /** The day of an instant in São Paulo, by `Intl`. */
@@ -344,7 +364,7 @@ describe("accept-money-moved-in-period: the money that moved in a period", () =>
   it("lists every movement the bank still brings whose São Paulo day is in the period, each once, with its day and what it is", () => {
     fc.assert(
       fc.property(someBank, fc.option(somePeriod, { nil: undefined }), (bank, period) => {
-        const moved = moneyMoved(bank, period, jobTimeZone);
+        const moved = moneyMoved(bank, period, jobTimeZone, nothingSaid);
         const expected = bank.observations
           .filter(({ missingSince }) => missingSince === undefined)
           .map(({ movement }) => movement)
@@ -358,7 +378,7 @@ describe("accept-money-moved-in-period: the money that moved in a period", () =>
         );
         for (const row of moved.rows) {
           expect(row.day).toBe(saoPauloDay(row.movement.date));
-          expect(row.own).toEqual(ownOf(row.movement));
+          expect(row.own).toEqual(ownOf(row.movement, nothingSaid));
         }
       }),
       { numRuns: 300 },
@@ -368,7 +388,7 @@ describe("accept-money-moved-in-period: the money that moved in a period", () =>
   it("puts each movement in exactly one of the two totals, which add up to the plain sums by direction, in whole centavos", () => {
     fc.assert(
       fc.property(someBank, fc.option(somePeriod, { nil: undefined }), (bank, period) => {
-        const { rows, counted, own } = moneyMoved(bank, period, jobTimeZone);
+        const { rows, counted, own } = moneyMoved(bank, period, jobTimeZone, nothingSaid);
         const total = (direction: Movement["direction"], which: (row: (typeof rows)[number]) => boolean) =>
           rows
             .filter((row) => row.movement.direction === direction && which(row))
@@ -415,7 +435,7 @@ describe("accept-money-moved-in-period: the money that moved in a period", () =>
   it("orders the rows newest first by their instant, those of the same instant in the order they are kept", () => {
     fc.assert(
       fc.property(someBank, (bank) => {
-        const { rows } = moneyMoved(bank, undefined, jobTimeZone);
+        const { rows } = moneyMoved(bank, undefined, jobTimeZone, nothingSaid);
         const keptAt = (movement: Movement) => bank.observations.findIndex((each) => each.movement === movement);
 
         for (const [index, row] of rows.entries()) {

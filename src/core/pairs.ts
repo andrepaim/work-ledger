@@ -1,5 +1,6 @@
 import type { Appearance } from "./appearances.ts";
 import { paymentProposalOf } from "./document-payments.ts";
+import { ownerSaid } from "./entries.ts";
 import type { ReadingRecord } from "./kept-readings.ts";
 import { type Candidate, type NearMovements, nearDocuments, nearMovements } from "./near-movements.ts";
 import { type OtherSide, payees } from "./pay.ts";
@@ -26,7 +27,8 @@ export type Pair = {
 
 /**
  * The pairs of `books`, among the documents `readings`, in the order the pages list them, given `appearances`, the list
- * `appearancesOf` gives, the days told in `zone`. A document and a movement are a pair when the movement is the
+ * `appearancesOf` gives, the days told in `zone` and the movements near a document with what the owner said of the
+ * books' bank (`ownerSaid`). A document and a movement are a pair when the movement is the
  * document's only candidate (`nearMovements`) and the document the only one the movement is near (`nearDocuments`),
  * so that a document a payment names is in none, nor is a movement that is a payment's current evidence; when `payees`
  * accepts the movement for the document, so that one between the owner's own accounts is in none, nor one whose other
@@ -41,10 +43,11 @@ export function pairs(
   readings: readonly ReadingRecord[],
   zone: string,
 ): readonly Pair[] {
-  const documentsNear = nearDocuments(books.bank, books.ledger, readings, zone);
+  const said = ownerSaid(books.people, books.bank);
+  const documentsNear = nearDocuments(books.bank, books.ledger, readings, zone, said);
   const sideOf = payees(books, appearances);
   const found = readings.flatMap((record) => {
-    const near = nearMovements(books.bank, books.ledger, record, zone);
+    const near = nearMovements(books.bank, books.ledger, record, zone, said);
     if (near === undefined || record.state !== "read") {
       return [];
     }

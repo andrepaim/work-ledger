@@ -2,11 +2,26 @@ import type { Bank, Movement } from "./bank.ts";
 import { compareTimes, dayIn, isDay, type Period, timeOf } from "./days.ts";
 import { type Centavos, sum } from "./money.ts";
 
-/** Why a movement is between the owner's own accounts, and what said so: the bank's rail, or what the source takes it for. */
-export type Own = {
+/**
+ * Why the bank's facts say a movement is between the owner's own accounts, and which of them: its rail, or what the
+ * source takes it for.
+ */
+export type BankOwn = {
   readonly why: "redemption" | "card-bill" | "transfer" | "investment";
   readonly saidBy: "rail" | "classification";
 };
+
+/**
+ * Why a movement is between the owner's own accounts: the bank's facts say so (`BankOwn`), or the owner did, having
+ * said that its other side is the business itself.
+ */
+export type Own = BankOwn | { readonly saidBy: "owner" };
+
+/**
+ * Whether the owner said that the other side of a movement is the business itself: its counterparty is the business's
+ * own record, as `ownerSaid` (`entries.ts`) tells it from the people.
+ */
+export type OwnerSaid = (movement: Movement) => boolean;
 
 /** A movement of the bank, with its day and, when it is between the owner's own accounts, why. */
 export type MoneyRow = {
@@ -36,10 +51,12 @@ export type BankReach = { readonly importedTo: string | undefined; readonly avai
  * an investment redeemed and a card's bill paid, on the card's side, by the rail; a card's bill paid, on the bank
  * account's side, a transfer and money put into an investment, by the classification. So the rail is looked at before
  * the classification. A card is one of the owner's accounts: a purchase on it counts, and paying its bill does not
- * count again. A movement whose facts are not known counts.
+ * count again. When none of these holds, a movement the owner said is to or from the business itself (`ownerSaid`) is
+ * between the owner's own accounts by the owner's word; so the bank's facts win when both hold. Any other movement,
+ * one whose facts are not known among them, counts.
  */
-export function ownOf(movement: Movement): Own | undefined {
-  const cases: readonly (readonly [Own["saidBy"], string, Own["why"]])[] = [
+export function ownOf(movement: Movement, ownerSaid: OwnerSaid): Own | undefined {
+  const cases: readonly (readonly [BankOwn["saidBy"], string, BankOwn["why"]])[] = [
     ["rail", "RESGATE_APLIC_FINANCEIRA", "redemption"],
     ["rail", "PAGAMENTO_FATURA", "card-bill"],
     ["classification", "debt_payment", "card-bill"],
@@ -47,24 +64,28 @@ export function ownOf(movement: Movement): Own | undefined {
     ["classification", "investment", "investment"],
   ];
   const found = cases.find(([saidBy, text]) => movement[saidBy] === text);
-  return found === undefined ? undefined : { why: found[2], saidBy: found[0] };
+  if (found !== undefined) {
+    return { why: found[2], saidBy: found[0] };
+  }
+  return ownerSaid(movement) ? { saidBy: "owner" } : undefined;
 }
 
 /**
  * The movements the bank still brings whose day in `zone` is in `period`, both days included, or every one when there
  * is no period, newest first, those of the same instant in the order they are kept; and what they add up to, what
- * counts as money in and out apart from what moved between the owner's own accounts. A period that is not two real
- * days in order holds no day, so it gives no row and zeros: the caller that read it decides what to say of it.
+ * counts as money in and out apart from what moved between the owner's own accounts, as `ownOf` tells it with what the
+ * owner said (`ownerSaid`). A period that is not two real days in order holds no day, so it gives no row and zeros: the
+ * caller that read it decides what to say of it.
  *
  * Unlike the import's scope, which counts days as the source does, by their UTC day, a movement late in the evening in
  * São Paulo is on its São Paulo day. The bank's instants all have the form `2026-01-09T17:40:01.051Z`, held to it when
  * they are imported, so their order as text, which `localeCompare` gives as the rest of the core orders instants, is
  * their order in time.
  */
-export function moneyMoved(bank: Bank, period: Period | undefined, zone: string): MoneyMoved {
+export function moneyMoved(bank: Bank, period: Period | undefined, zone: string, ownerSaid: OwnerSaid): MoneyMoved {
   const rows = bank.observations
     .filter((each) => each.missingSince === undefined)
-    .map(({ movement }) => ({ movement, day: dayIn(movement.date, zone), own: ownOf(movement) }))
+    .map(({ movement }) => ({ movement, day: dayIn(movement.date, zone), own: ownOf(movement, ownerSaid) }))
     .filter((row) => within(period, row.day))
     .toSorted((left, right) => right.movement.date.localeCompare(left.movement.date));
   return moneyOf(rows);

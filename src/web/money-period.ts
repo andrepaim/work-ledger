@@ -1,7 +1,7 @@
 import type { Bank } from "../core/bank.ts";
 import { jobTimeZone } from "../core/days.ts";
 import type { Centavos } from "../core/money.ts";
-import { bankReach, type MoneyMoved, type MoneyRow, moneyMoved } from "../core/money-moved.ts";
+import { bankReach, type MoneyMoved, type MoneyRow, moneyMoved, type OwnerSaid } from "../core/money-moved.ts";
 import { formatDay } from "./format.ts";
 import { amount, escapeHtml, icon } from "./markup.ts";
 import { filterAddress, type MoneyFilter, type MoneyQuery, periodAddress } from "./money-query.ts";
@@ -33,12 +33,14 @@ export type Figure = {
 export type PeriodMoney = { readonly shown: string; readonly moved: MoneyMoved | undefined };
 
 /**
- * What `bank` moved in the period of `query`, as a page shows it: the two figures as `figures` writes them, the line
- * of the owner's own accounts and the line of how far the bank was imported, each when it applies; or, with nothing
- * ever imported, that no statement was and how to import one; or, for Outro with no days yet, how to choose them.
+ * What `bank` moved in the period of `query`, with what the owner said of it (`ownerSaid`), as a page shows it: the two
+ * figures as `figures` writes them, the line of the owner's own accounts and the line of how far the bank was imported,
+ * each when it applies; or, with nothing ever imported, that no statement was and how to import one; or, for Outro with
+ * no days yet, how to choose them.
  */
 export function periodMoney(
   bank: Bank,
+  said: OwnerSaid,
   query: MoneyQuery,
   figures: (each: readonly [Figure, Figure]) => string,
 ): PeriodMoney {
@@ -56,7 +58,7 @@ export function periodMoney(
     return { shown: chooseDays, moved: undefined };
   }
   const period = shown.kind === "days" ? shown.period : undefined;
-  const moved = moneyMoved(bank, period, jobTimeZone);
+  const moved = moneyMoved(bank, period, jobTimeZone, said);
   const beyond =
     period !== undefined && period.to > importedTo
       ? `<p class="line warn">${icon("clock")}O banco foi importado até ${formatDay(importedTo)}; depois disso nada ` +

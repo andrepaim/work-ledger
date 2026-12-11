@@ -108,6 +108,14 @@ export function appearancesOf(
   };
 }
 
+/**
+ * The appearances at the bank alone, those `appearancesOf` gives of `bank` whatever the conversations and the readings,
+ * in the order first found: the bank's movements are told by them alone.
+ */
+export function bankAppearances(bank: Bank): readonly Appearance[] {
+  return inBank(bank).appearances;
+}
+
 /** The person an appearance belongs to, by the people who hold its identifiers. */
 export function knownAs(people: People, appearance: Pick<Appearance, "identifiers">): KnownAs {
   const holders = people.filter((person) =>

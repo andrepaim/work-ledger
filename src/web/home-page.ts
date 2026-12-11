@@ -1,3 +1,4 @@
+import { ownerSaid } from "../core/entries.ts";
 import type { Records } from "../store/rows.ts";
 import { formatDayInWords } from "./format.ts";
 import { latestSheet, sourcesSheet, waitingSheet } from "./home-sheets.ts";
@@ -12,16 +13,20 @@ import type { Page } from "./shell.ts";
 // what the engine can tell: the money that moved in the period, as the money page shows it, and, whatever the period,
 // the decisions that wait, how far each source reaches and the latest movements. Read only, with no script.
 
-/** Hoje on `today`, a real day in São Paulo, for the records kept and the period `query` asks for. */
+/**
+ * Hoje on `today`, a real day in São Paulo, for the records kept and the period `query` asks for, its money with what
+ * the owner said of the bank (`ownerSaid`).
+ */
 export function homePage(records: Records, query: PeriodQuery, today: string): Page {
   const head = periodHead("Hoje", `<p class="date">${formatDayInWords(today)}</p>`, query, { path: "/", kept: [] });
-  const money = periodMoney(records.bank, { ...query, filter: "tudo" }, (each) => figures(each, query));
+  const said = ownerSaid(records.people, records.bank);
+  const money = periodMoney(records.bank, said, { ...query, filter: "tudo" }, (each) => figures(each, query));
   return {
     title: "Hoje",
     screen: "home",
     content:
       `${head}${notValidLine(query)}${money.shown}<div class="cols">${waitingSheet(records)}` +
-      `<div class="stack">${sourcesSheet(records)}${latestSheet(records.bank)}</div></div>`,
+      `<div class="stack">${sourcesSheet(records)}${latestSheet(records.bank, said)}</div></div>`,
   };
 }
 

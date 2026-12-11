@@ -8,7 +8,7 @@ import {
   payingOf,
   paymentProposalOf,
 } from "../core/document-payments.ts";
-import { nameOf } from "../core/entries.ts";
+import { nameOf, ownerSaid } from "../core/entries.ts";
 import type { Key } from "../core/evidence.ts";
 import type { ReadingRecord } from "../core/kept-readings.ts";
 import { ownSide } from "../core/ledger.ts";
@@ -91,8 +91,8 @@ export function bankSection(records: Records, record: ReadingRecord, shown: Bank
 /**
  * A payment of the document: that it was paid, `Pago`, when the business paid, else received, `Recebido`, on the day in
  * São Paulo of its movement when the bank brings it, to or from the person recorded as the other side, linked to their
- * page, when one is; the movement in the money page's table; and a link to the decision that recorded it, when one
- * stands. No candidate and no button. `place` is the attribute of the place, when the section holds it.
+ * page, when one is; the movement in the money page's table, with what the owner said of the bank (`ownerSaid`); and a
+ * link to the decision that recorded it, when one stands. No candidate and no button. `place` is the attribute of the place, when the section holds it.
  */
 function paidView(records: Records, { payment, evidence }: DocumentPayment, place: string): string {
   const out = payment.payer === ownSide;
@@ -100,7 +100,7 @@ function paidView(records: Records, { payment, evidence }: DocumentPayment, plac
   const row =
     evidence === undefined
       ? undefined
-      : moneyMoved(records.bank, undefined, jobTimeZone).rows.find(
+      : moneyMoved(records.bank, undefined, jobTimeZone, ownerSaid(records.people, records.bank)).rows.find(
           ({ movement }) => movement.source === evidence.source && movement.transaction === evidence.transaction,
         );
   const when = row === undefined ? "" : ` em ${formatDay(row.day)}`;
@@ -117,7 +117,7 @@ function paidView(records: Records, { payment, evidence }: DocumentPayment, plac
 
 /**
  * The movements near the document, none when it has none by its nature (`nearMovements`, looked for by what was
- * registered from it when an item of the ledger has it in its evidence): first, when what it was looked for by is not
+ * registered from it when an item of the ledger has it in its evidence, with what the owner said of the bank): first, when what it was looked for by is not
  * what was read, a line that says so (`unlikeLine`); then the movements of that amount near that day in the money
  * page's table, each with how far its day is from that day and whether its name is the same, never called the payment,
  * then the button that says it paid the document, or why it cannot; or that there is none; then, when the imports did
@@ -126,7 +126,13 @@ function paidView(records: Records, { payment, evidence }: DocumentPayment, plac
  * when it was for other days. `place` is the attribute of the place, when the section holds it.
  */
 function nearView(records: Records, record: ReadingRecord, keys: FormKeys, place: string): string {
-  const near = nearMovements(records.bank, records.ledger, record, jobTimeZone);
+  const near = nearMovements(
+    records.bank,
+    records.ledger,
+    record,
+    jobTimeZone,
+    ownerSaid(records.people, records.bank),
+  );
   if (near === undefined || record.state !== "read") {
     return "";
   }

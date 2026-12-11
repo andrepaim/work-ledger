@@ -1,6 +1,6 @@
 import type { Bank, Movement } from "../core/bank.ts";
 import { type Centavos, centavos, sum } from "../core/money.ts";
-import type { MoneyRow, Own } from "../core/money-moved.ts";
+import type { BankOwn, MoneyRow, Own, OwnerSaid } from "../core/money-moved.ts";
 import { formatDay, formatTime } from "./format.ts";
 import { amount, bankBadge, escapeHtml, signedAmount } from "./markup.ts";
 import { counts, type Figure, listedBy, movements, periodMoney } from "./money-period.ts";
@@ -24,7 +24,7 @@ const filterLabels: Readonly<Record<MoneyFilter, string>> = {
   cartao: "No cartão",
 };
 
-const whyWords: Readonly<Record<Own["why"], string>> = {
+const whyWords: Readonly<Record<BankOwn["why"], string>> = {
   redemption: "resgate de aplicação",
   "card-bill": "fatura do cartão",
   transfer: "transferência",
@@ -34,10 +34,13 @@ const whyWords: Readonly<Record<Own["why"], string>> = {
 /** The markup to write under the description of a row of the table of movements: nothing, or a quiet line. */
 export type Aside = (row: MoneyRow) => string;
 
-/** The money page for `bank`, showing what `query` asks for, each row of its table with its `aside`. */
-export function moneyPage(bank: Bank, query: MoneyQuery, aside: Aside): Page {
+/**
+ * The money page for `bank`, with what the owner said of it (`ownerSaid`), showing what `query` asks for, each row of
+ * its table with its `aside`.
+ */
+export function moneyPage(bank: Bank, said: OwnerSaid, query: MoneyQuery, aside: Aside): Page {
   const head = periodHead("Dinheiro", undefined, query, { path: "/dinheiro", kept: filterPairs(query.filter) });
-  const money = periodMoney(bank, query, (each) => figures(each, "h2"));
+  const money = periodMoney(bank, said, query, (each) => figures(each, "h2"));
   const listed = money.moved === undefined ? "" : `${chips(query)}${listing(money.moved.rows, query.filter, aside)}`;
   return { title: "Dinheiro", screen: "money", content: `${head}${notValidLine(query)}${money.shown}${listed}` };
 }
@@ -151,18 +154,30 @@ function sides(counted: boolean, amountOf: (direction: Movement["direction"]) =>
 }
 
 /**
- * What a movement is: between the owner's own accounts, with why, and that its source said so when it was the
- * classification and not the bank's rail; on a card; both for a card's bill on the card's side; or nothing more.
+ * What a movement is: between the owner's own accounts, with why (`whyOf`); on a card; both for a card's bill on the
+ * card's side; or nothing more.
  */
 function whatItIs({ movement, own }: MoneyRow): string {
-  const said = own?.saidBy === "classification" ? `, segundo o ${sourceNames[movement.source]}` : "";
   const parts = [
     own === undefined
       ? undefined
-      : `<span class="tag">Entre suas contas</span> <span class="why">${whyWords[own.why]}${said}</span>`,
+      : `<span class="tag">Entre suas contas</span> <span class="why">${whyOf(own, movement)}</span>`,
     movement.accountKind === "card" ? '<span class="tag">No cartão</span>' : undefined,
   ];
   return parts.filter((part) => part !== undefined).join(" ");
+}
+
+/**
+ * Why a movement is between the owner's own accounts, in words: what the bank's facts say it is for, and that its
+ * source said so when it was the classification and not the bank's rail; or, when the owner said its other side is the
+ * business itself, that it went to or came from an account of theirs by their word.
+ */
+function whyOf(own: Own, movement: Movement): string {
+  if (own.saidBy === "owner") {
+    const way = movement.direction === "out" ? "Para uma conta sua" : "De uma conta sua";
+    return `${way}: você disse que este nome é seu.`;
+  }
+  return `${whyWords[own.why]}${own.saidBy === "classification" ? `, segundo o ${sourceNames[movement.source]}` : ""}`;
 }
 
 /**

@@ -11,7 +11,7 @@ import { owed } from "../core/support.ts";
 import { client, long, ownedBank, ownRecordOf, sameQuestion, short } from "./own-support.ts";
 import { nearBank, payable, receiptAt } from "./payment-support.ts";
 import { entryAt, keyOfNobody, street, streetKeys } from "./registration-support.ts";
-import { codeOf, holding, keys, mainOf, withoutIcons } from "./support.ts";
+import { amountOf, codeOf, holding, keys, mainOf, withoutIcons } from "./support.ts";
 
 // Saying from an entry's page of Pessoas that it is the business's own, and where the business is then seen, worked out
 // without a socket, on the invented owner's bank. Every name, number, id and request is invented.
@@ -315,6 +315,85 @@ describe("accept-own-record: a movement whose other side is the business's own r
 
     expect(await mainAt(receiptAt, records)).toContain(said);
     expect(await mainAt(receiptAt, payable())).not.toContain(said);
+  });
+});
+
+describe("accept-own-record-between-accounts: what the owner says is theirs moved between their accounts, wherever the sums are", () => {
+  const money = "/dinheiro?periodo=total";
+  const today = "/?periodo=total";
+  /** The figure Saiu of the money page, of `written` in `count`. */
+  const saiu = (written: string, count: string) =>
+    `<section class="sheet"><h2>Saiu</h2><p class="figure">${amountOf(written)}</p><p class="count">${count}</p></section>`;
+  /** The figure Saiu of Hoje, of `written` in `count`. */
+  const todaySaiu = (written: string, count: string) =>
+    '<span class="label">Saiu</span><span class="sr-only">, </span>' +
+    `<span class="figure">${amountOf(written)}</span><span class="sr-only">, </span><span class="count">${count}</span>`;
+  const ownLine =
+    `<p class="line">2 movimentos entre suas contas ficam fora dessas somas: ${amountOf("R$ 2.200,00")} saíram. ` +
+    '<a href="/dinheiro?periodo=total&amp;filtro=suas-contas">Ver</a></p>';
+  /** What a row says it is, between the owner's accounts by the owner's word, for money out or in. */
+  const why = (words: string) =>
+    `<td class="what" role="cell"><span class="tag">Entre suas contas</span> <span class="why">${words}: você disse ` +
+    "que este nome é seu.</span></td>";
+  const latestToOwner = '<li><span class="who">DONA INVENTADA</span>';
+
+  it("counts a transfer to the owner's name in Saiu; after Sou eu, out of Saiu and in the line of what stays out; undone, in Saiu again", async () => {
+    const before = await mainAt(money, ownedBank([]));
+    const { after } = mine(shortKey);
+    const said = await mainAt(money, after);
+    const undone = press(after, "mine:pedido-1", "desfazer", 2, "pedido-2").after;
+
+    expect(before).toContain(`${saiu("R$ 2.289,90", "3 movimentos")}</div><div class="chips"`);
+    expect(said).toContain(`${saiu("R$ 89,90", "1 movimento")}</div>${ownLine}<div class="chips"`);
+    expect(said).toContain(`<td class="who" role="cell">DONA INVENTADA</td>`);
+    expect(undone.people).toEqual([client]);
+    expect(await mainAt(money, undone)).toBe(before);
+  });
+
+  it("says on the row of a transfer to the owner's name and of one from it why it is between the owner's accounts", async () => {
+    const { after } = mine(longKey, mine(shortKey).after, "pedido-2");
+    const said = await mainAt(money, after);
+    const rows = said.split("<tr ").slice(2, -1);
+
+    expect(rows.map((row) => row.includes(why("Para uma conta sua")))).toEqual([true, true, false, false, false]);
+    expect(rows.map((row) => row.includes(why("De uma conta sua")))).toEqual([false, false, true, false, false]);
+    expect(await mainAt(`${money}&filtro=suas-contas`, after)).toContain("Entre suas contas, 3 movimentos");
+    expect(await mainAt(money, ownedBank([]))).not.toContain("você disse que este nome é seu");
+  });
+
+  it("leaves it out of Hoje's figures and latest movements, and brings it back once undone", async () => {
+    const { after } = mine(shortKey);
+    const undone = press(after, "mine:pedido-1", "desfazer", 2, "pedido-2").after;
+    const [before, said, again] = await Promise.all(
+      [ownedBank([]), after, undone].map((records) => mainAt(today, records)),
+    );
+
+    expect(before).toContain(todaySaiu("R$ 2.289,90", "3 movimentos"));
+    expect(before).toContain(latestToOwner);
+    expect(said).toContain(todaySaiu("R$ 89,90", "1 movimento"));
+    expect(said).toContain(`</a></div>${ownLine}<div class="cols">`);
+    expect(said).not.toContain(latestToOwner);
+    expect(again).toContain(todaySaiu("R$ 2.289,90", "3 movimentos"));
+    expect(again).toContain(latestToOwner);
+  });
+
+  it("counts none of the own record's money on its page, which an entry of nobody's under that name counted", async () => {
+    const figure = (label: string, written: string, count: string) =>
+      `<section class="sheet"><h3>${label}</h3><p class="figure">${amountOf(written)}</p><p class="count">${count}</p>`;
+    const page = await mainAt(ownAt, mine(shortKey).after);
+
+    expect(await mainAt(entryAt(shortKey), ownedBank([]))).toContain(figure("Saiu", "R$ 2.200,00", "2 movimentos"));
+    expect(page).toContain(figure("Entrou", "R$ 0,00", "nenhum movimento"));
+    expect(page).toContain(figure("Saiu", "R$ 0,00", "nenhum movimento"));
+    expect(page).toContain(why("Para uma conta sua"));
+  });
+
+  it("says on a document's page, on the row of such a movement near it, why it is between the owner's accounts", async () => {
+    const market = { kind: "name", value: "mercado central" } as const;
+    const records = payable(nearBank(), { people: [...street().people, ownRecordOf(market)] });
+
+    expect(await mainAt(receiptAt, records)).toContain(why("De uma conta sua"));
+    expect(await mainAt(receiptAt, payable())).not.toContain("você disse que este nome é seu");
   });
 });
 

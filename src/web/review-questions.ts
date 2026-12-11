@@ -3,6 +3,7 @@ import type { Appearance } from "../core/appearances.ts";
 import type { Bank } from "../core/bank.ts";
 import { dayIn, jobTimeZone } from "../core/days.ts";
 import { type DocumentPayment, documentPayment, movementDay, paymentDay } from "../core/document-payments.ts";
+import { ownerSaid } from "../core/entries.ts";
 import type { ReadingRecord } from "../core/kept-readings.ts";
 import { type Item, type Ledger, ownSide } from "../core/ledger.ts";
 import { nearMovements } from "../core/near-movements.ts";
@@ -372,17 +373,17 @@ export function mutedWords(question: Question, kept: Kept): string {
  * evidence, each a section headed by its label; `documents` are the documents kept, in which an item's file is found,
  * and `kept` holds the bank kept, whose movements near an item's document its evidence counts, the ledger kept, whose
  * payment of an item's document its evidence says in their place, and the people, by whom a payment said of an
- * agreement names the agreement's person.
+ * agreement names the agreement's person and the owner says which movements are to or from the business itself.
  */
 export function detailWords(question: Question, documents: readonly KeptDocument[], kept: Kept): string {
-  const { bank, ledger } = kept;
+  const { bank } = kept;
   switch (question.as) {
     case "item": {
       const document = documents.find(({ record }) => record.hash === question.file);
       return (
         section("Por que estou perguntando", `<p>${why.item}</p>`) +
         section("A proposta", strip(documentCard(document), itemLine(question.item))) +
-        section("As evidências", `${readingOf(document)}${nearLine(document, bank, ledger)}`)
+        section("As evidências", `${readingOf(document)}${nearLine(document, kept)}`)
       );
     }
     case "new-person":
@@ -623,15 +624,16 @@ function readingOf(document: KeptDocument | undefined): string {
  * document (`documentPayment`), that it was paid, or received when the business's own side did not pay it, on the day
  * in São Paulo of its movement when the bank keeps one, linking to the payment on the document's page; else how many
  * movements of the amount it is looked for by are near the day it is looked for by (`nearMovements`, on `ledger`, so
- * by what was registered from it once its item is in the ledger), linking to them there; that there is none, when the
+ * by what was registered from it once its item is in the ledger, with what the owner said of the bank, given the
+ * people), linking to them there; that there is none, when the
  * bank covers every day near it; or that the bank was not imported for that day. Nothing when the document is not kept
  * or has no such movements by its nature.
  */
-function nearLine(document: KeptDocument | undefined, bank: Bank, ledger: Ledger): string {
+function nearLine(document: KeptDocument | undefined, { bank, ledger, people }: Kept): string {
   if (document === undefined) {
     return "";
   }
-  const near = nearMovements(bank, ledger, document.record, jobTimeZone);
+  const near = nearMovements(bank, ledger, document.record, jobTimeZone, ownerSaid(people, bank));
   if (near === undefined) {
     return "";
   }

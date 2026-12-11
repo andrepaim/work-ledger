@@ -13,12 +13,19 @@ import {
   recordPayment,
 } from "../../src/core/ledger.ts";
 import { centavos } from "../../src/core/money.ts";
+import type { OwnerSaid } from "../../src/core/money-moved.ts";
 import type { Outcome } from "../../src/core/outcome.ts";
 import { perTest } from "../per-test.ts";
 
 // Builders for test data. Every party, job, amount and item they produce is invented.
 
 export const reais = (value: number) => centavos(Math.round(value * 100));
+
+/**
+ * What the owner said of a bank with no own record among the people: that no movement is to or from the business
+ * itself, as `ownerSaid` says of any such bank (`accept-own-record-between-accounts`).
+ */
+export const nothingSaid: OwnerSaid = () => false;
 
 /** The value of an outcome the test expects to be accepted. */
 export function accepted<Value>(outcome: Outcome<Value, unknown>): Value {

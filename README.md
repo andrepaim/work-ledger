@@ -185,7 +185,8 @@ a secret made each time the server starts, carried by the page's form, shows; an
 refused. The page *Dinheiro* lists the bank's movements kept for the
 period chosen in it, newest first: the day, the week, the fifteen days or the month that end today in São Paulo,
 everything imported, or two days of your choice. It says what came in and what went out, counting only what counts,
-and apart what only moved between your own accounts, such as a card's bill paid or an investment redeemed, with
+and apart what only moved between your own accounts, such as a card's bill paid, an investment redeemed or money sent
+to or received from a name you said is yours, with
 filters for each; the period and the filter are in its address, so a view can be kept as a bookmark. A movement among
 those near a receipt or a proof read, as that document's page shows them, says so under its description, here and in
 an entry's money under *Pessoas*: *Parece com:* and a link to each such document's section of the bank, a candidate
@@ -221,7 +222,9 @@ person's page saying *Registrada.* with a link to that decision, where it can be
 become the business's own record, kept among the people under a reserved id, recorded the same way and undone the same
 way, and the answer goes to *Pessoas*, saying *Anotado: é você.*; the business is then left out of the list, which
 shows above it one row, *Você*, linking to its page, where it can be renamed as a person is, with nothing agreed with
-it; a bank movement whose other side is the business is taken as one between your own accounts. A person recorded can be given the name the business calls them by under *Mudar o nome* on their page,
+it; a bank movement whose other side is the business is taken as one between your own accounts, everywhere: it stays
+out of what came in and went out on *Dinheiro*, on *Hoje* and on a page of *Pessoas*, its row says *Para uma conta sua*
+or *De uma conta sua* and that you said the name is yours, it pays no document, and undoing *Sou eu* counts it again. A person recorded can be given the name the business calls them by under *Mudar o nome* on their page,
 which changes only how they appear, never what identifies them, nor the address of their page; the rename is recorded
 the same way, opens their page saying *Nome mudado.* with *Desfazer*, is listed under *Decididas* as *Nome mudado:*
 the earlier name and the new, and once undone waits in *A conferir* as *Mudar o nome de … para …?*. A rename is

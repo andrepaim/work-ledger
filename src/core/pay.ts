@@ -8,7 +8,7 @@ import {
   paymentAsked,
   paymentProposalId,
 } from "./document-payments.ts";
-import { appearancesIn, isOwnEntry, touching } from "./entries.ts";
+import { appearancesIn, isOwnEntry, ownerSaid, touching } from "./entries.ts";
 import { everyone, type Someone } from "./everyone.ts";
 import { currentLinkTo, type Key } from "./evidence.ts";
 import type { ReadingRecord } from "./kept-readings.ts";
@@ -42,9 +42,9 @@ export type SideRefusal =
   | { readonly reason: "nameless"; readonly entry: Someone };
 
 /**
- * Why a movement cannot pay a document: it moved between the owner's own accounts (`ownOf`), or its other side is the
- * business's own record (`isOwnEntry`), so it pays nobody else; it is the current evidence of a payment already; or the
- * other side is not told.
+ * Why a movement cannot pay a document: it moved between the owner's own accounts (`ownOf`, with what the owner said,
+ * `ownerSaid`), or the other side the document names is the business's own record (`isOwnEntry`), so it pays nobody
+ * else; it is the current evidence of a payment already; or the other side is not told.
  */
 export type MovementRefusal =
   | { readonly reason: "own-accounts" }
@@ -85,18 +85,21 @@ export type Paying = {
  * at the bank; the entry of everyone holding the appearance so listed decides: a person recorded is that person, but
  * the business's own record, refused as a movement between the owner's own accounts is, since the business does not pay
  * itself; an entry of nobody's that no question of who is who that waits touches is recorded as `registerPerson` would
- * record it, under its name. Refused, before any of this, when the movement moved between the owner's own accounts (`ownOf`), then
- * when it is the current evidence of a payment (`currentLinkTo`); and when the other side cannot be told. Everyone and the questions that wait are worked out once, for every movement
- * a page asks about.
+ * record it, under its name. Refused, before any of this, when the movement moved between the owner's own accounts
+ * (`ownOf`, with what the owner said of the books' bank, `ownerSaid`), its counterparty the business's own record among
+ * them, then when it is the current evidence of a payment (`currentLinkTo`); and when the other side cannot be told.
+ * So only a document that names the business as the other side reaches its own record there. Everyone, what the owner
+ * said and the questions that wait are worked out once, for every movement a page asks about.
  */
 export function payees(
   books: Books,
   appearances: readonly Appearance[],
 ): (reading: Reading, movement: Movement) => Outcome<OtherSide, MovementRefusal> {
   const entries = everyone(books.people, appearances);
+  const said = ownerSaid(books.people, books.bank);
   const waiting = waitingQuestions(books.proposals, books.people, appearances);
   return (reading, movement) => {
-    if (ownOf(movement) !== undefined) {
+    if (ownOf(movement, said) !== undefined) {
       return refused({ reason: "own-accounts" });
     }
     const linked = currentLinkTo(books.ledger, movement);
@@ -149,7 +152,8 @@ function holderOf(entries: readonly Someone[], reading: Reading, movement: Movem
  * they are whenever it is asked (`paymentJob`), confirmed by the bank and shown by that one document; and the change
  * that links the movement as its bank evidence, under `bankEvidenceId` of the movement; then confirms it, against its
  * first version, under the request's id; all, or none. Refused, changing nothing, when the movement is not among the
- * document's candidates (`nearMovements`, on the books' ledger, in `paying.zone`); when a payment the ledger holds
+ * document's candidates (`nearMovements`, on the books' ledger, in `paying.zone`, with what the owner said of the books'
+ * bank, `ownerSaid`); when a payment the ledger holds
  * names the document already (`documentPayment`); when `payees` refuses; and when `suggest` or `decide` refuses.
  */
 export function payDocument(
@@ -181,7 +185,8 @@ function answered(
   action: "confirm" | "reject",
 ): Outcome<Books, PayRefusal> {
   const { record, movement: key, request, author, at, zone } = paying;
-  const candidate = nearMovements(books.bank, books.ledger, record, zone)?.candidates.find(
+  const said = ownerSaid(books.people, books.bank);
+  const candidate = nearMovements(books.bank, books.ledger, record, zone, said)?.candidates.find(
     ({ row: { movement } }) => movement.source === key.source && movement.transaction === key.transaction,
   );
   if (candidate === undefined || record.state !== "read") {

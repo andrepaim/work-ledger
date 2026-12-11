@@ -1,5 +1,6 @@
 import { jobTimeZone } from "../core/days.ts";
 import { type DocumentType, documentTypeOf } from "../core/document-type.ts";
+import { ownerSaid } from "../core/entries.ts";
 import { jobReceipts } from "../core/job-receipts.ts";
 import { ownSide } from "../core/ledger.ts";
 import type { Outcome } from "../core/outcome.ts";
@@ -105,7 +106,9 @@ export async function respond(records: Records, view: View, request: Request): P
     return page(frame, jobsPage(records.ledger));
   }
   if (path === "/dinheiro") {
-    return page(frame, moneyPage(records.bank, moneyQueryOf(request.query, view.today), movementLine(records)));
+    const query = moneyQueryOf(request.query, view.today);
+    const said = ownerSaid(records.people, records.bank);
+    return page(frame, moneyPage(records.bank, said, query, movementLine(records)));
   }
   if (path === "/documentos") {
     return page(frame, documentsPage(documentsOf(records), sendersOf(records)));

@@ -1,6 +1,7 @@
 import { appearancesOf } from "../core/appearances.ts";
 import { jobTimeZone } from "../core/days.ts";
 import { paymentProposalId, paymentUnder } from "../core/document-payments.ts";
+import { ownerSaid } from "../core/entries.ts";
 import { nearMovements } from "../core/near-movements.ts";
 import { accepted, type Outcome, refused } from "../core/outcome.ts";
 import type { Pair } from "../core/pairs.ts";
@@ -85,7 +86,7 @@ export type NotPaid = { readonly records: Records } & (
 
 /**
  * The records after the answer `asked`, by the owner, of the document whose content is the hash asked by the first of
- * its candidates (`nearMovements`, on the records' ledger), in their order, whose code (`movementCode`) is the one
+ * its candidates (`nearMovements`, on the records' ledger, with what the owner said of their bank), in their order, whose code (`movementCode`) is the one
  * asked: a yes as `payDocument` takes it, a no as `declinePayment` does; for an answer to a pair, only while the
  * document and that movement are a pair (`pairsOf`). The records as they are when its request was taken already: for a
  * yes, the payment it recorded still recorded, for a no, its proposal still rejected. Or, changing nothing, why it was
@@ -102,7 +103,8 @@ export function paid(records: Records, asked: PayingAsked): Outcome<Records, Not
   if (asked.back === "review" && pairAsked(records, asked) === undefined) {
     return refused({ records, reason: "not-a-pair" });
   }
-  const candidate = nearMovements(records.bank, records.ledger, record, jobTimeZone)?.candidates.find(
+  const said = ownerSaid(records.people, records.bank);
+  const candidate = nearMovements(records.bank, records.ledger, record, jobTimeZone, said)?.candidates.find(
     ({ row: { movement } }) => movementCode(movement) === asked.movement,
   );
   if (candidate === undefined) {

@@ -2,7 +2,7 @@ import type { Bank } from "../core/bank.ts";
 import { conversationsReach } from "../core/conversation.ts";
 import { dayIn, jobTimeZone } from "../core/days.ts";
 import { readingCounts } from "../core/kept-readings.ts";
-import { bankReach, moneyMoved } from "../core/money-moved.ts";
+import { bankReach, moneyMoved, type OwnerSaid } from "../core/money-moved.ts";
 import type { WaitingKind } from "../core/waiting.ts";
 import type { Records } from "../store/rows.ts";
 import { formatDay, formatInstant, writtenAtUtc } from "./format.ts";
@@ -125,12 +125,12 @@ function documentsSource(records: Records): string {
 }
 
 /**
- * The five latest movements the bank still brings that count, of everything kept, newest first: who, or what it says
- * when the bank names no one, the day in São Paulo, the amount with its sign and the badge of the bank; or nothing at
- * all when there is none.
+ * The five latest movements the bank still brings that count, with what the owner said of it (`ownerSaid`), of
+ * everything kept, newest first: who, or what it says when the bank names no one, the day in São Paulo, the amount with
+ * its sign and the badge of the bank; or nothing at all when there is none.
  */
-export function latestSheet(bank: Bank): string {
-  const latest = moneyMoved(bank, undefined, jobTimeZone).rows.filter(counts).slice(0, 5);
+export function latestSheet(bank: Bank, said: OwnerSaid): string {
+  const latest = moneyMoved(bank, undefined, jobTimeZone, said).rows.filter(counts).slice(0, 5);
   if (latest.length === 0) {
     return "";
   }
