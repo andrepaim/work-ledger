@@ -25,12 +25,19 @@ export type People = readonly Person[];
 /**
  * Why a change to the people was refused: the person it names is not known, their id is a person's already or the
  * business's own side, `ownSide`, or their name is blank or longer than `longestName`; an identifier is malformed; an
- * identifier given is held already, by the person named; an identifier to remove is not held by the person named; or a
- * person to take out is no longer as they were recorded.
+ * identifier given is held already, by the person named; an identifier to remove is not held by the person named; a
+ * person to take out is no longer as they were recorded; or a person to rename no longer has the name the rename
+ * replaces.
  */
 export type PeopleRefusal =
   | {
-      readonly reason: "unknown-person" | "repeated-person" | "own-side" | "malformed-name" | "person-changed";
+      readonly reason:
+        | "unknown-person"
+        | "repeated-person"
+        | "own-side"
+        | "malformed-name"
+        | "person-changed"
+        | "name-changed";
       readonly person: string;
     }
   | { readonly reason: "malformed-identifier"; readonly identifier: Identifier }
@@ -139,6 +146,17 @@ export function renamePerson(people: People, id: string, name: string): Outcome<
   return changed(people, id, (person) =>
     isName(name) ? accepted({ ...person, name }) : refused({ reason: "malformed-name", person: id }),
   );
+}
+
+/**
+ * Gives a person another name, `name`, in place of `replaces`, the name they have: as `renamePerson` does, but refused
+ * first, whatever the new name, when the person kept no longer has exactly that name, since another rename came between.
+ */
+export function renameFrom(people: People, id: string, replaces: string, name: string): Outcome<People, PeopleRefusal> {
+  const kept = people.find((each) => each.id === id);
+  return kept !== undefined && kept.name !== replaces
+    ? refused({ reason: "name-changed", person: id })
+    : renamePerson(people, id, name);
 }
 
 /**

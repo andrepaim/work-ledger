@@ -19,7 +19,7 @@ import {
   type Person,
   recordPerson,
   removeIdentifier,
-  renamePerson,
+  renameFrom,
 } from "../../src/core/people.ts";
 import {
   type Action,
@@ -668,7 +668,12 @@ describe("accept-proposal-changes-people: a confirmed proposal changes the peopl
   });
 
   it("renames a person, who keeps their identifiers", () => {
-    const renaming: Change = { kind: "rename-person", person: "depot", name: "Depósito Inventado" };
+    const renaming: Change = {
+      kind: "rename-person",
+      person: "depot",
+      replaces: depot.name,
+      name: "Depósito Inventado",
+    };
 
     expect(accepted(deciding(proposedIn(known(), [renaming]), "confirm")).people).toEqual([
       contractor,
@@ -698,7 +703,7 @@ describe("accept-proposal-changes-people: a confirmed proposal changes the peopl
   it.each(["reject", "defer"] as const)("changes neither the ledger nor the people on a decision to %s", (action) => {
     const suggestion = proposedIn(known(), [
       { kind: "record-payment", payment: paid("cash", 250) },
-      { kind: "rename-person", person: "depot", name: "Outro Nome" },
+      { kind: "rename-person", person: "depot", replaces: depot.name, name: "Outro Nome" },
     ]);
     const books = accepted(deciding(suggestion, action));
 
@@ -708,7 +713,9 @@ describe("accept-proposal-changes-people: a confirmed proposal changes the peopl
   });
 
   it("applies a correction's own changes to the people, in order, in place of the suggested ones", () => {
-    const suggested: readonly Change[] = [{ kind: "rename-person", person: "depot", name: "Nome Sugerido" }];
+    const suggested: readonly Change[] = [
+      { kind: "rename-person", person: "depot", replaces: depot.name, name: "Nome Sugerido" },
+    ];
     const books = accepted(
       deciding(proposedIn(known(), suggested), "correct", "who-is-who", [
         { kind: "record-person", person: { ...client, identifiers: [] } },
@@ -730,7 +737,7 @@ describe("accept-proposal-changes-people: a confirmed proposal changes the peopl
       case "remove-identifier":
         return removeIdentifier(people, change.person, change.identifier);
       case "rename-person":
-        return renamePerson(people, change.person, change.name);
+        return renameFrom(people, change.person, change.replaces, change.name);
     }
   }
 
@@ -766,7 +773,12 @@ describe("accept-proposal-changes-people: a confirmed proposal changes the peopl
         person: ids,
         identifier,
       }),
-      fc.record({ kind: fc.constant("rename-person" as const), person: ids, name }),
+      fc.record({
+        kind: fc.constant("rename-person" as const),
+        person: ids,
+        replaces: fc.constantFrom(contractor.name, depot.name, "Pessoa Inventada"),
+        name,
+      }),
     );
 
     fc.assert(
@@ -791,7 +803,7 @@ describe("accept-proposal-people-whole-or-none: a change refused by the ledger o
     const both = proposedIn(
       proposedIn(known(), [{ kind: "add-identifier", person: "depot", identifier: depotName }], "to-depot"),
       [
-        { kind: "rename-person", person: "contractor", name: "Empreiteiro Renomeado" },
+        { kind: "rename-person", person: "contractor", replaces: contractor.name, name: "Empreiteiro Renomeado" },
         { kind: "add-identifier", person: "contractor", identifier: depotName },
       ],
       "to-contractor",
@@ -847,7 +859,9 @@ describe("accept-proposal-people-whole-or-none: a change refused by the ledger o
   });
 
   it("refuses a correction whose own changes the people refuse, naming the change and why", () => {
-    const suggestion = proposedIn(known(), [{ kind: "rename-person", person: "depot", name: "Nome Sugerido" }]);
+    const suggestion = proposedIn(known(), [
+      { kind: "rename-person", person: "depot", replaces: depot.name, name: "Nome Sugerido" },
+    ]);
     const removedTwice: readonly Change[] = [
       { kind: "remove-identifier", person: "depot", identifier: depotTax },
       { kind: "remove-identifier", person: "depot", identifier: depotTax },
@@ -857,7 +871,9 @@ describe("accept-proposal-people-whole-or-none: a change refused by the ledger o
       changeRefused(1, { reason: "identifier-not-held", identifier: depotTax, person: "depot" }),
     );
     expect(
-      deciding(suggestion, "correct", "who-is-who", [{ kind: "rename-person", person: "client", name: "Cliente" }]),
+      deciding(suggestion, "correct", "who-is-who", [
+        { kind: "rename-person", person: "client", replaces: "Cliente Inventado", name: "Cliente" },
+      ]),
     ).toEqual(changeRefused(0, { reason: "unknown-person", person: "client" }));
     expect(
       deciding(suggestion, "correct", "who-is-who", [{ kind: "record-person", person: { ...depot, identifiers: [] } }]),
@@ -940,6 +956,17 @@ describe("accept-undo-is-a-decision: undoing takes back what the last decision a
 
     expect(confirmed.people).toEqual([{ ...depot, identifiers: [depotTax, depotName] }]);
     expect(decidedIn(confirmed, on("who-is-who", 2, "click-2")).people).toEqual([]);
+  });
+
+  it("takes back a rename, giving the person the name it replaced, who keeps their identifiers", () => {
+    const books = proposedIn(known(), [
+      { kind: "rename-person", person: "depot", replaces: depot.name, name: "Depósito Novo" },
+    ]);
+    const confirmed = decidedIn(books, on("who-is-who", 1, "click-1", "confirm"));
+    const undone = decidedIn(confirmed, on("who-is-who", 2, "click-2"));
+
+    expect(confirmed.people).toEqual([contractor, { ...depot, name: "Depósito Novo" }]);
+    expect(undone.people).toEqual([contractor, depot]);
   });
 
   it("takes back an identifier given to someone recorded, who keeps the rest", () => {
@@ -1025,7 +1052,11 @@ describe("accept-undo-is-a-decision: undoing takes back what the last decision a
   });
 
   it("leaves every other proposal as it was", () => {
-    const two = proposedIn(cementSuggested(), [{ kind: "rename-person", person: "depot", name: "Outro" }], "other");
+    const two = proposedIn(
+      cementSuggested(),
+      [{ kind: "rename-person", person: "depot", replaces: depot.name, name: "Outro" }],
+      "other",
+    );
     const undone = decidedIn(two, on("item", 1, "click-1", "confirm"), on("item", 2, "click-2"));
 
     expect(proposalIn(undone, "other")).toBe(proposalIn(two, "other"));
@@ -1105,6 +1136,43 @@ describe("accept-undo-refused-when-rested-on: an undo is refused, changing nothi
     confirmedIn(proposedIn(start(), [{ kind: "record-person", person: depot }], "record"), "record"),
   );
 
+  it("refuses to take back a rename once another rename came after it, until that one is taken back", () => {
+    const renaming = (id: string, replaces: string, name: string) => (books: Books) =>
+      confirmedIn(proposedIn(books, [{ kind: "rename-person", person: "depot", replaces, name }], id), id);
+    const books = renaming(
+      "second",
+      "Depósito Novo",
+      "Depósito Outro",
+    )(renaming("first", depot.name, "Depósito Novo")(known()));
+
+    expect(refusedUndo(books, "first")).toEqual(reverseRefused(0, { reason: "name-changed", person: "depot" }));
+    expect(decidedIn(books, on("second", 2, "undo-2"), on("first", 2, "undo-1")).people).toEqual([contractor, depot]);
+  });
+
+  it("refuses to confirm a rename of a person who no longer has the name it replaces, naming the change", () => {
+    const books = proposedIn(known(), [
+      { kind: "rename-person", person: "depot", replaces: "Depósito Antigo", name: "Depósito Novo" },
+    ]);
+
+    expect(deciding(books, "confirm")).toEqual(changeRefused(0, { reason: "name-changed", person: "depot" }));
+  });
+
+  it("refuses to take out a person a rename in force names, naming that proposal", () => {
+    const books = confirmedIn(
+      proposedIn(
+        depotRecorded(),
+        [{ kind: "rename-person", person: "depot", replaces: depot.name, name: "Depósito Novo" }],
+        "rename",
+      ),
+      "rename",
+    );
+
+    expect(refusedUndo(books, "record")).toEqual(
+      reverseRefused(0, { reason: "person-referred-to", person: "depot", proposal: "rename" }),
+    );
+    expect(decidedIn(books, on("rename", 2, "undo-rename"), on("record", 2, "undo-record")).people).toEqual([]);
+  });
+
   it("refuses to take out a person another decision gave an identifier since, naming that proposal", () => {
     const books = confirmedIn(
       proposedIn(depotRecorded(), [{ kind: "add-identifier", person: "depot", identifier: depotName }], "give"),
@@ -1123,7 +1191,7 @@ describe("accept-undo-refused-when-rested-on: an undo is refused, changing nothi
         [
           { kind: "add-identifier", person: "depot", identifier: depotName },
           { kind: "remove-identifier", person: "depot", identifier: depotName },
-          { kind: "rename-person", person: "depot", name: depot.name },
+          { kind: "rename-person", person: "depot", replaces: depot.name, name: depot.name },
         ],
         "touch",
       ),
@@ -1137,16 +1205,26 @@ describe("accept-undo-refused-when-rested-on: an undo is refused, changing nothi
   });
 
   it("refuses to take out a person a correction's own changes named, and not for the changes it set aside", () => {
-    const naming = proposedIn(depotRecorded(), [{ kind: "rename-person", person: "client", name: "Outro" }], "fix");
+    const naming = proposedIn(
+      depotRecorded(),
+      [{ kind: "rename-person", person: "client", replaces: "Cliente Inventado", name: "Outro" }],
+      "fix",
+    );
     const corrected = (changes: readonly Change[]) =>
       decidedIn(naming, { ...command("fix-1", "correct", 1, changes), proposal: "fix" });
-    const renamed = corrected([{ kind: "rename-person", person: "depot", name: "Depósito Renomeado" }]);
+    const renamed = corrected([
+      { kind: "rename-person", person: "depot", replaces: depot.name, name: "Depósito Renomeado" },
+    ]);
 
     expect(refusedUndo(renamed, "record")).toEqual(
       reverseRefused(0, { reason: "person-referred-to", person: "depot", proposal: "fix" }),
     );
 
-    const elsewhere = proposedIn(depotRecorded(), [{ kind: "rename-person", person: "depot", name: "Outro" }], "fix");
+    const elsewhere = proposedIn(
+      depotRecorded(),
+      [{ kind: "rename-person", person: "depot", replaces: depot.name, name: "Outro" }],
+      "fix",
+    );
     const aside = decidedIn(elsewhere, {
       ...command("fix-1", "correct", 1, [{ kind: "record-person", person: client }]),
       proposal: "fix",
@@ -1175,7 +1253,7 @@ describe("accept-undo-refused-when-rested-on: an undo is refused, changing nothi
       proposedIn(
         { ...depotRecorded(), people: [contractor, depot] },
         [
-          { kind: "rename-person", person: "contractor", name: "Empreiteiro Renomeado" },
+          { kind: "rename-person", person: "contractor", replaces: contractor.name, name: "Empreiteiro Renomeado" },
           { kind: "record-payment", payment: paid("cash", 250) },
         ],
         "elsewhere",
@@ -1523,7 +1601,7 @@ function oneOfEachKind(): Readonly<Record<Change["kind"], Change>> {
     "record-person": { kind: "record-person", person: client },
     "add-identifier": { kind: "add-identifier", person: "depot", identifier: depotName },
     "remove-identifier": { kind: "remove-identifier", person: "depot", identifier: depotTax },
-    "rename-person": { kind: "rename-person", person: "depot", name: "Depósito Renomeado" },
+    "rename-person": { kind: "rename-person", person: "depot", replaces: depot.name, name: "Depósito Renomeado" },
   };
 }
 
@@ -1534,6 +1612,7 @@ const reversibleKinds = [
   "link-bank-evidence",
   "record-person",
   "add-identifier",
+  "rename-person",
 ] as const satisfies readonly Change["kind"][];
 
 /** Every other kind of change, which has no reverse; the type below fails to check when one is left out. */
@@ -1545,7 +1624,6 @@ const irreversibleKinds = [
   "refund",
   "relink-bank-evidence",
   "remove-identifier",
-  "rename-person",
 ] as const satisfies readonly Change["kind"][];
 const everyKindListed: Readonly<
   Record<Exclude<Change["kind"], (typeof irreversibleKinds)[number] | (typeof reversibleKinds)[number]>, never>
@@ -1579,7 +1657,7 @@ describe("accept-undo-no-reverse: an undo that would need the reverse of a chang
     },
   );
 
-  it("has a reverse for recording an item, a payment or a person, linking bank evidence and giving an identifier, and for no other kind", () => {
+  it("has a reverse for recording an item, a payment or a person, linking bank evidence, giving an identifier and renaming a person, and for no other kind", () => {
     expect(everyKindListed).toEqual({});
     expect([...reversibleKinds, ...irreversibleKinds].toSorted()).toEqual(Object.keys(oneOfEachKind()).toSorted());
     for (const [kind, change] of Object.entries(oneOfEachKind())) {
@@ -1617,6 +1695,12 @@ describe("accept-undo-is-a-decision: for any books and any proposal they can dec
       })
       .map((person) => ({ kind: "record-person" as const, person })),
     fc.record({ kind: fc.constant("add-identifier" as const), person: ids, identifier }),
+    fc.record({
+      kind: fc.constant("rename-person" as const),
+      person: ids,
+      replaces: fc.constantFrom(contractor.name, depot.name, "Pessoa Inventada", "Outra Pessoa"),
+      name: fc.constantFrom("Pessoa Inventada", "Outra Pessoa", "Nome Novo"),
+    }),
     fc
       .record({
         id: fc.constantFrom("cement-receipt", "lime-receipt", "gravel-receipt"),

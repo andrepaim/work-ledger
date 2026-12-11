@@ -171,9 +171,9 @@ recorded. Such a decision can be undone
 from the line that says what was just decided or from the proposal's page, found under the chip *Decididas*, which
 lists what was decided, the latest first: *Desfazer* takes back what the decision recorded and puts the question back
 in the queue, unless something recorded since rests on it, which the page then says. A decision, an undo among them, a
-registration from *Pessoas* and a payment said from a document's page are the only things the application writes: a decision is written to the database with its history, in one transaction, against the version of the
+registration or a rename from *Pessoas* and a payment said from a document's page are the only things the application writes: a decision is written to the database with its history, in one transaction, against the version of the
 proposal the page showed, the same form sent twice counting once, and a decision made meanwhile in another window is
-refused with the proposal shown again. All three are taken only from the application's own page, as the browser tells it and as
+refused with the proposal shown again. All of them are taken only from the application's own page, as the browser tells it and as
 a secret made each time the server starts, carried by the page's form, shows; any other request that is not a GET is
 refused. The page *Dinheiro* lists the bank's movements kept for the
 period chosen in it, newest first: the day, the week, the fifteen days or the month that end today in São Paulo,
@@ -209,7 +209,11 @@ chat; one not yet recorded as a person links to the question of *A conferir* tha
 touches it, has a form to register it as a person under the name typed in it, its name by default. The registration is
 recorded as a proposal confirmed by you, in one transaction, the same form sent twice counting once, and opens the
 person's page saying *Registrada.* with a link to that decision, where it can be undone: the question then waits in
-*A conferir*. The page
+*A conferir*. A person recorded can be given the name the business calls them by under *Mudar o nome* on their page,
+which changes only how they appear, never what identifies them, nor the address of their page; the rename is recorded
+the same way, opens their page saying *Nome mudado.* with *Desfazer*, is listed under *Decididas* as *Nome mudado:*
+the earlier name and the new, and once undone waits in *A conferir* as *Mudar o nome de … para …?*. A rename is
+undone before a later one, and before the registration or payment that recorded the person. The page
 *Obras*, at `/obras`, lists the jobs the payments count for and the obligations and the items recorded name, each with how many
 receipts were recorded for it and their total, and opens the page of each: what the business received and paid for the
 job, as the business `--business` names sees it or, by default, as the business's own side, the side the payments said

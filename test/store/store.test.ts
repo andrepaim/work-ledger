@@ -939,7 +939,9 @@ describe("accept-store-round-trip: what is written to the database is read back 
         .map((person) => ({ kind: "record-person" as const, person })),
       fc.record({ person: someone, identifier }).map((each) => ({ kind: "add-identifier" as const, ...each })),
       fc.record({ person: someone, identifier }).map((each) => ({ kind: "remove-identifier" as const, ...each })),
-      fc.record({ person: someone, name: personName }).map((each) => ({ kind: "rename-person" as const, ...each })),
+      fc
+        .record({ person: someone, replaces: personName, name: personName })
+        .map((each) => ({ kind: "rename-person" as const, ...each })),
     );
     const changes = fc.array(change, { minLength: 1, maxLength: 3 });
     const proposal = fc.nat(2).map((n) => `q${n}`);
@@ -1214,7 +1216,7 @@ describe("accept-proposal-people-kept: a proposal that changes the people, and t
     { kind: "record-person", person: { id: "mason", name: "Pedreiro Inventado", identifiers: [masonChat] } },
     { kind: "add-identifier", person: "mason", identifier: masonTax },
     { kind: "remove-identifier", person: "client", identifier: clientChat },
-    { kind: "rename-person", person: "mason", name: "Pedreiro Renomeado" },
+    { kind: "rename-person", person: "mason", replaces: "Pedreiro Inventado", name: "Pedreiro Renomeado" },
   ];
   const propose = onBooks((books) => suggest(books, { id: "who-is-who", changes: whoIsWho }));
   const confirm = onBooks((books) => decide(books, click("click-1", "who-is-who", "confirm") as Command));

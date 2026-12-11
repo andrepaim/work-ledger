@@ -519,7 +519,9 @@ describe("accept-people-waiting: the questions of who is who that touch an entry
       newPerson("contractor", [depotTax]),
       given("helper-to-other", "other", helperChat),
       newPerson("documents-only", [depotTax]),
-      proposal("item", [{ kind: "rename-person", person: "contractor", name: "Outro" }]),
+      proposal("item", [
+        { kind: "rename-person", person: "contractor", replaces: "Empreiteiro Inventado", name: "Outro" },
+      ]),
     );
     const [person, helperEntry, clientEntry] = everyone(people, listed) as [Someone, Someone, Someone];
 
@@ -552,7 +554,9 @@ describe("accept-people-waiting: the questions of who is who that touch an entry
   it("touches no entry with a question of another kind, nor a person with a question that gives an identifier to someone else", () => {
     const waiting = waitingOf(
       given("other", "client", depotTax),
-      proposal("rename", [{ kind: "rename-person", person: "contractor", name: "X" }]),
+      proposal("rename", [
+        { kind: "rename-person", person: "contractor", replaces: "Empreiteiro Inventado", name: "X" },
+      ]),
     );
 
     expect(touching(waiting, { as: "person", person: contractor, appearances: [chat] })).toEqual([]);

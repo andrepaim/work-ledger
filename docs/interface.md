@@ -537,7 +537,7 @@ The prototype is one page that keeps everything in memory. The product is the lo
 - **Undo.** In the engine a decision is never erased. *Desfazer* in the product is therefore a new decision that
   reverses the last one and is kept in the history: the proposal waits again and what confirming recorded is taken out.
   It is offered only while nothing else rests on what it reverses, and only for what has a reverse: an item from a
-  receipt, a person, an identifier, a payment and its first link to the bank. Otherwise the page says why not. What was decided is found again under
+  receipt, a person, a person's name, an identifier, a payment and its first link to the bank. Otherwise the page says why not. What was decided is found again under
   *Decididas* in *A conferir*.
 - **Real content is text.** Names, messages and what was read from documents are shown as text, escaped, as the
   documents screen already does.

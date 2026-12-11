@@ -6,7 +6,7 @@ import type { Item } from "./ledger.ts";
 import { type Identifier, type People, type Person, sameIdentifier } from "./people.ts";
 import type { Change, Proposal } from "./proposals.ts";
 import { type WaitingKind, waitingKindOf, waits } from "./waiting.ts";
-import { isRegistration } from "./who-is-who.ts";
+import { isRegistration, isRenaming } from "./who-is-who.ts";
 
 // What a proposal asks the owner, worked out from the records it needs, for the queue A conferir to say it in words.
 
@@ -19,8 +19,10 @@ import { isRegistration } from "./who-is-who.ts";
  * - a new person, for who is who: the proposal's one change records a person, whose identifiers are the ones proposed;
  * - identifiers for someone: every change gives one identifier to the same person, recorded or not any more, the
  *   identifiers in the order of the changes;
- * - a payment of a document: the proposal is one (`paymentAsked`), with what it pays and the other side, the person it
- *   records, else the person recorded under the other side's id, or none when nobody is;
+ * - a rename by hand, for who is who: the proposal's id is a rename's (`renamingId`) and its one change renames a
+ *   person, from the name it replaces to its own;
+ * - a payment of a document: the proposal is one (`paymentAsked`), with what it pays and the other side, the person
+ *   recorded under the other side's id, as recorded now, else the person it records, or none when there is neither;
  * - and for every other proposal, of whatever kind, its changes, in order.
  *
  * The appearances of who is who are those, in the order of the list given, that carry any identifier proposed.
@@ -44,6 +46,7 @@ export type Question =
       readonly identifiers: readonly [Identifier, ...Identifier[]];
       readonly appearances: readonly Appearance[];
     }
+  | { readonly kind: "people"; readonly as: "rename"; readonly replaces: string; readonly name: string }
   | ({ readonly kind: "others"; readonly as: "payment"; readonly other: Person | undefined } & PaymentAsked)
   | { readonly kind: WaitingKind; readonly as: "changes"; readonly changes: readonly Change[] };
 
@@ -81,6 +84,9 @@ export function questionOf(proposal: Proposal, people: People, appearances: read
       appearances: carrying(person.identifiers),
     };
   }
+  if (first?.kind === "rename-person" && rest.length === 0 && isRenaming(proposal.id)) {
+    return { kind: "people", as: "rename", replaces: first.replaces, name: first.name };
+  }
   if (first?.kind === "add-identifier") {
     const given = rest.flatMap((change) =>
       change.kind === "add-identifier" && change.person === first.person ? [change.identifier] : [],
@@ -100,7 +106,7 @@ export function questionOf(proposal: Proposal, people: People, appearances: read
   const paid = paymentAsked(proposal);
   if (paid !== undefined) {
     const party = otherSideOf(paid.payment);
-    return { kind: "others", as: "payment", ...paid, other: paid.registers ?? people.find(({ id }) => id === party) };
+    return { kind: "others", as: "payment", ...paid, other: people.find(({ id }) => id === party) ?? paid.registers };
   }
   return { kind: waitingKindOf(proposal), as: "changes", changes };
 }

@@ -217,8 +217,8 @@ const correctionOf = (
     );
   };
   return (
-    `<details class="correct"${open ? " open" : ""}><summary>Corrigir antes de confirmar</summary>` +
-    `<form class="correct-form" method="post" action="${at(id, query)}"><input type="hidden" name="versao" ` +
+    `<details class="disclosure correct"${open ? " open" : ""}><summary>Corrigir antes de confirmar</summary>` +
+    `<form class="disclosed correct-form" method="post" action="${at(id, query)}"><input type="hidden" name="versao" ` +
     `value="${version}"><input type="hidden" name="pedido" value="${keys.decisionId}"><input type="hidden" ` +
     `name="chave" value="${keys.secret}">` +
     field(
@@ -568,7 +568,7 @@ describe("accept-question-near-bank: an item's question says, among its evidence
 
     expect(await detailAt(at(proposals.gravel.id), one)).toContain(
       `<p class="open"><a href="${page}">Abrir o documento</a></p><p class="near-line">No banco: <a href="${page}` +
-        '#no-banco">1 movimento do mesmo valor perto da data.</a></p></section><details class="correct">',
+        '#no-banco">1 movimento do mesmo valor perto da data.</a></p></section><details class="disclosure correct">',
     );
     expect(await nearLineOf(three)).toBe(
       `<p class="near-line">No banco: <a href="${page}#no-banco">3 movimentos do mesmo valor perto da data.</a></p>`,
@@ -604,7 +604,7 @@ describe("accept-question-near-bank: an item's question says, among its evidence
     const lost = itemProposal(proposedItem(contents.voice));
 
     const ending = (hash: string) =>
-      `<p class="open"><a href="/documentos/${hash}">Abrir o documento</a></p></section><details class="correct">`;
+      `<p class="open"><a href="/documentos/${hash}">Abrir o documento</a></p></section><details class="disclosure correct">`;
     expect(await nearLineOf(unread("total"))).toBe("");
     expect(await detailAt(at(proposals.gravel.id), unread("total"))).toContain(ending(contents.gravel));
     expect(await nearLineOf(unread("date"))).toBe("");
@@ -855,7 +855,7 @@ const everyChange = (): readonly Change[] => {
     { kind: "record-person", person: { id: "depot", name: "Depósito", identifiers: [identifier] } },
     { kind: "add-identifier", person: "depot", identifier },
     { kind: "remove-identifier", person: "depot", identifier },
-    { kind: "rename-person", person: "depot", name: "Depósito Exemplo" },
+    { kind: "rename-person", person: "depot", replaces: "Depósito", name: "Depósito Exemplo" },
   ];
 };
 
@@ -1171,7 +1171,10 @@ describe("accept-decide-from-screen: each question that can be decided here carr
       const item = address === "/conferir" || address === at(proposals.gravel.id);
       const none = [proposals.relink, proposals.mixed].some((proposal) => address === at(proposal.id));
 
-      expect([address, kinds]).toEqual([address, item ? ["correct-form", "q-actions"] : none ? [] : ["q-actions"]]);
+      expect([address, kinds]).toEqual([
+        address,
+        item ? ["disclosed correct-form", "q-actions"] : none ? [] : ["q-actions"],
+      ]);
       expect(forms.join("").match(/<button/g)?.length ?? 0).toBe(body.match(/<button/g)?.length ?? 0);
       expect(body).not.toMatch(/<select|<textarea/);
     }
@@ -1586,7 +1589,7 @@ describe("accept-correct-item: a receipt's item that waits can be corrected befo
 
   it("draws an arrow in its summary, which turns once it is open", async () => {
     expect(await bodyAt(at(proposals.gravel.id))).toContain(
-      '<details class="correct"><summary><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false">',
+      '<details class="disclosure correct"><summary><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false">',
     );
   });
 
@@ -1680,8 +1683,8 @@ describe("the visual system: A conferir's rules", () => {
 
     expect(sheet).toContain("border-radius: var(--r-ctl); color: var(--accent); font-size: 14px; font-weight: 500;");
     expect(sheet).toContain("cursor: pointer; list-style: none;");
-    expect(sheet).toContain(".correct > summary::-webkit-details-marker { display: none; }");
-    expect(sheet).toContain(".correct[open] > summary .ic { transform: rotate(90deg); }");
+    expect(sheet).toContain(".disclosure > summary::-webkit-details-marker { display: none; }");
+    expect(sheet).toContain(".disclosure[open] > summary .ic { transform: rotate(90deg); }");
     expect(sheet).toContain(".correct > summary, .correct-form :is(.input, .btn) { scroll-margin-bottom: 128px; }");
     expect(sheet).toContain(".q-detail:has(> .correct[open]) > .q-actions { position: static; }");
     expect(sheet).toContain(
@@ -1691,9 +1694,9 @@ describe("the visual system: A conferir's rules", () => {
       ".q-detail:has(> .correct[open]) > .q-actions .btn.primary:hover { background: var(--sheet-2); border-color: var(--rule-strong); }",
     );
     expect(sheet).toContain("display: grid; gap: 16px; max-width: 560px;");
-    expect(sheet).toContain(".correct-form label { font-size: 13px; font-weight: 600; color: var(--ink-2); }");
-    expect(sheet).toContain(".correct-form .input { width: 100%; min-width: 0; }");
-    expect(sheet).toContain(".correct-form .input.text { font: 400 15px var(--font-ui); }");
+    expect(sheet).toContain(".disclosed label { font-size: 13px; font-weight: 600; color: var(--ink-2); }");
+    expect(sheet).toContain(".disclosed .input { width: 100%; min-width: 0; }");
+    expect(sheet).toContain(".disclosed .input.text { font: 400 15px var(--font-ui); }");
     expect(sheet).toContain(".correct-form .pair { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }");
     expect(sheet).toContain(
       "@media (min-width: 720px) {\n  .correct-form .pair { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }\n}",
@@ -1705,8 +1708,8 @@ describe("the visual system: A conferir's rules", () => {
     expect(sheet).toContain('.input[aria-invalid="true"] { border-color: var(--ask); }');
     expect(sheet).toContain("margin: -16px 0 0; padding: 0; list-style: none; font-size: 14px; color: var(--ink-2);");
     const phone = sheet.slice(sheet.lastIndexOf("@media (max-width: 600px)"));
-    expect(phone).toContain("\n  .correct-form { padding: 12px 14px 16px; }");
-    expect(phone).toContain("\n  .correct-form .btn { justify-self: stretch; }");
+    expect(phone).toContain("\n  .disclosed { padding: 12px 14px 16px; }");
+    expect(phone).toContain("\n  .disclosed .btn { justify-self: stretch; }");
   });
 
   it("sets the list at 380 px beside the detail, one column below 1100 px with the detail first", () => {

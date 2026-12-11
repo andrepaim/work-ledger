@@ -18,7 +18,7 @@ import { moneyPage } from "./money-page.ts";
 import { moneyQueryOf } from "./money-query.ts";
 import { jobPage, jobsPage, notFoundPage } from "./pages.ts";
 import { entryPage, peoplePage } from "./people-pages.ts";
-import { peopleFilterOf, registeredOf } from "./people-query.ts";
+import { entryDoneOf, peopleFilterOf } from "./people-query.ts";
 import { periodQueryOf } from "./period-query.ts";
 import { reviewPage } from "./review-page.ts";
 import { proposalCoded, reviewDoneOf, reviewFilterOf } from "./review-query.ts";
@@ -182,14 +182,14 @@ export async function documentAnswer(
 
 /**
  * The page of the entry of Pessoas whose code, the code of its key, is `code`, with its money in the period `query`
- * asks for, by default everything, and the line of a person just registered when `query` says one was; not found when
+ * asks for, by default everything, and the line of a person just registered or renamed when `query` says one was; not found when
  * no entry has that code now.
  */
 function entryAnswer(records: Records, view: View, frame: Frame, code: string, query: string): Response {
   const shown = entryPage(records, code, {
     query: periodQueryOf(query, view.today, "total"),
     keys: view.keys,
-    registered: registeredOf(query),
+    done: entryDoneOf(query),
     name: undefined,
     alert: undefined,
   });

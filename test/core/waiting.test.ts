@@ -24,7 +24,7 @@ function changesByKind(): Readonly<Record<Change["kind"], Change>> {
     "record-person": { kind: "record-person", person: { id: "depot", name: "Depósito", identifiers: [identifier] } },
     "add-identifier": { kind: "add-identifier", person: "depot", identifier },
     "remove-identifier": { kind: "remove-identifier", person: "depot", identifier },
-    "rename-person": { kind: "rename-person", person: "depot", name: "Depósito Exemplo" },
+    "rename-person": { kind: "rename-person", person: "depot", replaces: "Depósito", name: "Depósito Exemplo" },
   };
 }
 

@@ -18,8 +18,9 @@ import {
 import { everyone, type Someone } from "../core/everyone.ts";
 import type { Centavos } from "../core/money.ts";
 import type { Identifier } from "../core/people.ts";
+import { undoRefusal } from "../core/proposals.ts";
 import { longestName } from "../core/reading.ts";
-import { recordingOf } from "../core/register.ts";
+import { recordingOf, renameOf } from "../core/register.ts";
 import { type Waiting, waitingQuestions } from "../core/review.ts";
 import type { Records } from "../store/rows.ts";
 import { documentPath } from "./document-bank.ts";
@@ -30,19 +31,21 @@ import { formatDay } from "./format.ts";
 import { amount, escapeHtml, icon } from "./markup.ts";
 import { figures, movementsTable, noMovement } from "./money-page.ts";
 import { chooseDays, figuresOf } from "./money-period.ts";
-import { entryCoded, entryPath, peopleAddress } from "./people-query.ts";
+import { type EntryDone, entryCoded, entryPath, peopleAddress } from "./people-query.ts";
 import { notValidLine, periodControl } from "./period-control.ts";
 import type { PeriodQuery } from "./period-query.ts";
+import { undoForm } from "./review-page.ts";
 import { proposalCode, reviewAddress } from "./review-query.ts";
-import { appearanceCards, identifierWords } from "./review-questions.ts";
+import { appearanceCards, identifierWords, keptWords } from "./review-questions.ts";
 import type { Page } from "./shell.ts";
 
 // Pessoas, in Portuguese: everyone the business deals with as the engine finds them, and one entry's page with where it
-// appears, its money at the bank and its documents. Read only but for one form, on the page of an entry of nobody's that
-// no question waiting touches, which registers it as a person. Only what the engine can tell is shown: no balance,
-// agreement, role or timeline. Every name comes from the records and goes through `escapeHtml`, and is only ever the
-// content of an element, but for the name the form's field holds, its value; an entry's address holds the code of its
-// key, and neither a key nor an id, a person's or a chat sender's, is ever shown.
+// appears, its money at the bank and its documents. Read only but for two forms: on the page of an entry of nobody's
+// that no question waiting touches, one that registers it as a person, and on a person's page one that renames them.
+// Only what the engine can tell is shown: no balance, agreement, role or timeline. Every name comes from the records and
+// goes through `escapeHtml`, and is only ever the content of an element, but for the name a form's field holds, its
+// value; an entry's address holds the code of its key, and neither a key nor an id, a person's or a chat sender's, is
+// ever shown.
 
 /** Each filter of the list, as its chip names it. */
 const chipLabels: Readonly<Record<EntryFilter, string>> = {
@@ -191,15 +194,15 @@ function unidentifiedLine({ messages, movements, parties }: Appearances["unident
 }
 
 /**
- * What an entry's page shows besides what the records hold: its money in the period `query` asks for; what its form
- * carries; whether the address says the person was just registered; after a registration refused for its name, the
- * name as it was typed, which the form's field then holds and says cannot be taken; and, after one refused for anything
- * else, the alert that says why.
+ * What an entry's page shows besides what the records hold: its money in the period `query` asks for; what its forms
+ * carry; what the address says was just done from it, the person registered or renamed; after a registration or a
+ * rename refused for its name, the name as it was typed, which the form's field then holds and says cannot be taken;
+ * and, after one refused for anything else, the alert that says why.
  */
 export type EntryShown = {
   readonly query: PeriodQuery;
   readonly keys: FormKeys;
-  readonly registered: boolean;
+  readonly done: EntryDone | undefined;
   readonly name: string | undefined;
   readonly alert: string | undefined;
 };
@@ -217,9 +220,9 @@ export function entryPageOf(records: Records, entry: Someone, shown: EntryShown)
 }
 
 /**
- * The page of `entry`: the way back to the list; the line that says the person was just registered; its head; the alert
- * of a registration refused; the form that registers it, for an entry of nobody's that no question touches; then where
- * it appears, its money, its documents and its messages.
+ * The page of `entry`: the way back to the list; the line that says the person was just registered or renamed; its
+ * head; the alert of a registration or a rename refused; the form that registers it, for an entry of nobody's that no
+ * question touches, or the one that renames a person; then where it appears, its money, its documents and its messages.
  */
 function pageOf(records: Records, entry: Someone, waiting: readonly Waiting[], shown: EntryShown): Page {
   const name = shownName(entry);
@@ -230,25 +233,40 @@ function pageOf(records: Records, entry: Someone, waiting: readonly Waiting[], s
     screen: "people",
     content:
       `<a class="back" href="${peopleAddress(undefined)}">${icon("left")}Pessoas</a>` +
-      `${registeredLine(records, entry, shown.registered)}` +
+      `${doneLine(records, entry, shown)}` +
       `<div class="person-head">${avatar(entry, " lg")}<div class="person-id"><h1>${name}</h1>` +
       `<p class="status">${statusOf(entry)}</p>${unconfirmed(entry, asking)}</div></div>` +
-      `${alert}${registerForm(entry, asking, shown)}` +
+      `${alert}${registerForm(entry, asking, shown)}${renameForm(entry, shown)}` +
       `${appearing(entry)}${moneyPart(records, entry, shown.query)}${documentsPart(records, entry)}${chatPart(entry)}`,
   };
 }
 
 /**
- * For a person whose page the address says was just registered, the line of what was just done, as A conferir draws
- * it: `Registrada.` and a link to the proposal that recorded them, found in the records, never in the address; nothing
- * for any other entry or address, or when no such proposal stands.
+ * For a person whose page the address says was just registered or renamed, the line of what was just done, as A
+ * conferir draws it: `Registrada.` and a link to the proposal that recorded them, or `Nome mudado.`, a link to their
+ * rename by hand in force (`renameOf`) and at its end the form that undoes it, when the engine says it can be undone;
+ * each proposal found in the records, never in the address. Nothing for any other entry or address, or when no such
+ * proposal stands.
  */
-function registeredLine(records: Records, entry: Someone, registered: boolean): string {
-  const recording = registered && entry.as === "person" ? recordingOf(records.proposals, entry.person.id) : undefined;
-  return recording === undefined
-    ? ""
-    : `<div class="done-line" role="status">${icon("done")}<span>Registrada.</span> ` +
-        `<a href="${reviewAddress(undefined, proposalCode(recording))}">Ver a decisão</a></div>`;
+function doneLine(records: Records, entry: Someone, shown: EntryShown): string {
+  if (entry.as !== "person") {
+    return "";
+  }
+  const { proposals } = records;
+  const id = entry.person.id;
+  const [said, proposal] =
+    shown.done === "renamed" ? ["Nome mudado.", renameOf(proposals, id)] : ["Registrada.", recordingOf(proposals, id)];
+  if (shown.done === undefined || proposal === undefined) {
+    return "";
+  }
+  const undo =
+    shown.done === "renamed" && undoRefusal(records, proposal.id) === undefined
+      ? undoForm(proposal, undefined, shown.keys)
+      : "";
+  return (
+    `<div class="done-line" role="status">${icon("done")}<span>${said}</span> ` +
+    `<a href="${reviewAddress(undefined, proposalCode(proposal))}">Ver a decisão</a>${undo}</div>`
+  );
 }
 
 /**
@@ -287,8 +305,39 @@ function registerForm(entry: Someone, asking: readonly Waiting[], shown: EntrySh
     `<input class="input name" id="nome" name="nome" type="text" value="${escapeHtml(name)}" ` +
     `maxlength="${longestName}" required${refused ? ' aria-invalid="true" aria-describedby="nome-erro"' : ""}>` +
     '<button class="btn primary">Registrar como pessoa</button></div>' +
-    `${refused ? `<p class="field-error" id="nome-erro">Escreva um nome com até ${longestName} letras.</p>` : ""}` +
-    '<p class="note">Junta estes registros sob este nome. Dá para desfazer depois.</p></form>'
+    `${refused ? nameError : ""}<p class="note">Junta estes registros sob este nome. Dá para desfazer depois.</p></form>`
+  );
+}
+
+/** What the button of the form that renames a person sends in `acao`; the form that registers sends none. */
+export const renameAction = "renomear";
+
+/** The line under a field of a name that cannot be taken, as the forms that register and rename say it. */
+const nameError = `<p class="field-error" id="nome-erro">Escreva um nome com até ${longestName} letras.</p>`;
+
+/**
+ * For a person recorded, under the head, a disclosure `Mudar o nome`, closed unless a rename was refused for its name,
+ * in the look of the correction's of A conferir, holding the form that renames them, sent to the entry's own address with
+ * the hidden fields of every form: the field of the name, holding the name typed when a rename was refused for it,
+ * marked as one that cannot be taken with the line under it that says how long a name may be, as the form that
+ * registers says it, else the person's, as long as a person's name may be and required; the line of what a rename leaves
+ * as it was (`keptWords`), which the field points to; and the primary button, which sends `acao=renomear`. Nothing for
+ * any other entry.
+ */
+function renameForm(entry: Someone, shown: EntryShown): string {
+  if (entry.as !== "person") {
+    return "";
+  }
+  const refused = shown.name !== undefined;
+  const described = refused ? "nome-erro nome-ajuda" : "nome-ajuda";
+  return (
+    `<details class="disclosure rename"${refused ? " open" : ""}><summary>${icon("right")}Mudar o nome</summary>` +
+    `<form class="disclosed" method="post" action="${entryPath(entry)}">${requestFields(shown.keys)}` +
+    '<div class="field"><label for="nome">Nome</label>' +
+    `<input class="input text" id="nome" name="nome" type="text" value="${escapeHtml(shown.name ?? entry.person.name)}" ` +
+    `maxlength="${longestName}" required${refused ? ' aria-invalid="true"' : ""} aria-describedby="${described}">` +
+    `${refused ? nameError : ""}<p class="note" id="nome-ajuda">${keptWords}</p></div>` +
+    `<button class="btn primary" name="acao" value="${renameAction}">Salvar o nome</button></form></details>`
   );
 }
 

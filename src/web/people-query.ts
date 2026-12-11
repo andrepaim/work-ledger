@@ -5,8 +5,8 @@ import { addressCode, coded } from "./address-code.ts";
 
 // The addresses of Pessoas, read and written: the list at `/pessoas`, what it lists in `mostrar`, read by its first
 // value, nothing else in the address being read; and one entry at `/pessoas/` and the code of its key, and, for a
-// person just registered, `feito=registrada`. A key holds names and identifiers, and is never shown, not even in an
-// address.
+// person just registered, `feito=registrada`, or just renamed, `feito=nome`. A key holds names and identifiers, and is
+// never shown, not even in an address.
 
 /** What the list may list besides everyone, as the address names it. */
 const filterNames: Readonly<Record<EntryFilter, string>> = {
@@ -37,8 +37,14 @@ export function entryCoded(entries: readonly Someone[], code: string): Someone |
   return coded(entries, code, keyOf);
 }
 
-/** The word of `feito` that says a person was just registered from an entry's page. */
-const registeredWord = "registrada";
+/** What an entry's page may say was just done from it: the person registered, or renamed. */
+const entryDones = ["registered", "renamed"] as const;
+
+/** One of `entryDones`. */
+export type EntryDone = (typeof entryDones)[number];
+
+/** The word of `feito` that says what was just done from an entry's page. */
+const doneWords: Readonly<Record<EntryDone, string>> = { registered: "registrada", renamed: "nome" };
 
 /** The address of the page of `person`, recorded: the address of their entry. */
 export function personPath(person: Person): string {
@@ -47,10 +53,19 @@ export function personPath(person: Person): string {
 
 /** The address of the page of `person`, recorded, saying they were just registered: `feito=registrada`. */
 export function registeredAddress(person: Person): string {
-  return `${personPath(person)}?feito=${registeredWord}`;
+  return `${personPath(person)}?feito=${doneWords.registered}`;
 }
 
-/** Whether `search`, the query of an entry's address, says, by its first `feito`, that a person was just registered. */
-export function registeredOf(search: string): boolean {
-  return new URLSearchParams(search).get("feito") === registeredWord;
+/**
+ * The address of the entry whose code is `code`, `/pessoas/` and the code, saying the person was just renamed,
+ * `feito=nome`, when `renamed` says so.
+ */
+export function renamedAddress(code: string, renamed: boolean): string {
+  return `/pessoas/${code}${renamed ? `?feito=${doneWords.renamed}` : ""}`;
+}
+
+/** What `search`, the query of an entry's address, says, by its first `feito`, was just done from it; nothing else. */
+export function entryDoneOf(search: string): EntryDone | undefined {
+  const asked = new URLSearchParams(search).get("feito");
+  return entryDones.find((done) => doneWords[done] === asked);
 }

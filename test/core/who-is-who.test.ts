@@ -448,7 +448,9 @@ describe("accept-who-proposed-once: a finding is proposed under an identifier de
   });
 
   it("changes neither the ledger, the bank nor the people, and keeps the proposals already there before the new ones", () => {
-    const earlier = suggested("earlier", [{ kind: "rename-person", person: "client", name: "Cliente" }]);
+    const earlier = suggested("earlier", [
+      { kind: "rename-person", person: "client", replaces: "Cliente Antigo", name: "Cliente" },
+    ]);
     const before = books(peopleOf(client), [earlier]);
     const after = proposeWhoIsWho(before, listed()).books;
 

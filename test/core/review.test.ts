@@ -6,7 +6,7 @@ import { type Identifier, type Person, sameIdentifier } from "../../src/core/peo
 import type { Change, Command, Proposal, ProposalState } from "../../src/core/proposals.ts";
 import { decisionOf, questionOf, waitingQuestions } from "../../src/core/review.ts";
 import { waitingKindOf, waits } from "../../src/core/waiting.ts";
-import { registrationId } from "../../src/core/who-is-who.ts";
+import { registrationId, renamingId } from "../../src/core/who-is-who.ts";
 import { kitchen } from "../connectors/wacli-support.ts";
 import { hashOf } from "./conversation-support.ts";
 import { bought, owed, paid } from "./support.ts";
@@ -146,6 +146,24 @@ describe("accept-review-who-is-who: who is who asks about a new person or someon
     ]);
   });
 
+  it("accept-rename-shown: asks of a rename by hand whether to rename the person from the name it replaces to its own, by the proposal's id alone", () => {
+    const rename: Change = { kind: "rename-person", person: "marina", replaces: "MARINA L", name: "Marina Lopes" };
+
+    expect(questionOf(proposalOf(renamingId("pedido-1"), [rename]), [], appearances)).toEqual({
+      kind: "people",
+      as: "rename",
+      replaces: "MARINA L",
+      name: "Marina Lopes",
+    });
+    for (const [id, changes] of [
+      ["who-is-who:x", [rename]],
+      [renamingId("pedido-2"), [rename, rename]],
+      [renamingId("pedido-3"), [{ kind: "remove-identifier", person: "marina", identifier: marinaShort }]],
+    ] as const) {
+      expect(questionOf(proposalOf(id, changes), [recordedMarina], appearances)).toMatchObject({ as: "changes" });
+    }
+  });
+
   it("asks whether every identifier the changes give is the same person's, recorded, with the appearances that carry any", () => {
     const changes: readonly Change[] = [
       { kind: "add-identifier", person: "marina", identifier: marinaTax },
@@ -187,10 +205,10 @@ describe("accept-review-who-is-who: who is who asks about a new person or someon
       "an identifier and a new name",
       [
         { kind: "add-identifier", person: "marina", identifier: marinaTax },
-        { kind: "rename-person", person: "marina", name: "Marina" },
+        { kind: "rename-person", person: "marina", replaces: "Marina L.", name: "Marina" },
       ],
     ],
-    ["a new name", [{ kind: "rename-person", person: "marina", name: "Marina" }]],
+    ["a new name", [{ kind: "rename-person", person: "marina", replaces: "Marina L.", name: "Marina" }]],
     ["an identifier taken away", [{ kind: "remove-identifier", person: "marina", identifier: marinaShort }]],
     [
       "a new person and an identifier",
@@ -272,7 +290,7 @@ describe("accept-review-other: a re-link and any other proposal ask for their ch
       { kind: "withdraw", allocation: "a" },
       { kind: "record-person", person: recordedMarina },
       { kind: "add-identifier", person: "marina", identifier: marinaTax },
-      { kind: "rename-person", person: "marina", name: "Marina" },
+      { kind: "rename-person", person: "marina", replaces: "Marina L.", name: "Marina" },
     ];
     const someProposal = fc
       .record({ changes: fc.array(fc.constantFrom(...pool), { maxLength: 4 }), id: fc.constantFrom("p", gravel) })

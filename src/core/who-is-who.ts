@@ -122,6 +122,19 @@ export function isRegistration(proposal: string): boolean {
   return proposal.startsWith(registered);
 }
 
+/** What the id of a proposal that renames a person by hand begins with. */
+const renamed = "renamed:";
+
+/** The id of the proposal a rename under the request `request` makes: `renamed:` and the request's id. */
+export function renamingId(request: string): string {
+  return `${renamed}${request}`;
+}
+
+/** Whether `proposal` is the id of a rename of a person by hand, of the form `renamingId` gives. */
+export function isRenaming(proposal: string): boolean {
+  return proposal.startsWith(renamed);
+}
+
 /**
  * The id of the person proposed for two entries of nobody's, from the earlier entry's first identifier: `person:` and
  * the JSON of the identifier, its fields in the order kind, source, value. The same identifier always gives the same id

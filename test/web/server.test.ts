@@ -891,7 +891,7 @@ describe("accept-correct-item: the owner corrects a receipt's item from its page
 
     expect(refused.status).toBe(422);
     expect(refused.headers["content-type"]).toBe("text/html; charset=utf-8");
-    expect(refused.body).toContain('<details class="correct" open>');
+    expect(refused.body).toContain('<details class="disclosure correct" open>');
     expect(refused.body).toContain('id="valor" name="valor" value="4,8" aria-invalid="true"');
     expect(refused.body).toContain('<p class="field-error" id="descricao-erro">Diga o que é.</p>');
     expect(fieldIn(refused.body, "pedido")).toMatch(/^[0-9a-f]{32}$/);
@@ -1617,6 +1617,115 @@ describe("accept-register-only-from-own-page: a registration is refused as a dec
       ]);
     }
     expect(keptIn(store)).not.toContain(secret);
+  });
+});
+
+// Renaming Fulana, recorded on the invented street, from her page over HTTP, the secret fixed and the clock at `clock`.
+
+/** A POST of the form under `Mudar o nome` of Fulana's page, `nome` the name typed, with `options` as `register` takes. */
+const renameFulana = (own: string, nome: string, options: Parameters<typeof register>[2] = {}) =>
+  register(own, streetKeys.fulana, {
+    ...options,
+    fields: { acao: "renomear", nome, ...options.fields },
+  });
+
+describe("accept-rename-person: a person is renamed from their page, written whole, once", () => {
+  it("renames her with the form her page draws, by the owner at the server's clock, and shows her page, at the same address, saying so", async () => {
+    const { store, own } = await registering();
+    const page = (await ask(`${own}${entryAt(streetKeys.fulana)}`)).body;
+    const fields = { pedido: String(fieldIn(page, "pedido")), chave: String(fieldIn(page, "chave")) };
+
+    const answer = await renameFulana(own, " Fulana  de Tal ", { fields });
+    const shown = mainOf((await ask(`${own}${String(answer.headers.location)}`)).body);
+
+    expect(page).toContain('<button class="btn primary" name="acao" value="renomear">Salvar o nome</button>');
+    expect(answer).toMatchObject({ status: 303, headers: { location: `${entryAt(streetKeys.fulana)}?feito=nome` } });
+    expect(store.read().people).toEqual([{ ...fulana, name: "Fulana de Tal" }]);
+    expect(store.read().proposals.at(-1)?.decisions).toEqual([
+      {
+        id: fields.pedido,
+        proposal: `renamed:${fields.pedido}`,
+        expectedVersion: 1,
+        author: "owner",
+        at: clock,
+        action: "confirm",
+      },
+    ]);
+    expect(shown).toContain("<span>Nome mudado.</span>");
+    expect(shown).toContain("<h1>Fulana de Tal</h1>");
+  });
+
+  it("takes the same form sent twice as one rename, and her own name as none, writing nothing", async () => {
+    const { store, own } = await registering();
+    const before = keptIn(store);
+
+    expect(await renameFulana(own, "Fulana Exemplo")).toMatchObject({
+      status: 303,
+      headers: { location: entryAt(streetKeys.fulana) },
+    });
+    expect(keptIn(store)).toBe(before);
+    await renameFulana(own, "Fulana de Tal");
+    const once = keptIn(store);
+    expect((await renameFulana(own, "Fulana de Tal")).status).toBe(303);
+    expect(keptIn(store)).toBe(once);
+  });
+
+  it("answers a name that cannot be taken with 422 and her page holding it, the disclosure open, writing nothing", async () => {
+    const { store, own } = await registering();
+    const before = keptIn(store);
+    const answer = await renameFulana(own, "   ");
+
+    expect(answer.status).toBe(422);
+    expect(answer.body).toContain('<details class="disclosure rename" open>');
+    expect(answer.body).toContain('<p class="field-error" id="nome-erro">Escreva um nome com até 200 letras.</p>');
+    expect(answer.body).toContain(`<input type="hidden" name="chave" value="${secret}">`);
+    expect(keptIn(store)).toBe(before);
+  });
+});
+
+describe("accept-rename-refused: a rename is refused as a registration is, from anywhere but the application's own page", () => {
+  it.each(elsewhere)("refuses a rename with %s, reading and writing nothing", async (_what, headers) => {
+    const { store, own } = await registering();
+    store.close();
+
+    await refusedUnread(renameFulana(own, "Fulana de Tal", { headers: headers(own) }));
+  });
+
+  it.each(otherChaves)("refuses a rename with %s, reading and writing nothing", async (_what, fields) => {
+    const { store, own } = await registering();
+    store.close();
+
+    await refusedUnread(renameFulana(own, "Fulana de Tal", { fields }));
+  });
+
+  it.each(notForms)("refuses a rename's body of %s with 415, reading and writing nothing", async (_what, type) => {
+    const { store, own } = await registering();
+    store.close();
+
+    expect(await renameFulana(own, "Fulana de Tal", { headers: { "content-type": type } })).toMatchObject({
+      status: 415,
+    });
+  });
+
+  it.each(tooLong)(
+    "refuses a rename's body over 4096 bytes sent %s with 413, reading and writing nothing",
+    async (_what, parts) => {
+      const { store, own } = await registering();
+      store.close();
+      const body = `${registrationOf({ acao: "renomear" })}&mais=${"x".repeat(4096)}`;
+
+      expect(await renameFulana(own, "Fulana de Tal", { body: partsOf(body, parts) })).toMatchObject({ status: 413 });
+    },
+  );
+
+  it("refuses a rename's form with an acao of its own with 400, reading and writing nothing", async () => {
+    const { store, own } = await registering();
+    store.close();
+
+    expect(await register(own, streetKeys.fulana, { fields: { acao: "mudar" } })).toMatchObject({
+      status: 400,
+      body: "Pedido malformado.",
+    });
   });
 });
 

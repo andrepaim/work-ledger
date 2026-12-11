@@ -30,7 +30,7 @@ import {
   recordPerson,
   removeIdentifier,
   removePerson,
-  renamePerson,
+  renameFrom,
 } from "./people.ts";
 
 /** One change to the ledger that a proposal asks for. */
@@ -45,12 +45,15 @@ export type LedgerChange =
   | { readonly kind: "link-bank-evidence"; readonly evidence: BankEvidence }
   | { readonly kind: "relink-bank-evidence"; readonly evidence: BankEvidence; readonly replaces: string };
 
-/** One change to the people that a proposal asks for: each a function of `people.ts`, with its arguments. */
+/**
+ * One change to the people that a proposal asks for: each a function of `people.ts`, with its arguments, a rename
+ * `renameFrom`, which keeps the name it replaces.
+ */
 export type PeopleChange =
   | { readonly kind: "record-person"; readonly person: Person }
   | { readonly kind: "add-identifier"; readonly person: string; readonly identifier: Identifier }
   | { readonly kind: "remove-identifier"; readonly person: string; readonly identifier: Identifier }
-  | { readonly kind: "rename-person"; readonly person: string; readonly name: string };
+  | { readonly kind: "rename-person"; readonly person: string; readonly replaces: string; readonly name: string };
 
 /** One change to the ledger or to the people that a proposal asks for. */
 export type Change = LedgerChange | PeopleChange;
@@ -311,7 +314,8 @@ function undone(books: Books, proposal: Proposal): Outcome<Changed, ProposalRefu
  * hold one whose last decision applied a change that names the person, or unless the ledger, as the reverses before it
  * left it, holds a payment or an obligation of which the person is a party. The ledger is asked, not the proposals, so
  * that a party is found however it was recorded, and a payment the same proposal recorded, taken out first, is not.
- * Every other kind of change has none.
+ * Renaming a person is taken back by the rename the other way (`renameFrom`), from the name it gave to the name it
+ * replaced, refused when the person no longer has the name it gave. Every other kind of change has none.
  */
 function reverseOf(change: Change, others: readonly Proposal[]): Reverse | undefined {
   switch (change.kind) {
@@ -324,6 +328,9 @@ function reverseOf(change: Change, others: readonly Proposal[]): Reverse | undef
     case "add-identifier":
       return (changed) =>
         replaced(changed, "people", removeIdentifier(changed.people, change.person, change.identifier));
+    case "rename-person":
+      return (changed) =>
+        replaced(changed, "people", renameFrom(changed.people, change.person, change.name, change.replaces));
     case "record-person": {
       const { person } = change;
       const naming = others.find((other) =>
@@ -346,7 +353,6 @@ function reverseOf(change: Change, others: readonly Proposal[]): Reverse | undef
     case "refund":
     case "relink-bank-evidence":
     case "remove-identifier":
-    case "rename-person":
       return undefined;
   }
 }
@@ -377,7 +383,7 @@ function applyOne(changed: Changed, bank: Bank, change: Change): Outcome<Changed
     case "remove-identifier":
       return replaced(changed, "people", removeIdentifier(people, change.person, change.identifier));
     case "rename-person":
-      return replaced(changed, "people", renamePerson(people, change.person, change.name));
+      return replaced(changed, "people", renameFrom(people, change.person, change.replaces, change.name));
     default:
       return replaced(changed, "ledger", applyToLedger(ledger, bank, change));
   }

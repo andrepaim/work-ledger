@@ -8,8 +8,17 @@ import { emptyLedger } from "../../src/core/ledger.ts";
 import type { People, Person } from "../../src/core/people.ts";
 import { type Books, decide, type Proposal } from "../../src/core/proposals.ts";
 import { longestName } from "../../src/core/reading.ts";
-import { type Registration, recordingOf, registerPerson, registrationUnder } from "../../src/core/register.ts";
-import { isRegistration, proposedPersonId, registrationId } from "../../src/core/who-is-who.ts";
+import {
+  type Registration,
+  type Renaming,
+  recordingOf,
+  registerPerson,
+  registrationUnder,
+  renamedUnder,
+  renameOf,
+  renameRecorded,
+} from "../../src/core/register.ts";
+import { isRegistration, isRenaming, proposedPersonId, registrationId, renamingId } from "../../src/core/who-is-who.ts";
 import {
   clientName,
   contractorChat,
@@ -118,11 +127,16 @@ describe("accept-register-person: an entry of nobody's is registered as a person
     ).toEqual([true, true, false, false, false]);
   });
 
-  it("keeps the name as it is given, and allows one as long as a name may be", () => {
-    for (const name of [" Cliente  Inventado ", "C", "c".repeat(longestName)]) {
+  it("reads the name as a rename reads it, without the whitespace at its ends and each run inside it one space, and allows one as long as a name may be once read", () => {
+    for (const [name, read] of [
+      [" Cliente \t Inventado\n", "Cliente Inventado"],
+      ["Cliente Inventado", "Cliente Inventado"],
+      ["C", "C"],
+      [` ${"c".repeat(longestName)}  `, "c".repeat(longestName)],
+    ] as const) {
       const outcome = registerPerson(booksWith(), listed, registration(client, name));
 
-      expect(outcome.ok && outcome.value.people.at(-1)?.name).toBe(name);
+      expect(outcome.ok && outcome.value.people.at(-1)?.name).toBe(read);
     }
   });
 
@@ -338,6 +352,172 @@ describe("accept-register-person: a registration is found again by its request, 
         [records("given", "person:c", "confirmed")].map((each) => ({ ...each, changes: each.changes.slice(0, 1) })),
         "person:c",
       ),
+    ).toBeUndefined();
+  });
+});
+
+/** The contractor's entry, a person recorded, with the name `name` in the books. */
+const contractorEntry = (name = contractor.name): Someone => ({
+  as: "person",
+  person: { ...contractor, name },
+  appearances: [listed[0] as Appearance],
+});
+
+/** A rename of `entry` to `name` under the request `request`, by the owner. */
+const renaming = (entry: Someone, name: string, request = "pedido-1"): Renaming => ({
+  entry,
+  name,
+  request,
+  author: "owner",
+  at,
+});
+
+describe("accept-rename-person: a person recorded is renamed by hand, proposed and confirmed at once", () => {
+  it("suggests one change that renames the person from the name they have, and confirms it under the request's id", () => {
+    const change = { kind: "rename-person", person: contractor.id, replaces: contractor.name, name: "Zé da Obra" };
+
+    expect(renameRecorded(booksWith(), renaming(contractorEntry(), "Zé da Obra"))).toEqual({
+      ok: true,
+      value: {
+        ...booksWith(),
+        people: [{ ...contractor, name: "Zé da Obra" }],
+        proposals: [
+          {
+            id: "renamed:pedido-1",
+            state: "confirmed",
+            version: 2,
+            changes: [change],
+            decisions: [
+              {
+                id: "pedido-1",
+                proposal: "renamed:pedido-1",
+                expectedVersion: 1,
+                author: "owner",
+                at,
+                action: "confirm",
+              },
+            ],
+          },
+        ],
+      },
+    });
+    expect(renamingId("pedido-1")).toBe("renamed:pedido-1");
+  });
+
+  it("tells a rename's id from any other, by the form renamingId gives, at its start only", () => {
+    expect(
+      [renamingId("pedido-1"), "renamed:", "registered:pedido-1", "x:renamed:", "renamed"].map(isRenaming),
+    ).toEqual([true, true, false, false, false]);
+  });
+
+  it("reads the name without the whitespace at its ends, each run inside it one space, and allows one as long as a name may be", () => {
+    for (const [typed, name] of [
+      ["  Zé \t da  Obra\n", "Zé da Obra"],
+      ["Z", "Z"],
+      [` ${"z".repeat(longestName)} `, "z".repeat(longestName)],
+    ] as const) {
+      const outcome = renameRecorded(booksWith(), renaming(contractorEntry(), typed));
+
+      expect(outcome.ok && outcome.value.people).toEqual([{ ...contractor, name }]);
+    }
+  });
+
+  it("records nothing for the name the person has, once read, under any request", () => {
+    for (const typed of [contractor.name, `  ${contractor.name.replace(" ", "   ")} `]) {
+      expect(renameRecorded(booksWith(), renaming(contractorEntry(), typed))).toEqual({ ok: true, value: booksWith() });
+    }
+    expect(renameRecorded(booksWith(), renaming(contractorEntry(), "empreiteiro inventado"))).toMatchObject({
+      ok: true,
+      value: { people: [{ ...contractor, name: "empreiteiro inventado" }] },
+    });
+  });
+
+  it("refuses a blank name and one longer than a name may be, through the people's rule, writing nothing", () => {
+    for (const name of ["", "   ", "z".repeat(longestName + 1)]) {
+      expect(renameRecorded(booksWith(), renaming(contractorEntry(), name))).toEqual({
+        ok: false,
+        refusal: { reason: "change-refused", index: 0, refusal: { reason: "malformed-name", person: contractor.id } },
+      });
+    }
+  });
+
+  it("refuses an entry of nobody's and an appearance of more than one person, which are no person recorded", () => {
+    const ambiguous: Someone = { as: "ambiguous", people: [contractor], appearance: documents };
+
+    for (const entry of [client, ambiguous]) {
+      expect(renameRecorded(booksWith(), renaming(entry, "Outro"))).toEqual({
+        ok: false,
+        refusal: { reason: "not-a-person" },
+      });
+    }
+  });
+
+  it("refuses the same request again as a duplicate when it would rename again, and a person renamed meanwhile", () => {
+    const once = renameRecorded(booksWith(), renaming(contractorEntry(), "Zé da Obra"));
+    const books = once.ok ? once.value : booksWith();
+
+    expect(renameRecorded(books, renaming(contractorEntry("Zé da Obra"), "Zé"))).toEqual({
+      ok: false,
+      refusal: { reason: "duplicate-id", id: "renamed:pedido-1" },
+    });
+    expect(renameRecorded(books, renaming(contractorEntry(), "Zé", "pedido-2"))).toEqual({
+      ok: false,
+      refusal: { reason: "change-refused", index: 0, refusal: { reason: "name-changed", person: contractor.id } },
+    });
+  });
+
+  it("is undone back to the name it replaced, the proposal waiting again", () => {
+    const once = renameRecorded(booksWith(), renaming(contractorEntry(), "Zé da Obra"));
+    const undone = once.ok
+      ? decide(once.value, {
+          id: "desfazer",
+          proposal: renamingId("pedido-1"),
+          expectedVersion: 2,
+          author: "owner",
+          at,
+          action: "undo",
+        })
+      : once;
+
+    expect(undone.ok && undone.value.people).toEqual([contractor]);
+    expect(undone.ok && undone.value.proposals.map(({ id, state }) => [id, state])).toEqual([
+      ["renamed:pedido-1", "suggested"],
+    ]);
+  });
+});
+
+describe("accept-rename-person: a rename is found again by its request, and a person by the rename in force", () => {
+  /** A rename by hand of `person` under `request`, in `state`. */
+  const renamed = (request: string, person: string, state: Proposal["state"]): Proposal => ({
+    ...waiting(renamingId(request), [{ kind: "rename-person", person, replaces: "Antes", name: "Depois" }]),
+    state,
+  });
+
+  it("says a request renamed only while its proposal is confirmed", () => {
+    const proposals = [renamed("a", "person:a", "confirmed"), renamed("b", "person:a", "suggested")];
+
+    expect(["a", "b", "c"].map((request) => renamedUnder(proposals, request))).toEqual([true, false, false]);
+  });
+
+  it("finds the last confirmed rename by hand of the person, never one that waits or was refused, of someone else, or not by hand", () => {
+    const byOthers: Proposal = {
+      ...waiting("who-is-who:x", [{ kind: "rename-person", person: "person:a", replaces: "A", name: "B" }]),
+      state: "confirmed",
+    };
+    const proposals = [
+      renamed("first", "person:a", "confirmed"),
+      renamed("second", "person:a", "confirmed"),
+      renamed("refused", "person:a", "rejected"),
+      renamed("waits", "person:a", "suggested"),
+      renamed("someone-else", "person:b", "confirmed"),
+      byOthers,
+    ];
+
+    expect(renameOf(proposals, "person:a")?.id).toBe(renamingId("second"));
+    expect(renameOf(proposals, "person:b")?.id).toBe(renamingId("someone-else"));
+    expect(renameOf(proposals, "person:c")).toBeUndefined();
+    expect(
+      renameOf([byOthers, { ...renamed("none", "person:a", "confirmed"), changes: [] }], "person:a"),
     ).toBeUndefined();
   });
 });

@@ -4,6 +4,7 @@ import { itemChanges, knownJobs } from "../core/item-corrections.ts";
 import { type Action, type Proposal, type ProposalRefusal, proposalChart, undoRefusal } from "../core/proposals.ts";
 import { type Decision, decisionOf, type Question, questionOf, waitingQuestions } from "../core/review.ts";
 import { type WaitingKind, waitingKinds } from "../core/waiting.ts";
+import { isRenaming } from "../core/who-is-who.ts";
 import type { Records } from "../store/rows.ts";
 import type { Correcting } from "./correction-fields.ts";
 import { correctionInside, correctionLines } from "./correction-form.ts";
@@ -22,6 +23,7 @@ import {
   mutedWords,
   paidWords,
   questionWords,
+  renamedWords,
 } from "./review-questions.ts";
 import type { Page } from "./shell.ts";
 
@@ -176,13 +178,22 @@ function chips(
 const later = '<span class="tag">deixada para depois</span>';
 
 /**
- * What `proposal` asks, as its row, its heading and the line of what was just decided say it: for a payment of a
- * document confirmed, what it recorded (`paidWords`), as `records` keep its movement; else its question.
+ * What `proposal` asks, as its row, its heading and the line of what was just decided say it: once confirmed, for a
+ * payment of a document what it recorded (`paidWords`), as `records` keep its movement, and for a rename by hand what it
+ * changed (`renamedWords`); else its question.
  */
 function headingOf(records: Records, proposal: Proposal, question: Question): string {
-  return proposal.state === "confirmed" && question.as === "payment"
-    ? paidWords(question, records.bank)
-    : questionWords(question);
+  if (proposal.state !== "confirmed") {
+    return questionWords(question);
+  }
+  switch (question.as) {
+    case "payment":
+      return paidWords(question, records.bank);
+    case "rename":
+      return renamedWords(question);
+    default:
+      return questionWords(question);
+  }
 }
 
 /**
@@ -238,19 +249,33 @@ function detail(
 /** What the quiet answer says, the same for every question. */
 const deferWords = "Decidir depois";
 
-/** Why the last decision on a proposal cannot be undone, in plain words: from elsewhere only, or something rests on it. */
+/**
+ * Why the last decision on a proposal cannot be undone, in plain words: from elsewhere only; a rename by hand in force
+ * since names the person, or the person was renamed again since, each undone first; or something rests on it.
+ */
 const cannotUndo = {
   elsewhere: "Não dá para desfazer por aqui.",
+  renamedSince: "Não dá para desfazer: o nome desta pessoa foi mudado depois. Desfaça primeiro a mudança de nome.",
+  renamedAgain: "Não dá para desfazer: o nome foi mudado de novo depois. Desfaça primeiro a mudança mais recente.",
   restedOn: "Não dá para desfazer: outro registro já depende deste.",
 } as const;
 
 /**
  * Why the engine refuses to undo a decided proposal's last decision, as the page says it: that a change it took back
- * has no reverse, so it cannot be undone from here; or, for any other reason, such as a record that rests on what it
- * would take out or that changed since, that another record depends on it.
+ * has no reverse, so it cannot be undone from here; that a rename by hand (`renamingId`) in force names the person it
+ * would take out, or that the person it would rename back was renamed again since, each to be undone first; or, for any
+ * other reason, such as a record that rests on what it would take out or that changed since, that another record
+ * depends on it.
  */
 export function undoRefusalWords(refusal: ProposalRefusal): string {
-  return refusal.reason === "no-reverse" ? cannotUndo.elsewhere : cannotUndo.restedOn;
+  if (refusal.reason === "no-reverse") {
+    return cannotUndo.elsewhere;
+  }
+  const why = refusal.reason === "reverse-refused" ? refusal.refusal : undefined;
+  if (why?.reason === "person-referred-to" && isRenaming(why.proposal)) {
+    return cannotUndo.renamedSince;
+  }
+  return why?.reason === "name-changed" ? cannotUndo.renamedAgain : cannotUndo.restedOn;
 }
 
 /**
@@ -297,7 +322,7 @@ function form(
 }
 
 /** The form whose one button, Desfazer, undoes the last decision on `proposal`. */
-function undoForm(proposal: Proposal, filter: ReviewFilter | undefined, keys: FormKeys): string {
+export function undoForm(proposal: Proposal, filter: ReviewFilter | undefined, keys: FormKeys): string {
   return form(
     "undo",
     proposal,
@@ -320,8 +345,8 @@ function correction(records: Records, proposal: Proposal, question: Question, re
   const { correcting } = review;
   const inside = correctionInside(question.item, correcting, knownJobs(records.ledger, records.proposals));
   return (
-    `<details class="correct"${correcting === undefined ? "" : " open"}><summary>${icon("right")}Corrigir antes de ` +
-    `confirmar</summary>${form("correct-form", proposal, review.filter, keys, inside)}</details>`
+    `<details class="disclosure correct"${correcting === undefined ? "" : " open"}><summary>${icon("right")}Corrigir ` +
+    `antes de confirmar</summary>${form("disclosed correct-form", proposal, review.filter, keys, inside)}</details>`
   );
 }
 

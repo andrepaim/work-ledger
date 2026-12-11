@@ -12,6 +12,7 @@ import type { Records } from "../../src/store/rows.ts";
 import { askedOf, decided, decisionAnswer } from "../../src/web/decision.ts";
 import { paid, payingOf, paymentAnswer } from "../../src/web/payment.ts";
 import { registered, registeringOf, registrationAnswer } from "../../src/web/registration.ts";
+import { renamed, renamingAnswer } from "../../src/web/renaming.ts";
 import { type Response, respond, type View } from "../../src/web/respond.ts";
 import { fetchedFile } from "../core/conversation-support.ts";
 import { readFile } from "../core/reading-support.ts";
@@ -235,15 +236,21 @@ async function everyAddress(texts: Texts): Promise<Seen> {
   const proposals = records.proposals.map(({ id }) => `/conferir/${codeOf(id)}`);
   await walk(records, view, ["/", "/conferir?tipo=decididas", ...proposals], seen);
   const forms = [...seen.pages.values()].flatMap(postedIn);
-  for (const { action } of forms.filter((form) => form.action.startsWith("/pessoas/"))) {
+  for (const { action, buttons } of forms.filter((form) => form.action.startsWith("/pessoas/"))) {
     for (const nome of [texts.newPersonName, ""]) {
-      await register(records, view, action, nome, seen);
+      await register(records, view, { action, acao: buttons[0] }, nome, seen);
     }
   }
   for (const { action, movement } of forms.filter((form) => form.action.startsWith("/documentos/"))) {
     await pay(records, view, action, String(movement), seen);
   }
-  await decideEvery(records, view, forms, texts, seen);
+  await decideEvery(
+    records,
+    view,
+    forms.filter((form) => form.action.startsWith("/conferir/")),
+    texts,
+    seen,
+  );
   return seen;
 }
 
@@ -274,9 +281,24 @@ async function decideEvery(
   }
 }
 
-/** The registration the form sent to `action` asks with `nome`, as the server takes it, and the page its answer sends the browser to, adding to `seen`. */
-async function register(records: Records, view: View, action: string, nome: string, seen: Seen): Promise<void> {
-  const body = new URLSearchParams({ pedido: `pedido-${seen.written.length}`, chave: keys.secret, nome });
+/**
+ * The registration or the rename the form sent to `action` asks with `nome`, and with its button's `acao` when it has
+ * one, as the server takes it, and the page its answer sends the browser to, adding to `seen`.
+ */
+async function register(
+  records: Records,
+  view: View,
+  form: { readonly action: string; readonly acao: string | undefined },
+  nome: string,
+  seen: Seen,
+): Promise<void> {
+  const { action, acao } = form;
+  const body = new URLSearchParams({
+    pedido: `pedido-${seen.written.length}`,
+    chave: keys.secret,
+    nome,
+    ...(acao === undefined ? {} : { acao }),
+  });
   const asked = registeringOf(
     { code: action.slice("/pessoas/".length), body: new TextEncoder().encode(String(body)) },
     keys.secret,
@@ -286,8 +308,9 @@ async function register(records: Records, view: View, action: string, nome: stri
   if (!asked.ok) {
     return;
   }
-  const outcome = registered(records, asked.value);
-  const answer = registrationAnswer(outcome, asked.value, view, "");
+  const renaming = asked.value.action === "rename";
+  const outcome = renaming ? renamed(records, asked.value) : registered(records, asked.value);
+  const answer = (renaming ? renamingAnswer : registrationAnswer)(outcome, asked.value, view, "");
   const after = outcome.ok ? outcome.value : records;
   if (answer.location === undefined) {
     seen.written.push(...addressesIn(String(answer.body)).map((address) => ({ address, records: after })));
@@ -386,7 +409,7 @@ const paths = [
 /** The names and values of a query the application defines. */
 const parameters = [
   "tipo=(?:itens|pessoas|religar|outras|decididas)",
-  `feito=(?:${hex32}|registrada)`,
+  `feito=(?:${hex32}|registrada|nome)`,
   "mostrar=(?:registradas|conversa|documentos|banco)",
   "periodo=(?:dia|semana|15dias|mes|total|outro)",
   `de=${day}`,
@@ -528,6 +551,7 @@ describe("accept-addresses-hold-no-names: every address the application writes i
           `/pessoas/${codeOf('n:{"kind":"name","value":"cliente inventado"}')}?periodo=semana`,
           `/documentos/${contents.gravel}#no-banco`,
           `/pessoas/${codeOf('p:person:{"kind":"name","value":"mercado cia 3"}')}?feito=registrada`,
+          `/pessoas/${codeOf("p:person:marina")}?feito=nome`,
           `/documentos/${contents.gravel}?feito=pago#no-banco`,
         ]),
       );

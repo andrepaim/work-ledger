@@ -12,6 +12,7 @@ import {
   personOf,
   recordPerson,
   removeIdentifier,
+  renameFrom,
   renamePerson,
 } from "../../src/core/people.ts";
 import { longestName } from "../../src/core/reading.ts";
@@ -382,6 +383,28 @@ describe("accept-person-identifiers: a person is known by the identifiers they a
     const people = accepted(renamePerson(peopleOf(contractor(), depot()), "depot", "Depósito Inventado"));
 
     expect(people).toEqual([contractor(), person("depot", "Depósito Inventado", depotName, depotTax)]);
+  });
+
+  it("renames a person from the name they have, and refuses, before the new name, one who no longer has it", () => {
+    const people = peopleOf(contractor(), depot());
+
+    expect(renameFrom(people, "depot", "Depósito Exemplo Ltda", "Depósito Inventado")).toEqual(
+      renamePerson(people, "depot", "Depósito Inventado"),
+    );
+    for (const [replaces, name] of [
+      ["Depósito Exemplo", "Depósito Inventado"],
+      ["depósito exemplo ltda", ""],
+    ]) {
+      expect(renameFrom(people, "depot", String(replaces), String(name))).toEqual(
+        refusal({ reason: "name-changed", person: "depot" }),
+      );
+    }
+    expect(renameFrom(people, "depot", "Depósito Exemplo Ltda", " ")).toEqual(
+      refusal({ reason: "malformed-name", person: "depot" }),
+    );
+    expect(renameFrom(people, "client", "Cliente", "Outro")).toEqual(
+      refusal({ reason: "unknown-person", person: "client" }),
+    );
   });
 
   it.each(["", "  ", "n".repeat(longestName + 1)])("refuses to rename a person to %j", (name) => {

@@ -877,7 +877,7 @@ describe("accept-correct-item-refused: a value that cannot be taken decides noth
       expect(outcome).toMatchObject({ ok: false, refusal: { records: before, reason: "unreadable" } });
       expect(answer).toMatchObject({ status: 422, type: "text/html; charset=utf-8" });
       expect(faultsIn(answer)).toEqual(faults);
-      expect(main).toContain('<details class="correct" open><summary>');
+      expect(main).toContain('<details class="disclosure correct" open><summary>');
       for (const [name, sent] of Object.entries({ ...asProposed, ...typed })) {
         expect(main).toContain(`name="${name}" value="${sent}"`);
       }
@@ -914,7 +914,7 @@ describe("accept-correct-item-refused: a value that cannot be taken decides noth
     expect(stale.status).toBe(409);
     expect(String(stale.body)).toContain(`<p class="alert" role="alert">${changed}</p>`);
     expect(String(stale.body)).not.toContain("field-error");
-    expect(String(stale.body)).toContain('<details class="correct"><summary>');
+    expect(String(stale.body)).toContain('<details class="disclosure correct"><summary>');
     expect(done.status).toBe(409);
     expect(String(done.body)).toContain('<p class="alert" role="alert">Esta proposta já tinha sido decidida.</p>');
   });

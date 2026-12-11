@@ -461,8 +461,9 @@ function home(): string {
  * form a small sheet of labelled fields, one column on a phone and the amount beside the day from 720 px, a field that
  * cannot be taken edged and explained in the colour of what asks, the bar, while it is open, no longer kept at the foot
  * nor its first button primary, so that the form's is the one primary in view, and no control of it scrolled to under
- * the bar; under a corrected item, what was changed, in the
- * secondary text; above the panes, the line that says what was just decided, as the prototype draws it.
+ * the bar; the disclosure's look and its form's are named for any disclosure, which a person's page shares; under a
+ * corrected item, what was changed, in the secondary text; above the panes, the line that says what was just decided,
+ * as the prototype draws it.
  */
 function review(): string {
   return `
@@ -572,31 +573,32 @@ a.ev-card:hover { border-color: var(--rule-strong); background: var(--sheet-2); 
 .open { font-size: 14px; font-weight: 500; }
 .near-line { font-size: 14px; color: var(--ink-2); }
 .near-line a { font-weight: 500; }
-.correct { margin: -12px 0 0; }
-.correct > summary {
+.disclosure > summary {
   display: inline-flex; align-items: center; gap: 6px; min-height: 40px; margin-left: -8px; padding: 0 12px 0 8px;
   border-radius: var(--r-ctl); color: var(--accent); font-size: 14px; font-weight: 500; cursor: pointer; list-style: none;
 }
-.correct > summary::-webkit-details-marker { display: none; }
-.correct > summary:hover { background: var(--accent-soft); }
-.correct > summary .ic { width: 16px; height: 16px; }
-.correct[open] > summary .ic { transform: rotate(90deg); }
+.disclosure > summary::-webkit-details-marker { display: none; }
+.disclosure > summary:hover { background: var(--accent-soft); }
+.disclosure > summary .ic { width: 16px; height: 16px; }
+.disclosure[open] > summary .ic { transform: rotate(90deg); }
+.correct { margin: -12px 0 0; }
 .correct > summary, .correct-form :is(.input, .btn) { scroll-margin-bottom: 128px; }
 .q-detail:has(> .correct[open]) > .q-actions { position: static; }
 .q-detail:has(> .correct[open]) > .q-actions .btn.primary {
   background: var(--sheet); border-color: var(--rule); color: var(--ink);
 }
 .q-detail:has(> .correct[open]) > .q-actions .btn.primary:hover { background: var(--sheet-2); border-color: var(--rule-strong); }
-.correct-form {
+.disclosed {
   display: grid; gap: 16px; max-width: 560px; margin-top: 8px; padding: 16px 20px 20px; background: var(--sheet-2);
   border: 1px solid var(--rule); border-radius: var(--r-ctl);
 }
-.correct-form .field { display: grid; gap: 6px; min-width: 0; align-content: start; }
-.correct-form label { font-size: 13px; font-weight: 600; color: var(--ink-2); }
-.correct-form .input { width: 100%; min-width: 0; }
-.correct-form .input.text { font: 400 15px var(--font-ui); }
+.disclosed .field { display: grid; gap: 6px; min-width: 0; align-content: start; }
+.disclosed label { font-size: 13px; font-weight: 600; color: var(--ink-2); }
+.disclosed .input { width: 100%; min-width: 0; }
+.disclosed .input.text { font: 400 15px var(--font-ui); }
+.disclosed .note { margin-top: 0; line-height: 1.45; }
 .correct-form .pair { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
-.correct-form .btn { justify-self: start; }
+.disclosed .btn { justify-self: start; }
 .field-error { font-size: 13px; font-weight: 500; line-height: 1.4; color: var(--ask); }
 .input[aria-invalid="true"] { border-color: var(--ask); }
 .corrections {
@@ -621,7 +623,8 @@ a.ev-card:hover { border-color: var(--rule-strong); background: var(--sheet-2); 
  * Pessoas: a person's circle of initials, tinted, or dashed for one not yet a person; the ruled table of the list, each
  * row a link by the name in it, a side of the money with nothing on it quiet, with the amber pill of what waits and the
  * muted line of what has no identity; an entry's head beside its large circle, the alert of a registration refused, as
- * wide as the small sheet of the form that registers it, its field of the name in the face of the text beside the primary
+ * wide as the small sheet of the form that registers it; under a person's head, the disclosure that renames them, in
+ * the look of the correction's of A conferir; its field of the name in the face of the text beside the primary
  * button, which goes under it where the row is too narrow for both; and its sections, the cards of where it
  * appears in a grid, the money's heading beside the period control; and a sender's name that is a link of its own in a row of the documents that is one. Where
  * the rail stands beside a narrower content, the table's cells are closer, so that it fits without scrolling.
@@ -663,6 +666,8 @@ table.people td.zero .amt, table.people td.zero .amt .cur { color: var(--ink-2);
 .register-row { display: flex; flex-wrap: wrap; gap: 8px 12px; }
 .register .input.name { flex: 1 1 240px; min-width: 0; font: 400 15px var(--font-ui); }
 .register .note { margin-top: 0; }
+.rename { margin-top: 8px; }
+.person-head + .rename { margin-top: 4px; }
 .person-part { display: grid; gap: 16px; min-width: 0; margin-top: 32px; }
 .person-part > .head, .person-part > .figures, .person-part > .line { margin-bottom: 0; }
 .sheet h3 { margin: 0 0 12px; font-size: 12px; font-weight: 600; line-height: 1.4; color: var(--ink-2); }
@@ -797,8 +802,8 @@ function narrow(): string {
   .q-actions .btn { flex: 1 1 auto; }
   .q-actions .btn.quiet { margin-left: 0; }
   .correct { margin-top: -8px; }
-  .correct-form { padding: 12px 14px 16px; }
-  .correct-form .btn { justify-self: stretch; }
+  .disclosed { padding: 12px 14px 16px; }
+  .disclosed .btn { justify-self: stretch; }
   .q-item { padding: 12px 16px; }
   .strip { grid-template-columns: minmax(0, 1fr); }
   .strip .arrow { transform: rotate(90deg); height: 24px; }

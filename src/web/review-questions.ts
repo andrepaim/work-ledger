@@ -73,11 +73,21 @@ export function questionWords(question: Question): string {
         ? `De quem é «${who}»? ${notRecorded}`
         : `${who} é ${escapeHtml(question.recorded.name)}?`;
     }
+    case "rename":
+      return `Mudar o nome de ${escapeHtml(question.replaces)} para ${escapeHtml(question.name)}?`;
     case "payment":
       return "Este movimento pagou este documento?";
     case "changes":
       return question.kind === "relinks" ? "Religar um pagamento ao banco?" : `Uma proposta com ${changes(question)}`;
   }
+}
+
+/** A question of a rename by hand. */
+type RenameQuestion = Extract<Question, { readonly as: "rename" }>;
+
+/** What a rename by hand recorded, as text: `Nome mudado: <antes> → <depois>`. */
+export function renamedWords(question: RenameQuestion): string {
+  return `Nome mudado: ${escapeHtml(question.replaces)} → ${escapeHtml(question.name)}`;
 }
 
 /** A question of a payment of a document. */
@@ -107,8 +117,8 @@ export type Answers = { readonly confirm: string | undefined; readonly reject: s
 /**
  * The answers of a question that can be decided on this screen: an item, a new person, said as the same person when it
  * appears more than once, identifiers for someone, named as the question names them, or, when that someone is no
- * longer recorded, only dismissing it, since the people would refuse to confirm it, and a payment of a document; none
- * for any other proposal, which has no screen of its own.
+ * longer recorded, only dismissing it, since the people would refuse to confirm it, a rename by hand and a payment of a
+ * document; none for any other proposal, which has no screen of its own.
  */
 export function answerWords(question: Question): Answers | undefined {
   switch (question.as) {
@@ -122,6 +132,8 @@ export function answerWords(question: Question): Answers | undefined {
       return question.recorded === undefined
         ? { confirm: undefined, reject: "Dispensar" }
         : { confirm: `Sim, é ${escapeHtml(question.recorded.name)}`, reject: "Não é" };
+    case "rename":
+      return { confirm: "Sim, mudar o nome", reject: "Não mudar" };
     case "payment":
       return { confirm: "Sim, registrar o pagamento", reject: "Não" };
     case "changes":
@@ -131,8 +143,8 @@ export function answerWords(question: Question): Answers | undefined {
 
 /**
  * The muted line under a question in the list: for an item, its supplier and its day, each when known, or else what it
- * is; for who is who, where the appearances are; for a payment of a document, its amount and its other side, when a
- * person is it; for the rest, how many changes.
+ * is; for who is who, where the appearances are; for a rename, that it is one; for a payment of a document, its amount
+ * and its other side, when a person is it; for the rest, how many changes.
  */
 export function mutedWords(question: Question): string {
   switch (question.as) {
@@ -146,6 +158,8 @@ export function mutedWords(question: Question): string {
       const where = distinct(question.appearances.map((appearance) => places[appearance.in][1]));
       return where.length === 0 ? "em nenhum registro guardado" : where.join(" · ");
     }
+    case "rename":
+      return "mudança de nome";
     case "payment":
       return question.other === undefined
         ? reais(question.payment.amount)
@@ -184,6 +198,15 @@ export function detailWords(
         section("As evidências", appearanceFacts(question.appearances, documents))
       );
     }
+    case "rename":
+      return (
+        section("Por que estou perguntando", `<p>${why.renamed}</p>`) +
+        section(
+          "A proposta",
+          `<div class="to-line"><span>Passa a se chamar ${escapeHtml(question.name)}, em vez de ` +
+            `${escapeHtml(question.replaces)}.</span><span class="m">${keptWords}</span></div>`,
+        )
+      );
     case "payment": {
       const document = documents.find(({ record }) => record.hash === question.document);
       const registers =
@@ -247,6 +270,7 @@ const why = {
     "Os nomes são parecidos ou apareceram juntos num documento. Nomes sozinhos não provam quem é quem: por isso a " +
     "pergunta.",
   registered: "Você registrou esta pessoa e depois desfez. Confirme para registrar de novo, ou recuse.",
+  renamed: "Você mudou o nome desta pessoa e depois desfez. Confirme para mudar de novo, ou recuse.",
   payment:
     "Você disse que este movimento do banco pagou este documento e depois desfez. Confirme para registrar o " +
     "pagamento de novo, ou recuse.",
@@ -255,6 +279,10 @@ const why = {
     "Esta pergunta dava este nome ou número a uma pessoa que foi retirada. Dispense a pergunta; se a pessoa voltar a " +
     "ser registrada, ela pode ser respondida.",
 } as const;
+
+/** What a rename leaves as it was, as the form that renames and the question of a rename say it. */
+export const keptWords =
+  "Muda só como a pessoa aparece aqui. O que a identifica, como o nome no banco e o telefone, continua igual.";
 
 /** What the page says of the person an identifier was proposed for, once they are no longer recorded. */
 const notRecorded = "A pessoa não está mais registrada.";

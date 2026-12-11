@@ -8,6 +8,7 @@ import {
   registrationAnswer,
   registrationAt,
 } from "../../src/web/registration.ts";
+import { renamed } from "../../src/web/renaming.ts";
 import { respond, type View } from "../../src/web/respond.ts";
 import { fetchedFile } from "../core/conversation-support.ts";
 import { absent, readFile } from "../core/reading-support.ts";
@@ -62,7 +63,7 @@ const formOf = (fields: Readonly<Record<string, string>> = {}) =>
 const asking = (key: string, fields: Readonly<Record<string, string>> = {}): Registering => {
   const outcome = registeringOf({ code: codeOf(key), body: formOf(fields) }, keys.secret, at);
   expect(outcome.ok).toBe(true);
-  return outcome.ok ? outcome.value : { code: "", id: "", name: "", at };
+  return outcome.ok ? outcome.value : { action: "register", code: "", id: "", name: "", at };
 };
 
 /** The records after registering the entry whose key is `key` on `records`, and the answer. */
@@ -102,7 +103,7 @@ describe("accept-register-from-screen: an entry of nobody's that no question tou
     expect(await mainAt(entryAt(streetKeys.quiet))).toContain(formFor(streetKeys.quiet, ""));
   });
 
-  it("draws no form on the page of an entry a question touches, which links to it, of a person, or of an appearance of more than one person", async () => {
+  it("draws no form that registers on the page of an entry a question touches, which links to it, of a person, or of an appearance of more than one person", async () => {
     const stranger = await mainAt(entryAt(streetKeys.stranger));
 
     expect(stranger).toContain(
@@ -114,7 +115,10 @@ describe("accept-register-from-screen: an entry of nobody's that no question tou
       await mainAt(entryAt(streetKeys.fulana)),
       await mainAt(entryAt(streetKeys.ambiguous), twoDepots()),
     ]) {
-      expect(page).not.toMatch(/<form|name="nome"|Registrar como pessoa/);
+      expect(page).not.toMatch(/class="sheet register"|Registrar como pessoa/);
+    }
+    for (const page of [stranger, await mainAt(entryAt(streetKeys.ambiguous), twoDepots())]) {
+      expect(page).not.toMatch(/<form|name="nome"/);
     }
     expect(await mainAt(entryAt(streetKeys.ambiguous), twoDepots())).toContain(
       '<p class="status">pode ser de mais de uma pessoa: Depósito Matriz, Depósito Filial</p>',
@@ -148,6 +152,24 @@ describe("accept-register-from-screen: the post's answers", () => {
         { id: "pedido-1", proposal: "registered:pedido-1", expectedVersion: 1, author: "owner", at, action: "confirm" },
       ],
     });
+  });
+
+  it("records the name typed as a rename reads it, without the whitespace at its ends and each run inside it one space, which a rename to the same name then leaves as it is", async () => {
+    const { after } = register(streetKeys.post, street(), { nome: "  Posto \t da   Avenida\n" });
+    const person = `p:${postPerson}`;
+    const body = new TextEncoder().encode(
+      new URLSearchParams({
+        pedido: "pedido-2",
+        chave: keys.secret,
+        acao: "renomear",
+        nome: " Posto da  Avenida",
+      }).toString(),
+    );
+    const asked = registeringOf({ code: codeOf(person), body }, keys.secret, at);
+
+    expect(after.people.at(-1)?.name).toBe("Posto da Avenida");
+    expect(await mainAt(`/pessoas/${codeOf(person)}`, after)).toContain("<h1>Posto da Avenida</h1>");
+    expect(asked.ok && renamed(after, asked.value)).toEqual({ ok: true, value: after });
   });
 
   it("answers the same request again as done, sending the browser to the same page and writing nothing more", () => {
@@ -235,7 +257,7 @@ describe("accept-register-from-screen: the post's answers", () => {
       expect(outcome).toMatchObject({ ok: false, refusal: { records: kept, reason: "refused" } });
       expect(answer.status).toBe(409);
       expect(page).toMatch(
-        /<\/div><\/div><p class="alert person-alert" role="alert">Isto mudou enquanto você olhava\. Confira de novo\.<\/p><section class="person-part">/,
+        /<\/div><\/div><p class="alert person-alert" role="alert">Isto mudou enquanto você olhava\. Confira de novo\.<\/p>(<details class="disclosure rename">.*<\/details>)?<section class="person-part">/,
       );
     }
   });
@@ -296,7 +318,9 @@ describe("accept-register-from-screen: the person's page says it was just regist
           '<div class="person-head">',
       ),
     );
-    expect(page).toContain('<h1>Posto da Avenida</h1><p class="status">registrada</p></div></div><section');
+    expect(page).toContain(
+      '<h1>Posto da Avenida</h1><p class="status">registrada</p></div></div><details class="disclosure rename">',
+    );
   });
 
   it("says nothing without feito, with another feito, for a person no decision recorded, or once the decision is undone", async () => {
@@ -440,7 +464,7 @@ describe("accept-register-only-from-own-page: a registration is a small form fro
     }
     expect(posted(`chave=${keys.secret}&chave=outra&pedido=p&pedido=q&nome=x&nome=y`)).toEqual({
       ok: true,
-      value: { code: "c", id: "p", name: "x", at },
+      value: { action: "register", code: "c", id: "p", name: "x", at },
     });
   });
 
@@ -466,7 +490,7 @@ describe("accept-register-only-from-own-page: a registration is a small form fro
     }
     expect(posted({ pedido: "😀".repeat(100), nome: "" })).toEqual({
       ok: true,
-      value: { code: "c", id: "😀".repeat(100), name: "", at },
+      value: { action: "register", code: "c", id: "😀".repeat(100), name: "", at },
     });
   });
 });
