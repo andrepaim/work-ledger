@@ -22,7 +22,8 @@ import { isRegistration, isRenaming } from "./who-is-who.ts";
  * - a rename by hand, for who is who: the proposal's id is a rename's (`renamingId`) and its one change renames a
  *   person, from the name it replaces to its own;
  * - a payment of a document: the proposal is one (`paymentAsked`), with what it pays and the other side, the person
- *   recorded under the other side's id, as recorded now, else the person it records, or none when there is neither;
+ *   recorded under the other side's id, as recorded now, else the person it records, or none when there is neither, and
+ *   whether the owner's first answer to it was that the movement did not pay the document;
  * - and for every other proposal, of whatever kind, its changes, in order.
  *
  * The appearances of who is who are those, in the order of the list given, that carry any identifier proposed.
@@ -47,7 +48,13 @@ export type Question =
       readonly appearances: readonly Appearance[];
     }
   | { readonly kind: "people"; readonly as: "rename"; readonly replaces: string; readonly name: string }
-  | ({ readonly kind: "others"; readonly as: "payment"; readonly other: Person | undefined } & PaymentAsked)
+  | ({
+      readonly kind: "payments";
+      readonly as: "payment";
+      readonly other: Person | undefined;
+      /** Whether the owner first said the movement did not pay the document (`declinePayment`). */
+      readonly declined: boolean;
+    } & PaymentAsked)
   | { readonly kind: WaitingKind; readonly as: "changes"; readonly changes: readonly Change[] };
 
 /** A proposal that waits, with what it asks. */
@@ -106,7 +113,13 @@ export function questionOf(proposal: Proposal, people: People, appearances: read
   const paid = paymentAsked(proposal);
   if (paid !== undefined) {
     const party = otherSideOf(paid.payment);
-    return { kind: "others", as: "payment", ...paid, other: people.find(({ id }) => id === party) ?? paid.registers };
+    return {
+      kind: "payments",
+      as: "payment",
+      ...paid,
+      other: people.find(({ id }) => id === party) ?? paid.registers,
+      declined: proposal.decisions[0]?.action === "reject",
+    };
   }
   return { kind: waitingKindOf(proposal), as: "changes", changes };
 }

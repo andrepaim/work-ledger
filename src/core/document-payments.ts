@@ -69,6 +69,17 @@ export function paymentAsked(proposal: Proposal): PaymentAsked | undefined {
     : { registers, payment: recording.payment, evidence: linking.evidence, document };
 }
 
+/**
+ * The proposal of a payment of the document `hash` by the movement `movement`, in whatever state: the last such of
+ * `proposals`, in the order kept (`paymentAsked`), its bank evidence that movement; none when none is kept.
+ */
+export function paymentProposalOf(proposals: readonly Proposal[], hash: string, movement: Key): Proposal | undefined {
+  return proposals.findLast((proposal) => {
+    const asked = paymentAsked(proposal);
+    return asked?.document === hash && bankEvidenceId(asked.evidence) === bankEvidenceId(movement);
+  });
+}
+
 /** The party of `payment` that is not the business's own side: its receiver when the business paid, else its payer. */
 export function otherSideOf(payment: Payment): string {
   return payment.payer === ownSide ? payment.receiver : payment.payer;

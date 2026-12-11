@@ -1,13 +1,14 @@
+import { paymentAsked } from "./document-payments.ts";
 import type { Change, PeopleChange, Proposal } from "./proposals.ts";
 
 // What waits for the owner's decision, counted by kind, as Hoje tells it.
 
 /** The kinds of decision that wait, in the order a proposal is told one of them. */
-export const waitingKinds = ["items", "people", "relinks", "others"] as const;
+export const waitingKinds = ["items", "payments", "people", "relinks", "others"] as const;
 
 /**
- * A kind of decision that waits: an item read from a receipt, who is who, a payment to re-link to the bank, or any
- * other.
+ * A kind of decision that waits: an item read from a receipt, a payment of a document by a movement of the bank, who is
+ * who, a payment to re-link to the bank, or any other.
  */
 export type WaitingKind = (typeof waitingKinds)[number];
 
@@ -22,7 +23,10 @@ const peopleKinds: readonly Change["kind"][] = [
   "rename-person",
 ] satisfies readonly PeopleChange["kind"][];
 
-/** Each kind but the last, with what a proposal's changes hold to be of it, in the order they are looked at. */
+/**
+ * Each kind but a payment of a document and the last, with what a proposal's changes hold to be of it, in the order they
+ * are looked at.
+ */
 const rules: readonly (readonly [WaitingKind, (changes: readonly Change[]) => boolean])[] = [
   ["items", (changes) => changes.some((change) => change.kind === "record-item")],
   ["people", (changes) => changes.length > 0 && changes.every((change) => peopleKinds.includes(change.kind))],
@@ -35,11 +39,15 @@ export function waits(proposal: Proposal): boolean {
 }
 
 /**
- * The kind of decision a proposal asks for, the first that fits: an item read from a receipt when one of its changes
- * records an item; who is who when its changes are all changes to the people, and it has some; a payment to re-link
- * when one of its changes replaces a payment's bank evidence; and else another.
+ * The kind of decision a proposal asks for: a payment of a document when it is the proposal of one (`paymentAsked`);
+ * else the first that fits: an item read from a receipt when one of its changes records an item; who is who when its
+ * changes are all changes to the people, and it has some; a payment to re-link when one of its changes replaces a
+ * payment's bank evidence; and else another.
  */
 export function waitingKindOf(proposal: Proposal): WaitingKind {
+  if (paymentAsked(proposal) !== undefined) {
+    return "payments";
+  }
   return rules.find(([, fits]) => fits(proposal.changes))?.[0] ?? "others";
 }
 
@@ -59,6 +67,7 @@ export function waitingByKind(proposals: readonly Proposal[]): Waiting {
   return {
     total: kinds.length,
     items: count("items"),
+    payments: count("payments"),
     people: count("people"),
     relinks: count("relinks"),
     others: count("others"),

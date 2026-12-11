@@ -164,7 +164,7 @@ function kindWords(kind: DocumentKind): string {
 }
 
 /** A field that was not read, in words. */
-function stateWords(field: { readonly state: "absent" | "unreadable" }): string {
+export function stateWords(field: { readonly state: "absent" | "unreadable" }): string {
   return field.state === "absent" ? "Não consta" : "Ilegível";
 }
 

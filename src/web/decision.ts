@@ -189,7 +189,7 @@ export function decisionAnswer(outcome: Outcome<Records, NotDecided>, asked: Ask
         ? notRecorded
         : undefined;
   const correcting = why.reason === "unreadable" ? why.correcting : undefined;
-  const review = { filter: asked.filter, shown: why.proposal, done: undefined, alert, correcting };
+  const review = { filter: asked.filter, shown: why.proposal, pair: undefined, done: undefined, alert, correcting };
   return page(frame, reviewPage(why.records, review, view.keys), correcting === undefined ? 409 : 422);
 }
 

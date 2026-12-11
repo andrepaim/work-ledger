@@ -24,7 +24,7 @@ import { accepted, reais } from "../core/support.ts";
 import { invented } from "../intake/dry-run.ts";
 import { temporaryFolder } from "../temp.ts";
 import { week } from "./money-support.ts";
-import { movementOf, payable, receiptAt } from "./payment-support.ts";
+import { movementOf, near, payable, receiptAt } from "./payment-support.ts";
 import { entryAt, personIdOf, street, streetKeys } from "./registration-support.ts";
 import { amountOf, codeOf, contents, gravel, itemProposal, mainOf, proposedItem, quote, readingOf } from "./support.ts";
 
@@ -1967,6 +1967,172 @@ describe("accept-pay-only-from-own-page: a payment is refused as a decision is, 
         status,
         false,
         carried,
+      ]);
+    }
+    expect(keptIn(store)).not.toContain(secret);
+  });
+});
+
+// Answering, from A conferir over HTTP, whether the PIX to the depot paid its receipt: a pair, the secret fixed and the
+// clock at `clock`.
+
+/** The address of the pair of the receipt and the PIX to the depot, and where its answer goes back to. */
+const pairAt = `/conferir/par/${codeOf(JSON.stringify([contents.gravel, "saldo", "pix-depot"]))}`;
+
+/** The application serving the invented street beside a bank with only the PIX to the depot near the receipt: a pair. */
+async function pairingServer() {
+  const store = openStore(":memory:");
+  store.change(() => ({ ok: true, value: payable([near("pix-depot", 15, { counterparty: "DEPOSITO EXEMPLO" })]) }));
+  const running = await serving(store, { secret, now: () => new Date(clock) });
+  return { store, own: `http://127.0.0.1:${new URL(running.url).port}` };
+}
+
+/** The pair's form, by its button `acao`, `fields` instead of its own, as the browser writes it. */
+const pairFormOf = (acao: string, fields: Readonly<Record<string, string>> = {}) =>
+  paymentOf({ volta: "conferir", acao, ...fields });
+
+/** A POST of the pair's form, by `acao`, with `fields`, `headers` or `body`, to the application at `own`. */
+const answerPair = (
+  own: string,
+  acao: string,
+  options: {
+    readonly fields?: Readonly<Record<string, string>>;
+    readonly headers?: Readonly<Record<string, string | undefined>>;
+    readonly body?: readonly (string | Buffer)[];
+  } = {},
+) =>
+  ask(`${own}${receiptAt}`, {
+    method: "POST",
+    headers: fromPage(own, options.headers),
+    body: options.body ?? [pairFormOf(acao, options.fields)],
+  });
+
+describe("accept-pair-answered: a pair is answered from its pane, written whole, once", () => {
+  it.each([
+    ["confirmar", "confirmed", "Pagamento registrado.", 1],
+    ["recusar", "rejected", "Anotado: não é o pagamento.", 0],
+  ])(
+    "takes the pane's %s as the owner's answer at the server's clock, and goes back to Pagamentos saying it",
+    async (acao, state, words, payments) => {
+      const { store, own } = await pairingServer();
+      const page = (await ask(`${own}${pairAt}?tipo=pagamentos`)).body;
+      const fields = { pedido: String(fieldIn(page, "pedido")), chave: String(fieldIn(page, "chave")) };
+      const back = `/conferir?tipo=pagamentos&feito=${codeOf(`paid:${fields.pedido}`)}`;
+
+      const answer = await answerPair(own, acao, { fields });
+
+      expect(fieldIn(page, "volta")).toBe("conferir");
+      expect(answer).toMatchObject({ status: 303, headers: { location: back } });
+      expect(store.read().ledger.payments).toHaveLength(payments);
+      expect(store.read().proposals.at(-1)).toMatchObject({
+        id: `paid:${fields.pedido}`,
+        state,
+        decisions: [{ id: fields.pedido, author: "owner", at: clock }],
+      });
+      expect(mainOf((await ask(`${own}${back}`)).body)).toContain(
+        `<div class="done-line" role="status"><span>${words}</span>`,
+      );
+      expect((await ask(`${own}${pairAt}`)).status).toBe(404);
+    },
+  );
+
+  it("takes the same form sent twice, yes or no, as one answer", async () => {
+    for (const acao of ["confirmar", "recusar"]) {
+      const { store, own } = await pairingServer();
+      const first = await answerPair(own, acao);
+      const once = keptIn(store);
+
+      expect(await answerPair(own, acao)).toMatchObject({ status: 303, headers: first.headers });
+      expect(keptIn(store)).toBe(once);
+    }
+  });
+
+  it("answers a pair that is no pair any more with 409 and A conferir saying it changed, writing nothing", async () => {
+    const { store, own } = await pairingServer();
+    await answerPair(own, "recusar");
+    const before = keptIn(store);
+    const answer = await answerPair(own, "confirmar", { fields: { pedido: "pedido-2" } });
+
+    expect(answer.status).toBe(409);
+    expect(answer.headers["content-type"]).toBe("text/html; charset=utf-8");
+    expect(answer.body).toContain(
+      '<p class="alert" role="alert">Isto mudou enquanto você olhava. Confira de novo.</p>',
+    );
+    expect(keptIn(store)).toBe(before);
+  });
+
+  it("refuses a pair's form sent to the pair's address, writing nothing", async () => {
+    const { store, own } = await pairingServer();
+    const before = keptIn(store);
+    const answer = await ask(`${own}${pairAt}`, {
+      method: "POST",
+      headers: fromPage(own),
+      body: [pairFormOf("confirmar")],
+    });
+
+    expect(answer.status).toBe(400);
+    expect(keptIn(store)).toBe(before);
+  });
+});
+
+describe("accept-pay-only-from-own-page: a pair's answer is refused as a payment is, from anywhere but the application's own page", () => {
+  it.each(elsewhere)("refuses a pair's answer with %s, reading and writing nothing", async (_what, headers) => {
+    const { store, own } = await pairingServer();
+    store.close();
+
+    await refusedUnread(answerPair(own, "recusar", { headers: headers(own) }));
+  });
+
+  it.each(otherChaves)("refuses a pair's answer with %s, reading and writing nothing", async (_what, fields) => {
+    const { store, own } = await pairingServer();
+    store.close();
+
+    await refusedUnread(answerPair(own, "recusar", { fields }));
+  });
+
+  it.each(notForms)("refuses a pair's answer of %s with 415, reading and writing nothing", async (_what, type) => {
+    const { store, own } = await pairingServer();
+    store.close();
+
+    expect(await answerPair(own, "recusar", { headers: { "content-type": type } })).toMatchObject({ status: 415 });
+  });
+
+  it.each(tooLong)(
+    "refuses a pair's answer over 4096 bytes sent %s with 413, reading and writing nothing",
+    async (_what, parts) => {
+      const { store, own } = await pairingServer();
+      store.close();
+
+      expect(
+        await answerPair(own, "recusar", { body: partsOf(`${pairFormOf("recusar")}&mais=${"x".repeat(4096)}`, parts) }),
+      ).toMatchObject({ status: 413 });
+    },
+  );
+
+  it.each([
+    ["an address to go back to", { volta: "/conferir" }],
+    ["an answer of no button", { acao: "desfazer" }],
+  ])("refuses a pair's answer with %s with 400, reading and writing nothing", async (_what, fields) => {
+    const { store, own } = await pairingServer();
+    store.close();
+
+    expect(await answerPair(own, "recusar", { fields })).toMatchObject({ status: 400, body: "Pedido malformado." });
+  });
+
+  it("writes the secret only in the hidden field of the pane's form, never in an answer but a page refused, or in the records", async () => {
+    const { store, own } = await pairingServer();
+    const page = (await ask(`${own}${pairAt}`)).body;
+
+    expect(page.split(secret).length - 1).toBe(1);
+    expect(page.split(`<input type="hidden" name="chave" value="${secret}">`).length - 1).toBe(1);
+    for (const [answer, status] of [
+      [await answerPair(own, "recusar"), 303],
+      [await answerPair(own, "confirmar", { fields: { pedido: "pedido-2" } }), 409],
+    ] as const) {
+      expect([answer.status, JSON.stringify(answer.headers).includes(secret), answer.body.includes(secret)]).toEqual([
+        status,
+        false,
+        false,
       ]);
     }
     expect(keptIn(store)).not.toContain(secret);

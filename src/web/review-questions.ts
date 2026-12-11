@@ -2,10 +2,12 @@ import type { Appearance } from "../core/appearances.ts";
 import type { Bank } from "../core/bank.ts";
 import { dayIn, jobTimeZone } from "../core/days.ts";
 import { type DocumentPayment, documentPayment, movementDay } from "../core/document-payments.ts";
+import type { ReadingRecord } from "../core/kept-readings.ts";
 import { type Item, type Ledger, ownSide } from "../core/ledger.ts";
 import { nearMovements } from "../core/near-movements.ts";
 import type { Identifier } from "../core/people.ts";
 import type { Change } from "../core/proposals.ts";
+import type { DocumentKind } from "../core/reading.ts";
 import type { Question } from "../core/review.ts";
 import type { WaitingKind } from "../core/waiting.ts";
 import { documentPath, nearPlace } from "./document-bank.ts";
@@ -22,6 +24,7 @@ import { amount, escapeHtml, type Icon, icon } from "./markup.ts";
 /** The icon of each kind of decision, in the list. */
 export const kindIcons: Readonly<Record<WaitingKind, Icon>> = {
   items: "documents",
+  payments: "bank",
   people: "person",
   relinks: "link",
   others: "review",
@@ -51,8 +54,11 @@ const places: Readonly<Record<Appearance["in"], readonly [title: string, line: s
   documents: ["Nos documentos", "nos documentos", "documents"],
 };
 
-/** The question a proposal asks, as text: the heading of the detail and the first line of its row. */
-export function questionWords(question: Question): string {
+/** What the words of a question are told from besides the question: the readings kept and the bank kept. */
+export type Kept = { readonly readings: readonly ReadingRecord[]; readonly bank: Bank };
+
+/** The question a proposal asks, as text, given what is `kept`: the heading of the detail and the first line of its row. */
+export function questionWords(question: Question, kept: Kept): string {
   switch (question.as) {
     case "item":
       return `Registrar este recibo de ${reais(question.item.amount)} em ${escapeHtml(question.item.job)}?`;
@@ -76,10 +82,40 @@ export function questionWords(question: Question): string {
     case "rename":
       return `Mudar o nome de ${escapeHtml(question.replaces)} para ${escapeHtml(question.name)}?`;
     case "payment":
-      return "Este movimento pagou este documento?";
+      return paymentQuestion(kept.readings.find(({ hash }) => hash === question.document));
     case "changes":
       return question.kind === "relinks" ? "Religar um pagamento ao banco?" : `Uma proposta com ${changes(question)}`;
   }
+}
+
+/** How a payment's question names a document by its kind read, when it is one a payment may be told from. */
+const documentWords: Partial<Readonly<Record<DocumentKind, string>>> = {
+  receipt: "recibo",
+  "payment-proof": "comprovante",
+};
+
+/**
+ * The question of a payment of a document, stored or a pair's, by the record of the document's reading: `Este movimento
+ * pagou este recibo?`, or `este comprovante`, when the reading is kept and read and its kind is one of those; else
+ * `este documento`.
+ */
+export function paymentQuestion(record: ReadingRecord | undefined): string {
+  const kind = record?.state === "read" ? record.reading.kind : undefined;
+  const named = kind?.state === "read" ? documentWords[kind.value] : undefined;
+  return `Este movimento pagou este ${named ?? "documento"}?`;
+}
+
+/**
+ * The muted line under a question of a payment of a document, stored or a pair's: the other side's name, the amount and
+ * the day of the movement, in that order, each left out when it is not known.
+ */
+export function paymentLine(name: string | undefined, paying: Item["amount"], day: string | undefined): string {
+  const known = [
+    name === undefined ? undefined : escapeHtml(name),
+    reais(paying),
+    day === undefined ? undefined : formatDay(day),
+  ];
+  return known.filter((each) => each !== undefined).join(" · ");
 }
 
 /** A question of a rename by hand. */
@@ -143,10 +179,11 @@ export function answerWords(question: Question): Answers | undefined {
 
 /**
  * The muted line under a question in the list: for an item, its supplier and its day, each when known, or else what it
- * is; for who is who, where the appearances are; for a rename, that it is one; for a payment of a document, its amount
- * and its other side, when a person is it; for the rest, how many changes.
+ * is; for who is who, where the appearances are; for a rename, that it is one; for a payment of a document, its other
+ * side, when a person is it, its amount and the day of its movement as the bank `kept` keeps it (`paymentLine`); for the
+ * rest, how many changes.
  */
-export function mutedWords(question: Question): string {
+export function mutedWords(question: Question, kept: Kept): string {
   switch (question.as) {
     case "item": {
       const { supplierName, day, description } = question.item;
@@ -161,9 +198,11 @@ export function mutedWords(question: Question): string {
     case "rename":
       return "mudança de nome";
     case "payment":
-      return question.other === undefined
-        ? reais(question.payment.amount)
-        : `${reais(question.payment.amount)} · ${escapeHtml(question.other.name)}`;
+      return paymentLine(
+        question.other?.name,
+        question.payment.amount,
+        movementDay(kept.bank, question.evidence, jobTimeZone),
+      );
     case "changes":
       return changes(question);
   }
@@ -214,7 +253,7 @@ export function detailWords(
           ? ""
           : `<span class="m">Registra também ${escapeHtml(question.registers.name)} em Pessoas.</span>`;
       return (
-        section("Por que estou perguntando", `<p>${why.payment}</p>`) +
+        section("Por que estou perguntando", `<p>${question.declined ? why.declined : why.payment}</p>`) +
         section(
           "A proposta",
           strip(
@@ -274,6 +313,9 @@ const why = {
   payment:
     "Você disse que este movimento do banco pagou este documento e depois desfez. Confirme para registrar o " +
     "pagamento de novo, ou recuse.",
+  declined:
+    "Você disse que este movimento do banco não pagou este documento e depois desfez. Confirme para registrar o " +
+    "pagamento, ou recuse de novo.",
   changes: "Esta proposta ainda não tem uma tela própria.",
   gone:
     "Esta pergunta dava este nome ou número a uma pessoa que foi retirada. Dispense a pergunta; se a pessoa voltar a " +
@@ -288,7 +330,7 @@ export const keptWords =
 const notRecorded = "A pessoa não está mais registrada.";
 
 /** A part of the detail: its label, as a heading under the question, then its content. */
-function section(label: string, content: string): string {
+export function section(label: string, content: string): string {
   return `<section class="q-section"><h3 class="label">${label}</h3>${content}</section>`;
 }
 
@@ -301,7 +343,7 @@ function strip(from: string, to: string): string {
 }
 
 /** An amount as text, the `R$` and its number kept together. */
-function reais(value: Item["amount"]): string {
+export function reais(value: Item["amount"]): string {
   return formatReais(value).replace(" ", " ");
 }
 

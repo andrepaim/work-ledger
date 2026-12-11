@@ -45,7 +45,7 @@ function proposal(kinds: readonly Change["kind"][], state: ProposalState = "sugg
   return { id, state, version: 1, changes: kinds.map((kind) => changes[kind]), decisions: [] };
 }
 
-const nothing = { total: 0, items: 0, people: 0, relinks: 0, others: 0 };
+const nothing = { total: 0, items: 0, payments: 0, people: 0, relinks: 0, others: 0 };
 
 describe("accept-home-waiting: what waits for a decision, counted by kind", () => {
   it("waits only while suggested or left pending", () => {
@@ -99,6 +99,29 @@ describe("accept-home-waiting: what waits for a decision, counted by kind", () =
     expect(waitingKindOf(proposal([kind]))).toBe("others");
   });
 
+  it("accept-pairs-in-review: takes the proposal of a payment of a document for a payment, and one of another id or form for another", () => {
+    const { "record-person": person, "record-payment": recording, "link-bank-evidence": linking } = changesByKind();
+    const payment = {
+      kind: "record-payment",
+      payment: paid("transfer", 800, { documents: ["a".repeat(64)] }),
+    } as const;
+    const of = (id: string, changes: readonly Change[], state: ProposalState = "suggested") => ({
+      ...proposal([], state, id),
+      changes,
+    });
+    const paying = of("paid:pedido-1", [person, payment, linking]);
+
+    expect(waitingKindOf(paying)).toBe("payments");
+    expect(waitingKindOf(of("paid:pedido-2", [payment, linking]))).toBe("payments");
+    expect(waitingKindOf(of("pedido-3", [payment, linking]))).toBe("others");
+    expect(waitingKindOf(of("paid:pedido-4", [recording, linking]))).toBe("others");
+    expect(waitingByKind([paying, of("paid:pedido-5", [payment, linking], "rejected")])).toEqual({
+      ...nothing,
+      total: 1,
+      payments: 1,
+    });
+  });
+
   it("takes a proposal with no change for another, not for who is who", () => {
     expect(waitingKindOf(proposal([]))).toBe("others");
   });
@@ -116,7 +139,7 @@ describe("accept-home-waiting: what waits for a decision, counted by kind", () =
       proposal(["record-item", "allocate"], "suggested", "i"),
     ];
 
-    expect(waitingByKind(proposals)).toEqual({ total: 6, items: 3, people: 1, relinks: 1, others: 1 });
+    expect(waitingByKind(proposals)).toEqual({ total: 6, items: 3, payments: 0, people: 1, relinks: 1, others: 1 });
     expect(waitingByKind([])).toEqual(nothing);
     expect(waitingByKind(proposals.filter((each) => !waits(each)))).toEqual(nothing);
   });

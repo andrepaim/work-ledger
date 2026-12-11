@@ -336,7 +336,7 @@ describe("accept-pay-only-from-own-page: a payment is a small form from the appl
     }
     expect(posted(`chave=${keys.secret}&pedido=p&pedido=q&movimento=m&movimento=n`)).toEqual({
       ok: true,
-      value: { hash: "h", id: "p", movement: "m", at },
+      value: { hash: "h", id: "p", movement: "m", at, answer: "confirm", back: "document" },
     });
   });
 
@@ -362,7 +362,7 @@ describe("accept-pay-only-from-own-page: a payment is a small form from the appl
     }
     expect(posted({ pedido: "p", movimento: "" })).toEqual({
       ok: true,
-      value: { hash: "h", id: "p", movement: "", at },
+      value: { hash: "h", id: "p", movement: "", at, answer: "confirm", back: "document" },
     });
   });
 });
@@ -469,8 +469,12 @@ describe("accept-pay-from-screen: in A conferir, a payment of a document is a de
 
     expect(undone.ledger).toEqual(payable().ledger);
     expect(undone.people).toEqual(payable().people);
-    expect(await bankPartOf(undone)).toContain(payForm("pix-depot"));
-    expect(question).toContain('<h2 class="question" id="pergunta">Este movimento pagou este documento?</h2>');
+    expect(await bankPartOf(undone)).toContain(
+      `1 dia depois <span class="tag">mesmo nome</span></span>${note(`A pergunta sobre este movimento espera em <a href="${decisionPage}">A conferir</a>.`)}</td>`,
+    );
+    expect(await bankPartOf(undone)).not.toContain(payForm("pix-depot"));
+    expect(await bankPartOf(undone)).toContain(payForm("unnamed"));
+    expect(question).toContain('<h2 class="question" id="pergunta">Este movimento pagou este recibo?</h2>');
     expect(question).toContain(
       "<p>Você disse que este movimento do banco pagou este documento e depois desfez. Confirme para registrar o " +
         "pagamento de novo, ou recuse.</p>",
@@ -485,7 +489,7 @@ describe("accept-pay-from-screen: in A conferir, a payment of a document is a de
     );
 
     expect(await mainAt("/conferir", undone)).toContain(
-      '<span class="qq">Este movimento pagou este documento?</span><span class="qm">R$\u00a0480,00 · DEPOSITO EXEMPLO</span>',
+      '<span class="qq">Este movimento pagou este recibo?</span><span class="qm">DEPOSITO EXEMPLO · R$\u00a0480,00 · 15/01/2026</span>',
     );
 
     const again = decide(undone, "paid:pedido-1", 3, "confirmar");
@@ -547,7 +551,7 @@ describe("accept-pay-from-screen: in A conferir, a payment of a document is a de
       refusal: { refusal: { reason: "document-paid", payment: "other" } },
     });
     expect(await mainAt("/conferir", gone)).toContain(
-      '<span class="qq">Este movimento pagou este documento?</span><span class="qm">R$\u00a0480,00</span>',
+      '<span class="qq">Este movimento pagou este recibo?</span><span class="qm">R$\u00a0480,00 · 15/01/2026</span>',
     );
     expect(await mainAt(decisionPage, gone)).toContain(
       "<span>Pagamento de R$\u00a0480,00, em 15/01/2026.</span></div>",

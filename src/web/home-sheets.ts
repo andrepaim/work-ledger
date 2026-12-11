@@ -3,12 +3,13 @@ import { conversationsReach } from "../core/conversation.ts";
 import { dayIn, jobTimeZone } from "../core/days.ts";
 import { readingCounts } from "../core/kept-readings.ts";
 import { bankReach, moneyMoved } from "../core/money-moved.ts";
-import { type WaitingKind, waitingByKind } from "../core/waiting.ts";
+import type { WaitingKind } from "../core/waiting.ts";
 import type { Records } from "../store/rows.ts";
 import { formatDay, formatInstant, writtenAtUtc } from "./format.ts";
 import { bankBadge, escapeHtml, type Icon, icon, signedAmount } from "./markup.ts";
 import { counts } from "./money-period.ts";
 import { periodAddress } from "./money-query.ts";
+import { waitingOf } from "./pairs.ts";
 import { reviewAddress } from "./review-query.ts";
 
 // The sheets of Hoje that do not depend on the period: what waits for a decision, how far each source reaches, and the
@@ -18,6 +19,7 @@ import { reviewAddress } from "./review-query.ts";
 /** How each kind of decision that waits is named. */
 const kindRows: readonly (readonly [WaitingKind, string])[] = [
   ["items", "Itens lidos de recibos"],
+  ["payments", "Pagamentos"],
   ["people", "Quem é quem"],
   ["relinks", "Pagamentos a religar ao banco"],
   ["others", "Outras"],
@@ -35,11 +37,12 @@ function sheet(id: string, title: string, more: string, body: string): string {
 }
 
 /**
- * The decisions that wait: how many, with a link to A conferir, then how many of each kind that has any, in the order of
- * the kinds, each linking to A conferir listing that kind; or, when none waits, that there is nothing to check.
+ * The decisions that wait, the pairs among the payments (`waitingOf`): how many, with a link to A conferir, then how
+ * many of each kind that has any, in the order of the kinds, each linking to A conferir listing that kind; or, when none
+ * waits, that there is nothing to check.
  */
 export function waitingSheet(records: Records): string {
-  const waiting = waitingByKind(records.proposals);
+  const waiting = waitingOf(records);
   if (waiting.total === 0) {
     return sheet(
       "a-conferir",

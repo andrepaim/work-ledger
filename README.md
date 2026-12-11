@@ -163,7 +163,13 @@ confirming would record and the evidence, what was read from a receipt or where 
 appear, for an item how many movements of its amount the bank has near its document's date, linking to them, or,
 once a payment names its document, the day it was paid, linking to the payment, and under
 them the buttons that answer it: an item read from a receipt and who is who can be confirmed, refused
-or left for later there, and any other proposal says it cannot be decided there yet. An item read from a receipt can
+or left for later there, a payment of a document confirmed or refused, and any other proposal says it cannot be
+decided there yet. Under the chip *Pagamentos* it also asks, before any proposal, the payments that can be told at a
+glance: a receipt or a proof read with only one movement of its amount near its date, a movement near no other
+document, *Este movimento pagou este recibo?*, saying why it is asked, the document, the movement and who answering
+yes registers in *Pessoas*. *É este o pagamento* records the payment as the document's page would; *Não é* records
+that it is not, which the document's page then says under that movement, in place of its button; either goes back to
+*Pagamentos* saying what was recorded, with its undo, and the pair is not asked again. An item read from a receipt can
 also be corrected before it is confirmed, in one step: under *Corrigir antes de confirmar* its job, amount, day and
 description can be changed, the job offering those already known, and *Confirmar com as correções* records the item as
 corrected, saying under *Decididas* what changed; a value that cannot be taken is said under its field and nothing is
@@ -171,7 +177,7 @@ recorded. Such a decision can be undone
 from the line that says what was just decided or from the proposal's page, found under the chip *Decididas*, which
 lists what was decided, the latest first: *Desfazer* takes back what the decision recorded and puts the question back
 in the queue, unless something recorded since rests on it, which the page then says. A decision, an undo among them, a
-registration or a rename from *Pessoas* and a payment said from a document's page are the only things the application writes: a decision is written to the database with its history, in one transaction, against the version of the
+registration or a rename from *Pessoas* and a payment said from a document's page or from *Pagamentos* are the only things the application writes: a decision is written to the database with its history, in one transaction, against the version of the
 proposal the page showed, the same form sent twice counting once, and a decision made meanwhile in another window is
 refused with the proposal shown again. All of them are taken only from the application's own page, as the browser tells it and as
 a secret made each time the server starts, carried by the page's form, shows; any other request that is not a GET is
@@ -200,7 +206,8 @@ came in, of the movement's amount, shown by the document and confirmed by that m
 *Pessoas* first when nobody has them yet, which the line above the button then says; a movement that cannot be chosen,
 such as one that pays something already or whose other side cannot be told, has no button and says why instead. The
 document then shows its payment, *Pagamento*, with the day, the other side, the movement and a link to the decision,
-where it can be undone: the payment then waits in *A conferir* as *Este movimento pagou este documento?*. The page *Pessoas*, at `/pessoas`, lists everyone the business deals with as the engine finds them, the people recorded first, then those in the chat, in
+where it can be undone: the payment then waits in *A conferir*, under *Pagamentos*, as *Este movimento pagou este
+recibo?*, worded as the pair was, and the document's page says, under its movement, that the question waits there. The page *Pessoas*, at `/pessoas`, lists everyone the business deals with as the engine finds them, the people recorded first, then those in the chat, in
 the documents and only at the bank, with chips for each kept in its address: where each appears, what came in from them
 and went out to them at the bank, the last day they were seen, and how many questions of who is who about them wait,
 with one line for what has no identity. Each opens a page of its own with how they appear, their movements at the bank

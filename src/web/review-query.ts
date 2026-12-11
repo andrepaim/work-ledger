@@ -3,8 +3,9 @@ import { type WaitingKind, waitingKinds } from "../core/waiting.ts";
 import { addressCode, coded } from "./address-code.ts";
 
 // The address of A conferir, read and written: the queue at `/conferir`, one proposal of it at `/conferir/` and the code
-// of its id, what it lists in `tipo` and the code of the proposal just decided in `feito`, each read by its first value.
-// Nothing else in the address is read. An id holds names and identifiers, so no address holds one.
+// of its id, one pair at `/conferir/par/` and its code, what it lists in `tipo` and the code of the proposal just decided
+// in `feito`, each read by its first value. Nothing else in the address is read. An id holds names and identifiers, so
+// no address holds one.
 
 /** What A conferir may list besides every kind that waits: one kind of decision that waits, or what was decided. */
 export type ReviewFilter = WaitingKind | "decided";
@@ -12,6 +13,7 @@ export type ReviewFilter = WaitingKind | "decided";
 /** What A conferir lists, as the address names it. */
 const filterNames: Readonly<Record<ReviewFilter, string>> = {
   items: "itens",
+  payments: "pagamentos",
   people: "pessoas",
   relinks: "religar",
   others: "outras",
@@ -48,10 +50,18 @@ export function proposalCoded(proposals: readonly Proposal[], code: string): Pro
  * code is hexadecimal, and is written as it is.
  */
 export function reviewAddress(filter: ReviewFilter | undefined, shown?: string, done?: string): string {
-  const path = shown === undefined ? "/conferir" : `/conferir/${shown}`;
   const query = [
     filter === undefined ? undefined : `tipo=${filterNames[filter]}`,
     done === undefined ? undefined : `feito=${done}`,
   ].filter((part) => part !== undefined);
+  const path = shown === undefined ? "/conferir" : `/conferir/${shown}`;
   return query.length === 0 ? path : `${path}?${query.join("&")}`;
+}
+
+/** The place of A conferir's addresses where a pair is shown, before its code. */
+export const pairPlace = "par/";
+
+/** The address of A conferir listing `filter`, every kind that waits when it is none, showing the pair whose code is `code`. */
+export function pairAddress(filter: ReviewFilter | undefined, code: string): string {
+  return reviewAddress(filter, `${pairPlace}${code}`);
 }

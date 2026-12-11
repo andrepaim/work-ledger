@@ -5,7 +5,7 @@ import { ownSide } from "../core/ledger.ts";
 import type { Outcome } from "../core/outcome.ts";
 import type { Proposal } from "../core/proposals.ts";
 import { jobs, jobTotals, recordedFor } from "../core/totals.ts";
-import { waitingByKind, waitingItemsFor } from "../core/waiting.ts";
+import { waitingItemsFor } from "../core/waiting.ts";
 import type { Records } from "../store/rows.ts";
 import { coded } from "./address-code.ts";
 import { type BankShown, bankSection, paidOf } from "./document-bank.ts";
@@ -17,11 +17,12 @@ import { homePage } from "./home-page.ts";
 import { moneyPage } from "./money-page.ts";
 import { moneyQueryOf } from "./money-query.ts";
 import { jobPage, jobsPage, notFoundPage } from "./pages.ts";
+import { pairCoded, pairsOf, waitingOf } from "./pairs.ts";
 import { entryPage, peoplePage } from "./people-pages.ts";
 import { entryDoneOf, peopleFilterOf } from "./people-query.ts";
 import { periodQueryOf } from "./period-query.ts";
 import { reviewPage } from "./review-page.ts";
-import { proposalCoded, reviewDoneOf, reviewFilterOf } from "./review-query.ts";
+import { pairPlace, proposalCoded, reviewDoneOf, reviewFilterOf } from "./review-query.ts";
 import { type Frame, type Page, shell } from "./shell.ts";
 import { stylesheet } from "./stylesheet.ts";
 
@@ -90,6 +91,10 @@ export async function respond(records: Records, view: View, request: Request): P
   if (path === "/conferir") {
     return page(frame, reviewPage(records, reviewOf(request.query, undefined), view.keys));
   }
+  const paired = after(path, `/conferir/${pairPlace}`);
+  if (paired !== undefined) {
+    return pairAnswer(records, view, frame, paired, request.query);
+  }
   const reviewed = after(path, "/conferir/");
   if (reviewed !== undefined) {
     return reviewAnswer(records, view, frame, reviewed, request.query);
@@ -115,9 +120,12 @@ export async function respond(records: Records, view: View, request: Request): P
   return jobAnswer(records, view, frame, path);
 }
 
-/** What the shell of every page shows of `records` and `view`: the business, and how many decisions wait. */
+/**
+ * What the shell of every page shows of `records` and `view`: the business, and how many decisions wait, the pairs
+ * among them (`waitingOf`).
+ */
 export function frameOf(records: Records, view: View): Frame {
-  return { business: view.business, waiting: waitingByKind(records.proposals).total };
+  return { business: view.business, waiting: waitingOf(records).total };
 }
 
 /** `content` as a page of the application, in its shell, with `status`, by default 200. */
@@ -132,7 +140,14 @@ export function notFound(frame: Frame): Response {
 
 /** What the address of A conferir, with the query `search`, asks to show, with `shown` in the detail. */
 function reviewOf(search: string, shown: Proposal | undefined) {
-  return { filter: reviewFilterOf(search), shown, done: reviewDoneOf(search), alert: undefined, correcting: undefined };
+  return {
+    filter: reviewFilterOf(search),
+    shown,
+    pair: undefined,
+    done: reviewDoneOf(search),
+    alert: undefined,
+    correcting: undefined,
+  };
 }
 
 /** The bytes of the font `name`, as the application was given them; none when it was given no font. */
@@ -154,6 +169,17 @@ function reviewAnswer(records: Records, view: View, frame: Frame, code: string, 
   return proposal === undefined
     ? notFound(frame)
     : page(frame, reviewPage(records, reviewOf(query, proposal), view.keys));
+}
+
+/**
+ * A conferir showing the first pair (`pairsOf`) whose code is `code`, listing what `query` asks; not found when no pair
+ * has that code now, as when it was answered or is no pair any more.
+ */
+function pairAnswer(records: Records, view: View, frame: Frame, code: string, query: string): Response {
+  const pair = pairCoded(pairsOf(records), code);
+  return pair === undefined
+    ? notFound(frame)
+    : page(frame, reviewPage(records, { ...reviewOf(query, undefined), pair }, view.keys));
 }
 
 /**

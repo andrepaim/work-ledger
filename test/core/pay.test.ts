@@ -464,20 +464,38 @@ describe("accept-pay-document: a payment of a document is told from its proposal
     const asked = { payment: paymentBy("pix", ownSide, depot.id), evidence: linkOf("pix"), document: hash };
 
     expect(questionOf(proposal, [], [])).toEqual({
-      kind: "others",
+      kind: "payments",
       as: "payment",
       registers: depot,
       other: depot,
+      declined: false,
       ...asked,
     });
     expect(questionOf(withoutPerson, [depot], [])).toEqual({
-      kind: "others",
+      kind: "payments",
       as: "payment",
       registers: undefined,
       other: depot,
+      declined: false,
       ...asked,
     });
     expect(questionOf(withoutPerson, [], [])).toMatchObject({ as: "payment", other: undefined });
+  });
+
+  it("asks of a proposal of a payment the owner first declined that they declined it, whatever was decided since", () => {
+    const proposal = accepted(pay(world([moved("pix", 22)]), "pix")).proposals[0] as Proposal;
+    const [confirmed] = proposal.decisions;
+    if (confirmed === undefined) {
+      throw new Error("decided");
+    }
+    const declined = { ...confirmed, action: "reject" as const };
+    const undo = { ...confirmed, id: "desfazer", expectedVersion: 2, action: "undo" as const };
+
+    expect(questionOf({ ...proposal, decisions: [declined, undo] }, [], [])).toMatchObject({ declined: true });
+    expect(questionOf({ ...proposal, decisions: [confirmed, undo, declined] }, [], [])).toMatchObject({
+      declined: false,
+    });
+    expect(questionOf({ ...proposal, decisions: [] }, [], [])).toMatchObject({ declined: false });
   });
 });
 

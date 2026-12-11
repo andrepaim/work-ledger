@@ -10,6 +10,7 @@ import type { Change, Proposal } from "../../src/core/proposals.ts";
 import { jobs } from "../../src/core/totals.ts";
 import type { Records } from "../../src/store/rows.ts";
 import { askedOf, decided, decisionAnswer } from "../../src/web/decision.ts";
+import { pairCode, pairsOf } from "../../src/web/pairs.ts";
 import { paid, payingOf, paymentAnswer } from "../../src/web/payment.ts";
 import { registered, registeringOf, registrationAnswer } from "../../src/web/registration.ts";
 import { renamed, renamingAnswer } from "../../src/web/renaming.ts";
@@ -26,9 +27,11 @@ import {
   itemProposal,
   kept,
   keys,
+  late,
   png,
   proposedItem,
   readingOf,
+  readKind,
   recordsOf,
   sand,
   walkTimeout,
@@ -92,8 +95,9 @@ const proposalOf = (id: string, changes: readonly Change[], decision?: "confirm"
  * Records whose texts are `texts`: the gravel's receipt sent by a named sender, a person recorded with their id and a
  * tax number, read with that tax number and a party's name that another person holds, so that the party is of more than
  * one person; the sand's photo sent by a stranger with no name; a counterparty at the bank, one of whose movements is
- * of the gravel's total near its date, and a shop no question is about, which may be registered; an item recorded for a job from a confirmed proposal and one recorded for
- * another; and, waiting, an item for the job from the quote, a new person, an identifier for the person, a proposal of
+ * of the gravel's total near its date, and a shop no question is about, which may be registered and which a proof of
+ * payment sent late names, with one movement of its total near its date, a pair; an item recorded for a job from a
+ * confirmed proposal and one recorded for another; and, waiting, an item for the job from the quote, a new person, an identifier for the person, a proposal of
  * no screen of its own beside a rejected one, and an item for the job from the gravel's receipt.
  */
 function recordsHolding(texts: Texts): Records {
@@ -107,11 +111,21 @@ function recordsHolding(texts: Texts): Records {
     description: texts.description,
   });
   const confirmed = proposedItem(contents.sand, { job: texts.otherJob });
+  const proof = readingOf({
+    kind: readKind("payment-proof"),
+    total: { state: "read", value: centavos(333_00), excerpt: "x" },
+    date: said("2026-01-09"),
+    receiver: { name: said(texts.shop), taxNumber: { state: "absent" } },
+  });
   return {
     ...recordsOf({
-      observations: [kept(named), kept(stranger)],
-      attachments: [fetchedFile(named, contents.gravel), fetchedFile(stranger, contents.sand)],
-      readings: [readFile(contents.gravel, reading)],
+      observations: [kept(named), kept(stranger), kept(late)],
+      attachments: [
+        fetchedFile(named, contents.gravel),
+        fetchedFile(stranger, contents.sand),
+        fetchedFile(late, contents.late),
+      ],
+      readings: [readFile(contents.gravel, reading), readFile(contents.late, proof)],
       proposals: [
         itemProposal(proposedItem(contents.quote, { job: texts.job })),
         proposalOf(itemProposal(confirmed).id, [{ kind: "record-item", item: confirmed }], "confirm"),
@@ -139,6 +153,13 @@ function recordsHolding(texts: Texts): Records {
       invented("t-2", { counterparty: texts.counterparty, amount: centavos(480_00), date: "2026-01-11T15:00:00.000Z" }),
       invented("t-3", { counterparty: texts.shop }),
       invented("t-4", { counterparty: texts.shop, amount: centavos(480_00), date: "2026-01-11T18:00:00.000Z" }),
+      invented("t-5", {
+        counterparty: texts.shop,
+        amount: centavos(333_00),
+        date: "2026-01-10T15:00:00.000Z",
+        direction: "out",
+        classification: "expense",
+      }),
     ]),
     people: [
       { id: texts.personId, name: texts.personName, identifiers: [chat(texts.sender), tax(personTax)] },
@@ -171,13 +192,15 @@ const followed = (address: string) =>
 
 /**
  * A form sent with POST: its address, its version, the value of each of its buttons, the movement it names, if it
- * names one, and what its fields of text hold, their references to characters read back.
+ * names one, where it says to go back to, if it says, and what its fields of text hold, their references to characters
+ * read back.
  */
 type Posted = {
   readonly action: string;
   readonly version: string;
   readonly buttons: readonly string[];
   readonly movement: string | undefined;
+  readonly back: string | undefined;
   readonly fields: Readonly<Record<string, string>>;
 };
 
@@ -189,6 +212,7 @@ const postedIn = (page: string): readonly Posted[] =>
     version: String(/name="versao" value="([^"]*)"/.exec(String(match[2]))?.[1]),
     buttons: [...String(match[2]).matchAll(/<button [^>]*value="([^"]*)"/g)].map((button) => String(button[1])),
     movement: /name="movimento" value="([^"]*)"/.exec(String(match[2]))?.[1],
+    back: /name="volta" value="([^"]*)"/.exec(String(match[2]))?.[1],
     fields: Object.fromEntries(
       [...String(match[2]).matchAll(/ name="(obra|valor|data|descricao)" value="([^"]*)"/g)].map((field) => [
         String(field[1]),
@@ -227,7 +251,7 @@ async function walk(records: Records, view: View, starts: readonly string[], see
  * redirect the decision is answered with and in the page it sends the browser to, or in the page that refuses it
  * (`decideEvery`); for every form that registers an entry of Pessoas, sent with a name and with none, the same; and for
  * every form that says a movement paid a document, the same, and in the money page and the jobs' pages that then say it
- * was paid.
+ * was paid; and for every form that answers a pair, each of its buttons, the same.
  */
 async function everyAddress(texts: Texts): Promise<Seen> {
   const records = recordsHolding(texts);
@@ -241,8 +265,10 @@ async function everyAddress(texts: Texts): Promise<Seen> {
       await register(records, view, { action, acao: buttons[0] }, nome, seen);
     }
   }
-  for (const { action, movement } of forms.filter((form) => form.action.startsWith("/documentos/"))) {
-    await pay(records, view, action, String(movement), seen);
+  for (const { action, movement, back, buttons } of forms.filter((form) => form.action.startsWith("/documentos/"))) {
+    for (const answer of back === undefined ? [{}] : buttons.map((acao) => ({ volta: back, acao }))) {
+      await pay(records, view, action, { movimento: String(movement), ...answer }, seen);
+    }
   }
   await decideEvery(
     records,
@@ -275,7 +301,12 @@ async function decideEvery(
     for (const button of buttons.filter((each) => !sent.has(`${action} ${each}`))) {
       sent.add(`${action} ${button}`);
       for (const typed of button === "corrigir" ? corrections(fields) : [{}]) {
-        await decide(records, view, { action, version, buttons: [button], movement, fields: typed }, seen);
+        await decide(
+          records,
+          view,
+          { action, version, buttons: [button], movement, back: undefined, fields: typed },
+          seen,
+        );
       }
     }
   }
@@ -321,12 +352,21 @@ async function register(
   seen.written.push(...addressesIn(page).map((address) => ({ address, records: after })));
 }
 
-/** The payment the form sent to `action` asks of `movement`, as the server takes it, and the page its answer sends the browser to, adding to `seen`. */
-async function pay(records: Records, view: View, action: string, movement: string, seen: Seen): Promise<void> {
+/**
+ * The payment, or the answer to a pair, the form sent to `action` asks with `fields`, as the server takes it, and the
+ * page its answer sends the browser to, adding to `seen`.
+ */
+async function pay(
+  records: Records,
+  view: View,
+  action: string,
+  fields: Readonly<Record<string, string>>,
+  seen: Seen,
+): Promise<void> {
   const body = new URLSearchParams({
     pedido: `pedido-${seen.written.length}`,
     chave: keys.secret,
-    movimento: movement,
+    ...fields,
   });
   const asked = payingOf(
     { hash: String(action.split("#")[0]).slice("/documentos/".length), body: new TextEncoder().encode(String(body)) },
@@ -400,6 +440,7 @@ const paths = [
   "/dinheiro",
   "/documentos",
   `/conferir/${hex32}`,
+  `/conferir/par/${hex32}`,
   `/pessoas/${hex32}`,
   `/obras/${hex32}`,
   "/documentos/[0-9a-f]{64}(?:#no-banco)?",
@@ -408,7 +449,7 @@ const paths = [
 
 /** The names and values of a query the application defines. */
 const parameters = [
-  "tipo=(?:itens|pessoas|religar|outras|decididas)",
+  "tipo=(?:itens|pagamentos|pessoas|religar|outras|decididas)",
   `feito=(?:${hex32}|registrada|nome)`,
   "mostrar=(?:registradas|conversa|documentos|banco)",
   "periodo=(?:dia|semana|15dias|mes|total|outro)",
@@ -514,6 +555,10 @@ function check(seen: Seen, texts: Texts): void {
     if (list !== undefined) {
       expect([address, codes[list as keyof typeof codes]]).toEqual([address, expect.arrayContaining([code])]);
     }
+    const pair = /^\/conferir\/par\/([0-9a-f]{32})/.exec(address)?.[1];
+    if (pair !== undefined) {
+      expect([address, pairsOf(records).map(pairCode)]).toEqual([address, expect.arrayContaining([pair])]);
+    }
     const done = /feito=([0-9a-f]{32})/.exec(address)?.[1];
     if (done !== undefined) {
       expect([address, codes.conferir]).toEqual([address, expect.arrayContaining([done])]);
@@ -553,8 +598,12 @@ describe("accept-addresses-hold-no-names: every address the application writes i
           `/pessoas/${codeOf('p:person:{"kind":"name","value":"mercado cia 3"}')}?feito=registrada`,
           `/pessoas/${codeOf("p:person:marina")}?feito=nome`,
           `/documentos/${contents.gravel}?feito=pago#no-banco`,
+          `/conferir/par/${codeOf(JSON.stringify([contents.late, "saldo", "t-5"]))}`,
         ]),
       );
+      expect(
+        addresses.filter((address) => /^\/conferir\?tipo=pagamentos&feito=[0-9a-f]{32}$/.test(address)),
+      ).not.toHaveLength(0);
       // The quote's item is confirmed with what it holds and corrected; the gravel's, whose item is already recorded, is
       // refused by the engine; and fields that cannot be taken are refused as such for both.
       expect(new Set(seen.corrected)).toEqual(new Set(["confirmed", "corrected", "409", "422"]));
@@ -595,7 +644,7 @@ describe("accept-addresses-hold-no-names: an address that is no code of what the
       ...entryKeys.map((key) => `/pessoas/${encodeURIComponent(key)}`),
       ...[texts.job, texts.otherJob].map((job) => `/obras/${encodeURIComponent(job)}`),
     ];
-    const nobodys = ["/conferir", "/pessoas", "/obras"].map((list) => `${list}/${codeOf("ninguém")}`);
+    const nobodys = ["/conferir", "/conferir/par", "/pessoas", "/obras"].map((list) => `${list}/${codeOf("ninguém")}`);
 
     expect(entryKeys.length).toBeGreaterThan(4);
     for (const address of [...old, ...nobodys]) {
@@ -604,7 +653,9 @@ describe("accept-addresses-hold-no-names: an address that is no code of what the
       expect([address, answer.status]).toEqual([address, 404]);
       expect(String(answer.body)).toContain("<title>Página não encontrada · Work Ledger</title>");
     }
+    expect(pairsOf(records)).toHaveLength(1);
     for (const address of [
+      ...pairsOf(records).map((pair) => `/conferir/par/${pairCode(pair)}`),
       ...records.proposals.map(({ id }) => `/conferir/${codeOf(id)}`),
       ...entryKeys.map((key) => `/pessoas/${codeOf(key)}`),
       ...[texts.job, texts.otherJob].map((job) => `/obras/${codeOf(job)}`),

@@ -153,6 +153,29 @@ export function payDocument(
   appearances: readonly Appearance[],
   paying: Paying,
 ): Outcome<Books, PayRefusal> {
+  return answered(books, appearances, paying, "confirm");
+}
+
+/**
+ * Records that the owner said the movement `paying.movement` did not pay the document `paying.record`: the proposal
+ * `payDocument` would make, with the same changes, under the same id, refused as it refuses, rejected instead of
+ * confirmed, so that it records nothing but itself and is undone, and then asked, like any other.
+ */
+export function declinePayment(
+  books: Books,
+  appearances: readonly Appearance[],
+  paying: Paying,
+): Outcome<Books, PayRefusal> {
+  return answered(books, appearances, paying, "reject");
+}
+
+/** The proposal of a payment of a document, as `payDocument` makes it, suggested and decided at once by `action`. */
+function answered(
+  books: Books,
+  appearances: readonly Appearance[],
+  paying: Paying,
+  action: "confirm" | "reject",
+): Outcome<Books, PayRefusal> {
   const { record, movement: key, request, author, at, zone } = paying;
   const candidate = nearMovements(books.bank, books.ledger, record, zone)?.candidates.find(
     ({ row: { movement } }) => movement.source === key.source && movement.transaction === key.transaction,
@@ -172,7 +195,7 @@ export function payDocument(
   const id = paymentProposalId(request);
   const suggested = suggest(books, { id, changes: changesOf(record.hash, movement, side.value) });
   return suggested.ok
-    ? decide(suggested.value, { id: request, proposal: id, expectedVersion: 1, author, at, action: "confirm" })
+    ? decide(suggested.value, { id: request, proposal: id, expectedVersion: 1, author, at, action })
     : suggested;
 }
 

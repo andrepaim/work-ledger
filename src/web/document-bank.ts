@@ -1,7 +1,13 @@
 import { appearancesOf } from "../core/appearances.ts";
 import type { Movement } from "../core/bank.ts";
 import { jobTimeZone } from "../core/days.ts";
-import { type DocumentPayment, documentPayment, otherSideOf, payingOf } from "../core/document-payments.ts";
+import {
+  type DocumentPayment,
+  documentPayment,
+  otherSideOf,
+  payingOf,
+  paymentProposalOf,
+} from "../core/document-payments.ts";
 import { nameOf } from "../core/entries.ts";
 import type { Key } from "../core/evidence.ts";
 import type { ReadingRecord } from "../core/kept-readings.ts";
@@ -10,6 +16,8 @@ import { moneyMoved } from "../core/money-moved.ts";
 import { type Candidate, type NearMovements, nearMovements } from "../core/near-movements.ts";
 import type { Outcome } from "../core/outcome.ts";
 import { type MovementRefusal, type OtherSide, payees } from "../core/pay.ts";
+import type { Proposal } from "../core/proposals.ts";
+import { waits } from "../core/waiting.ts";
 import type { Records } from "../store/rows.ts";
 import { addressCode } from "./address-code.ts";
 import { type FormKeys, hiddenField, requestFields } from "./form-fields.ts";
@@ -131,6 +139,7 @@ function nearView(records: Records, record: ReadingRecord, keys: FormKeys, place
     const { appearances } = appearancesOf(records.conversations, records.bank, records.readings);
     const sideOf = payees(records, appearances);
     const choice = ({ row: { movement } }: Candidate) =>
+      answerOf(records.proposals, record.hash, movement) ??
       choiceLine(record.hash, movement, sideOf(record.reading, movement), keys);
     return (
       `${head(" table")}<p class="note">Movimentos ${between}. Nenhum foi confirmado como o pagamento deste ` +
@@ -156,7 +165,7 @@ function nearView(records: Records, record: ReadingRecord, keys: FormKeys, place
  * then the day, each with what was read or that nothing was: `Pelo valor registrado, R$ 490,00; o lido foi R$ 480,00.`
  * and `Pela data registrada, 15/01/2026; a lida foi 14/01/2026.`. Nothing when both are what was read.
  */
-function unlikeLine({ total, date, unlikeReading }: NearMovements): string {
+export function unlikeLine({ total, date, unlikeReading }: NearMovements): string {
   const parts = unlikeReading.map((unlike) =>
     unlike.field === "amount"
       ? `Pelo valor registrado, ${amount(total)}; ${unlike.read === undefined ? "nenhum foi lido" : `o lido foi ${amount(unlike.read)}`}.`
@@ -176,10 +185,30 @@ function partWords({ window, importedTo }: NearMovements): string {
 }
 
 /** The line under a candidate's description: how far its day is from the document's, and whether the name is the same. */
-function candidateLine({ daysAfter, sameName }: Candidate): string {
+export function candidateLine({ daysAfter, sameName }: Candidate): string {
   const days = `${Math.abs(daysAfter)} ${Math.abs(daysAfter) === 1 ? "dia" : "dias"}`;
   const far = daysAfter < 0 ? `${days} antes` : daysAfter > 0 ? `${days} depois` : "no mesmo dia";
   return `<span class="near">${far}${sameName ? ' <span class="tag">mesmo nome</span>' : ""}</span>`;
+}
+
+/**
+ * Under a candidate, what the owner answered of it, when a proposal of a payment of the document `hash` by `movement`
+ * is kept (`paymentProposalOf`), as one muted line with no button: that the question waits in A conferir, linking to it,
+ * while it waits; that they said it is not the payment, linking to the decision, once rejected. Nothing for any other
+ * state, nor with no such proposal.
+ */
+function answerOf(proposals: readonly Proposal[], hash: string, movement: Movement): string | undefined {
+  const asked = paymentProposalOf(proposals, hash, movement);
+  if (asked !== undefined && waits(asked)) {
+    return (
+      '<span class="pay-note">A pergunta sobre este movimento espera em ' +
+      `<a href="${reviewAddress(undefined, proposalCode(asked))}">A conferir</a>.</span>`
+    );
+  }
+  return asked?.state === "rejected"
+    ? '<span class="pay-note">Você disse que não é o pagamento. ' +
+        `<a href="${reviewAddress(undefined, proposalCode(asked))}">Ver a decisão</a></span>`
+    : undefined;
 }
 
 /**

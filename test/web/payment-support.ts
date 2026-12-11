@@ -69,7 +69,9 @@ export function paidStreet(
     movement: movementOf(transaction),
     id: "pedido-1",
     at: "2026-12-10T17:05:00.000Z",
-  };
+    answer: "confirm",
+    back: "document",
+  } as const;
   const outcome = paid(records, asked);
   if (!outcome.ok) {
     throw new Error(`not paid: ${outcome.refusal.reason}`);
