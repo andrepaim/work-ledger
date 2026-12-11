@@ -20,7 +20,7 @@ import { moneyQueryOf } from "./money-query.ts";
 import { jobPage, jobsPage, notFoundPage } from "./pages.ts";
 import { pairCoded, pairsOf, waitingOf } from "./pairs.ts";
 import { entryPage, peoplePage } from "./people-pages.ts";
-import { entryDoneOf, peopleFilterOf } from "./people-query.ts";
+import { entryDoneOf, ownedDoneOf, peopleFilterOf } from "./people-query.ts";
 import { periodQueryOf } from "./period-query.ts";
 import { reviewPage } from "./review-page.ts";
 import { pairPlace, proposalCoded, reviewDoneOf, reviewFilterOf } from "./review-query.ts";
@@ -83,7 +83,8 @@ export async function respond(records: Records, view: View, request: Request): P
     return page(frame, homePage(records, periodQueryOf(request.query, view.today), view.today));
   }
   if (path === "/pessoas") {
-    return page(frame, peoplePage(records, peopleFilterOf(request.query)));
+    const shown = { owned: ownedDoneOf(request.query), keys: view.keys };
+    return page(frame, peoplePage(records, peopleFilterOf(request.query), shown));
   }
   const entry = after(path, "/pessoas/");
   if (entry !== undefined) {

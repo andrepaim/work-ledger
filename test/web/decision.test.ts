@@ -360,8 +360,8 @@ describe("accept-decide-request-limits: a decision is a small form with the bar'
 
 /** The command a decision `asked` of a button of the bar or of the undo gives the engine. */
 const commandOf = (value: Asked, id: string): Command => {
-  if (value.action === "correct") {
-    throw new Error("a correction's command depends on its fields");
+  if (value.action === "correct" || value.action === "mine") {
+    throw new Error("a correction's command depends on its fields or on the people");
   }
   return {
     id: value.id,

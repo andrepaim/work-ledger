@@ -12,6 +12,7 @@ import { jobs } from "../../src/core/totals.ts";
 import type { Records } from "../../src/store/rows.ts";
 import { agreed, agreementAnswer } from "../../src/web/agreeing.ts";
 import { askedOf, decided, decisionAnswer } from "../../src/web/decision.ts";
+import { owned, owningAnswer } from "../../src/web/owning.ts";
 import { pairCode, pairsOf } from "../../src/web/pairs.ts";
 import { paid, payingOf, paymentAnswer } from "../../src/web/payment.ts";
 import { registered, registeringOf, registrationAnswer } from "../../src/web/registration.ts";
@@ -372,9 +373,16 @@ async function register(
   if (asking.action === "agree" || asking.action === "settle") {
     return;
   }
-  const renaming = asking.action === "rename";
-  const outcome = renaming ? renamed(records, asking) : registered(records, asking);
-  const answer = (renaming ? renamingAnswer : registrationAnswer)(outcome, asking, view, "");
+  const outcome =
+    asking.action === "mine"
+      ? owned(records, asking)
+      : asking.action === "rename"
+        ? renamed(records, asking)
+        : registered(records, asking);
+  const answer =
+    asking.action === "mine"
+      ? owningAnswer(outcome, view, "")
+      : (asking.action === "rename" ? renamingAnswer : registrationAnswer)(outcome, asking, view, "");
   const after = outcome.ok ? outcome.value : records;
   if (answer.location === undefined) {
     seen.written.push(...addressesIn(String(answer.body)).map((address) => ({ address, records: after })));
@@ -558,7 +566,7 @@ const paths = [
 /** The names and values of a query the application defines. */
 const parameters = [
   "tipo=(?:itens|pagamentos|pessoas|religar|outras|decididas)",
-  `feito=(?:${hex32}|registrada|nome|combinado|ligado)`,
+  `feito=(?:${hex32}|registrada|nome|combinado|ligado|sou-eu)`,
   "mostrar=(?:registradas|conversa|documentos|banco)",
   "periodo=(?:dia|semana|15dias|mes|total|outro)",
   `de=${day}`,
@@ -705,6 +713,7 @@ describe("accept-addresses-hold-no-names: every address the application writes i
           `/documentos/${contents.gravel}#no-banco`,
           `/pessoas/${codeOf('p:person:{"kind":"name","value":"mercado cia 3"}')}?feito=registrada`,
           `/pessoas/${codeOf("p:person:marina")}?feito=nome`,
+          "/pessoas?feito=sou-eu",
           `/documentos/${contents.gravel}?feito=pago#no-banco`,
           `/conferir/par/${codeOf(JSON.stringify([contents.late, "saldo", "t-5"]))}`,
         ]),

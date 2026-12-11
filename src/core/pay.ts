@@ -8,7 +8,7 @@ import {
   paymentAsked,
   paymentProposalId,
 } from "./document-payments.ts";
-import { appearancesIn, touching } from "./entries.ts";
+import { appearancesIn, isOwnEntry, touching } from "./entries.ts";
 import { everyone, type Someone } from "./everyone.ts";
 import { currentLinkTo, type Key } from "./evidence.ts";
 import type { ReadingRecord } from "./kept-readings.ts";
@@ -42,8 +42,9 @@ export type SideRefusal =
   | { readonly reason: "nameless"; readonly entry: Someone };
 
 /**
- * Why a movement cannot pay a document: it moved between the owner's own accounts (`ownOf`), so it pays nobody else; it
- * is the current evidence of a payment already; or the other side is not told.
+ * Why a movement cannot pay a document: it moved between the owner's own accounts (`ownOf`), or its other side is the
+ * business's own record (`isOwnEntry`), so it pays nobody else; it is the current evidence of a payment already; or the
+ * other side is not told.
  */
 export type MovementRefusal =
   | { readonly reason: "own-accounts" }
@@ -81,9 +82,10 @@ export type Paying = {
  * for the document read as `reading` and `movement`, the receiver when the movement went out, the payer when it came in.
  * It is found by the document's party on that side, by the identifier it appears under in the documents
  * (`partyIdentifier`), or, when the document names none there, by the movement's counterparty, under the key of its name
- * at the bank; the entry of everyone holding the appearance so listed decides: a person recorded is that person; an
- * entry of nobody's that no question of who is who that waits touches is recorded as `registerPerson` would record it,
- * under its name. Refused, before any of this, when the movement moved between the owner's own accounts (`ownOf`), then
+ * at the bank; the entry of everyone holding the appearance so listed decides: a person recorded is that person, but
+ * the business's own record, refused as a movement between the owner's own accounts is, since the business does not pay
+ * itself; an entry of nobody's that no question of who is who that waits touches is recorded as `registerPerson` would
+ * record it, under its name. Refused, before any of this, when the movement moved between the owner's own accounts (`ownOf`), then
  * when it is the current evidence of a payment (`currentLinkTo`); and when the other side cannot be told. Everyone and the questions that wait are worked out once, for every movement
  * a page asks about.
  */
@@ -106,7 +108,9 @@ export function payees(
       case undefined:
         return refused({ reason: "no-other-side" });
       case "person":
-        return accepted({ person: entry.person, registers: false });
+        return isOwnEntry(entry)
+          ? refused({ reason: "own-accounts" })
+          : accepted({ person: entry.person, registers: false });
       case "ambiguous":
         return refused({ reason: "ambiguous", entry });
       case "unknown": {

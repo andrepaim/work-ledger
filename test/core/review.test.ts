@@ -131,6 +131,7 @@ describe("accept-review-who-is-who: who is who asks about a new person or someon
       kind: "people",
       as: "new-person",
       registered: false,
+      mine: false,
       person,
       identifiers: [marinaShort, marina],
       appearances: [inBank(marinaShort), inDocuments(marinaTax, marina)],

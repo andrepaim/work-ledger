@@ -33,7 +33,8 @@ export type Purpose =
 
 /**
  * The business's own side among the parties of a payment or an obligation: the payer or the receiver, the debtor or the
- * creditor, that is the business itself, whatever it is called. No person is recorded under it.
+ * creditor, that is the business itself, whatever it is called. A party names it whether or not the people keep a record
+ * under it, the business's own record (`ownRecord`), which says what the business is called and how it appears.
  */
 export const ownSide = "own-side";
 

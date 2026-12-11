@@ -7,7 +7,7 @@ import type { Item, Obligation } from "./ledger.ts";
 import { type Identifier, type People, type Person, sameIdentifier } from "./people.ts";
 import type { Change, Proposal } from "./proposals.ts";
 import { type WaitingKind, waitingKindOf, waits } from "./waiting.ts";
-import { isRegistration, isRenaming } from "./who-is-who.ts";
+import { givesOwn, isMine, isRegistration, isRenaming } from "./who-is-who.ts";
 
 // What a proposal asks the owner, worked out from the records it needs, for the queue A conferir to say it in words.
 
@@ -17,7 +17,11 @@ import { isRegistration, isRenaming } from "./who-is-who.ts";
  * - an item from a receipt: the proposal's one change records an item, and the file is the content its id names, which
  *   the item's evidence holds too; the item is the one the proposal's last decision recorded in its place when that
  *   decision corrected it (`correctedItem`), else the proposal's;
- * - a new person, for who is who: the proposal's one change records a person, whose identifiers are the ones proposed;
+ * - the business's own, for who is who: the proposal's id says the owner said an entry is the business's own
+ *   (`mineId`), and its changes give the business's own record a name and identifiers (`givesOwn`): the identifiers in
+ *   the order of the changes, and the name it records, else the first name of the appearances, else none;
+ * - a new person, for who is who: the proposal's one change records a person, whose identifiers are the ones proposed,
+ *   and whether its last decision said, in its place, that they are the business's own (`thisIsMe`, `givesOwn`);
  * - identifiers for someone: every change gives one identifier to the same person, recorded or not any more, the
  *   identifiers in the order of the changes;
  * - a rename by hand, for who is who: the proposal's id is a rename's (`renamingId`) and its one change renames a
@@ -40,6 +44,8 @@ export type Question =
       readonly as: "new-person";
       /** Whether the owner registered this person by hand, the proposal being a registration (`registrationId`). */
       readonly registered: boolean;
+      /** Whether the last decision gave the identifiers to the business's own record in place of the person. */
+      readonly mine: boolean;
       readonly person: Person;
       readonly identifiers: readonly Identifier[];
       readonly appearances: readonly Appearance[];
@@ -50,6 +56,13 @@ export type Question =
       readonly person: string;
       readonly recorded: Person | undefined;
       readonly identifiers: readonly [Identifier, ...Identifier[]];
+      readonly appearances: readonly Appearance[];
+    }
+  | {
+      readonly kind: "people";
+      readonly as: "mine";
+      readonly name: string | undefined;
+      readonly identifiers: readonly Identifier[];
       readonly appearances: readonly Appearance[];
     }
   | { readonly kind: "people"; readonly as: "rename"; readonly replaces: string; readonly name: string }
@@ -92,12 +105,18 @@ export function questionOf(proposal: Proposal, people: People, appearances: read
       return { kind: "items", as: "item", item: correctedItem(proposal) ?? first.item, file };
     }
   }
+  const mine = mineQuestion(proposal, carrying);
+  if (mine !== undefined) {
+    return mine;
+  }
   if (first?.kind === "record-person" && rest.length === 0) {
     const { person } = first;
+    const last = proposal.decisions.at(-1);
     return {
       kind: "people",
       as: "new-person",
       registered: isRegistration(proposal.id),
+      mine: last?.action === "correct" && givesOwn(last.changes),
       person,
       identifiers: person.identifiers,
       appearances: carrying(person.identifiers),
@@ -123,6 +142,32 @@ export function questionOf(proposal: Proposal, people: People, appearances: read
     }
   }
   return moneyQuestion(proposal, people) ?? { kind: waitingKindOf(proposal), as: "changes", changes };
+}
+
+/**
+ * What `proposal` asks when the owner said by hand that records are the business's own, as `questionOf` tells it, the
+ * appearances that carry its identifiers being those `carrying` gives; nothing for any other proposal.
+ */
+function mineQuestion(
+  proposal: Proposal,
+  carrying: (identifiers: readonly Identifier[]) => readonly Appearance[],
+): Question | undefined {
+  const { id, changes } = proposal;
+  if (!(isMine(id) && givesOwn(changes))) {
+    return undefined;
+  }
+  const identifiers = changes.flatMap((change) =>
+    change.kind === "record-person" ? change.person.identifiers : [change.identifier],
+  );
+  const appearing = carrying(identifiers);
+  const recorded = changes.flatMap((change) => (change.kind === "record-person" ? [change.person.name] : []));
+  return {
+    kind: "people",
+    as: "mine",
+    name: recorded[0] ?? appearing.flatMap(({ names }) => names)[0],
+    identifiers,
+    appearances: appearing,
+  };
 }
 
 /**

@@ -1122,6 +1122,24 @@ describe("accept-people-kept: people and their identifiers are kept and read bac
     store.close();
   });
 
+  it("accept-own-record: keeps the business's own record, under its reserved id, as any person, and reads it back", () => {
+    const file = newFile();
+    const store = openStore(file);
+    const steps = [
+      onPeople((people) => recordPerson(people, { id: ownSide, name: "Dona Inventada", identifiers: [clientName] })),
+      onPeople((people) => addIdentifier(people, ownSide, depotTax)),
+    ];
+
+    expect(store.change((records) => accepted(run(steps, records))).ok).toBe(true);
+    store.close();
+    const reopened = openStore(file);
+
+    expect(reopened.read().people).toEqual([
+      { id: ownSide, name: "Dona Inventada", identifiers: [clientName, depotTax] },
+    ]);
+    reopened.close();
+  });
+
   it("reads back the same as a plain run of any sequence of changes to the people, several in one change", () => {
     const pool: readonly Identifier[] = [contractorChat, clientChat, clientName, depotName, depotTax];
     const change = fc

@@ -94,7 +94,10 @@ const postPerson = personIdOf(streetKeys.post);
 describe("accept-register-from-screen: an entry of nobody's that no question touches has a form that registers it", () => {
   it("puts the form under the sentence that it is not confirmed, in a sheet, holding the entry's name", async () => {
     expect(await mainAt(entryAt(streetKeys.post))).toContain(
-      `${unconfirmed}</p></div></div>${formFor(streetKeys.post, "Auto Posto Avenida")}` +
+      `${unconfirmed}</p></div></div>${formFor(streetKeys.post, "Auto Posto Avenida")}<form class="mine-line" ` +
+        `method="post" action="${entryAt(streetKeys.post)}"><input type="hidden" name="pedido" ` +
+        `value="${keys.decisionId}"><input type="hidden" name="chave" value="${keys.secret}"><span>É você ou o seu ` +
+        'negócio?</span><button class="btn" name="acao" value="sou-eu">Sou eu</button></form>' +
         '<section class="person-part"><h2 class="section-title">Como aparece</h2>',
     );
   });

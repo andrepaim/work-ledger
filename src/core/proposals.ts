@@ -8,6 +8,7 @@ import {
   type Item,
   type Ledger,
   type Obligation,
+  ownSide,
   type Payment,
   type Refund,
   type Refusal,
@@ -245,6 +246,24 @@ export function undoRefusal(books: Books, id: string): ProposalRefusal | undefin
   return changed.ok ? undefined : changed.refusal;
 }
 
+/**
+ * Why correcting the proposal `id` on `books` now with `changes` in place of its own would be refused, as `decide` would
+ * refuse such a correction made against the proposal's version under an id not taken before, for its state, for having
+ * no change or for a change refused; nothing when it would be taken. It changes nothing.
+ */
+export function correctionRefusal(books: Books, id: string, changes: readonly Change[]): ProposalRefusal | undefined {
+  const proposal = books.proposals.find((each) => each.id === id);
+  if (proposal === undefined) {
+    return { reason: "unknown-proposal", id };
+  }
+  const state = stateAfter(proposal, "correct");
+  if (!state.ok) {
+    return state.refusal;
+  }
+  const changed = changedBy(books, proposal, { action: "correct", changes });
+  return changed.ok ? undefined : changed.refusal;
+}
+
 /** The state the chart takes `proposal` to on `action`; refused when it allows that action in none. */
 function stateAfter(proposal: Proposal, action: Action): Outcome<ProposalState, ProposalRefusal> {
   const state = proposalChart[proposal.state][action];
@@ -319,6 +338,8 @@ function undone(books: Books, proposal: Proposal): Outcome<Changed, ProposalRefu
  * hold one whose last decision applied a change that names the person, or unless the ledger, as the reverses before it
  * left it, holds a payment or an obligation of which the person is a party. The ledger is asked, not the proposals, so
  * that a party is found however it was recorded, and a payment the same proposal recorded, taken out first, is not.
+ * The business's own record (`ownSide`) is taken out whatever the ledger holds: a payment or an obligation names the
+ * business's side, which is there with or without a record of it.
  * Renaming a person is taken back by the rename the other way (`renameFrom`), from the name it gave to the name it
  * replaced, refused when the person no longer has the name it gave. Every other kind of change has none.
  */
@@ -351,7 +372,7 @@ function reverseOf(change: Change, others: readonly Proposal[]): Reverse | undef
         return () => refused({ reason: "person-referred-to", person: person.id, proposal: naming.id });
       }
       return (changed) => {
-        const party = recordOfParty(changed.ledger, person.id);
+        const party = person.id === ownSide ? undefined : recordOfParty(changed.ledger, person.id);
         return party === undefined
           ? replaced(changed, "people", removePerson(changed.people, person))
           : refused({ reason: "person-rested-on", person: person.id, ...party });

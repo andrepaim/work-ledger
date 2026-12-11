@@ -13,7 +13,7 @@ import {
   settleFields,
 } from "./agreement-fields.ts";
 import { formFrom, malformed, requestIdOf, seeOther } from "./own-form.ts";
-import { entryPageOf, renameAction } from "./people-pages.ts";
+import { entryPageOf, ownAction, renameAction } from "./people-pages.ts";
 import { entryCoded, registeredAddress } from "./people-query.ts";
 import { periodQueryOf } from "./period-query.ts";
 import { after, frameOf, notFound, page, type Response, type View } from "./respond.ts";
@@ -33,12 +33,13 @@ export function registrationAt(path: string): string | undefined {
 
 /**
  * What a form posted to an entry's address asks: to register the entry, or to rename the person it is, with the name
- * the form gives, as it was typed; to record what was agreed with the person, with what was chosen and typed in its
+ * the form gives, as it was typed; to say the entry is the business's own; to record what was agreed with the person, with what was chosen and typed in its
  * fields; or to say a payment is of one of their agreements, each named by the code the form gives; for the entry
  * whose code its address names, under the id the form gives, at the instant the server's clock said.
  */
 export type Registering = { readonly code: string; readonly id: string; readonly at: string } & (
   | { readonly action: "register" | "rename"; readonly name: string }
+  | { readonly action: "mine" }
   | { readonly action: "agree"; readonly typed: AgreementTyped }
   | { readonly action: "settle"; readonly agreement: string; readonly payment: string }
 );
@@ -49,10 +50,11 @@ export type Naming = Extract<Registering, { readonly action: "register" | "renam
 /**
  * What the form posted to an entry's address asks, each field by its first value: refused, before any field is used,
  * when its `chave` is not `secret` (`formFrom`); and refused as malformed when its `pedido` is not an id of a request
- * (`requestIdOf`), it has an `acao` other than the rename's, the agreement's or the settlement's, or, with the
- * agreement's, its fields are not the agreement's (`agreementTypedOf`), with the settlement's, it has no `combinado` or
- * no `pagamento`, and with any other, it has no `nome`. With no `acao` it registers, with the rename's it renames, with
- * the agreement's it records what was agreed, with the settlement's it says a payment is of an agreement.
+ * (`requestIdOf`), it has an `acao` other than the rename's, `Sou eu`'s, the agreement's or the settlement's, or, with
+ * the agreement's, its fields are not the agreement's (`agreementTypedOf`), with the settlement's, it has no `combinado`
+ * or no `pagamento`, and with no `acao` or the rename's, it has no `nome`. With no `acao` it registers, with the rename's
+ * it renames, with `Sou eu`'s it says the entry is the business's own, with the agreement's it records what was agreed,
+ * with the settlement's it says a payment is of an agreement.
  */
 export function registeringOf(
   posted: { readonly code: string; readonly body: Uint8Array },
@@ -72,6 +74,9 @@ export function registeringOf(
     const typed = agreementTypedOf(form.value);
     return typed === undefined ? refused(malformed) : accepted({ action, code: posted.code, id, typed, at });
   }
+  if (action === "mine") {
+    return accepted({ action, code: posted.code, id, at });
+  }
   if (action === "settle") {
     const agreement = form.value.get(settleFields.agreement);
     const payment = form.value.get(settleFields.payment);
@@ -84,12 +89,14 @@ export function registeringOf(
 }
 
 /**
- * What each `acao` a form posted to an entry's address may send asks: none, to register; the rename's, to rename; the
- * agreement's, to record what was agreed; the settlement's, to say a payment is of an agreement.
+ * What each `acao` a form posted to an entry's address may send asks: none, to register; the rename's, to rename;
+ * `Sou eu`'s, to say the entry is the business's own; the agreement's, to record what was agreed; the settlement's, to
+ * say a payment is of an agreement.
  */
 const actions = new Map<string | null, Registering["action"]>([
   [null, "register"],
   [renameAction, "rename"],
+  [ownAction, "mine"],
   [agreeAction, "agree"],
   [settleAction, "settle"],
 ]);
@@ -155,10 +162,10 @@ export function registrationAnswer(
 }
 
 /**
- * The answer to a registration, a rename, an agreement or a payment said of one not taken: the page not found for an
- * unknown entry; `422` with
+ * The answer to a registration, a rename, an entry said to be the business's own, an agreement or a payment said of one
+ * not taken: the page not found for an unknown entry; `422` with
  * the entry's page, the name typed, `name`, in its field, marked as one that cannot be taken, with the line under it that
- * says how long a name may be, for a name the people refuse, as a correction's fields that cannot be taken are answered;
+ * says how long a name may be, for a name the people refuse when one was typed, as a correction's fields that cannot be taken are answered;
  * `422` with the person's page, the form of the agreement open holding what was chosen and typed, each field that
  * cannot be taken marked, for an agreement whose fields cannot be taken; and else `409` with the entry's page as it is
  * kept and an alert that says it changed meanwhile. Either page shows the money of the period `query`, the query of the
@@ -175,7 +182,8 @@ export function refusedAnswer(why: NotRegistered, name: string | undefined, view
     return page(frame, entryPageOf(why.records, why.entry, shown), 422);
   }
   const { refusal } = why;
-  const named = refusal.reason === "change-refused" && refusal.refusal.reason === "malformed-name";
+  const named =
+    name !== undefined && refusal.reason === "change-refused" && refusal.refusal.reason === "malformed-name";
   const shown = {
     ...base,
     name: named ? name : undefined,

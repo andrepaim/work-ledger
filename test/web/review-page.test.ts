@@ -173,15 +173,16 @@ const bar = (
   id: string,
   confirm: string | undefined,
   reject: string,
-  options: { query?: string; version?: number; pending?: boolean } = {},
+  options: { query?: string; version?: number; pending?: boolean; mine?: boolean } = {},
 ) => {
-  const { query = "", version = 1, pending = false } = options;
+  const { query = "", version = 1, pending = false, mine = false } = options;
   return (
     `<form class="q-actions" method="post" action="${at(id, query)}"><input type="hidden" name="versao" ` +
     `value="${version}"><input type="hidden" name="pedido" value="${keys.decisionId}"><input type="hidden" ` +
     `name="chave" value="${keys.secret}">` +
     `${confirm === undefined ? "" : `<button class="btn primary" name="acao" value="confirmar">${confirm}</button>`}` +
     `<button class="btn" name="acao" value="recusar">${reject}</button>` +
+    `${mine ? '<button class="btn" name="acao" value="sou-eu">Sou eu</button>' : ""}` +
     `${pending ? "" : '<button class="btn quiet" name="acao" value="depois">Decidir depois</button>'}</form>`
   );
 };
@@ -736,7 +737,7 @@ describe("accept-review-who-is-who: who is who shows where the names and numbers
         '<span class="cur">R$ </span>480,00</span></a></span><span>' +
         `<a href="/documentos/${contents.late}">Comprovante de pagamento, <span class="amt"><span class="cur">R$ </span>` +
         "480,00</span></a></span></li></ul></section>" +
-        `${bar(proposals.pair.id, "Sim, é a mesma pessoa", "Não é a mesma pessoa")}</section>`,
+        `${bar(proposals.pair.id, "Sim, é a mesma pessoa", "Não é a mesma pessoa", { mine: true })}</section>`,
     );
   });
 
@@ -1072,11 +1073,13 @@ describe("accept-decide-from-screen: each question that can be decided here carr
 
     for (const proposal of [proposals.pair, proposals.trio]) {
       expect(await detailAt(at(proposal.id), records)).toContain(
-        bar(proposal.id, "Sim, é a mesma pessoa", "Não é a mesma pessoa"),
+        bar(proposal.id, "Sim, é a mesma pessoa", "Não é a mesma pessoa", { mine: true }),
       );
     }
     for (const proposal of [proposals.alone, never]) {
-      expect(await detailAt(at(proposal.id), records)).toContain(bar(proposal.id, "Sim, registrar", "Não registrar"));
+      expect(await detailAt(at(proposal.id), records)).toContain(
+        bar(proposal.id, "Sim, registrar", "Não registrar", { mine: true }),
+      );
     }
   });
 
@@ -1118,7 +1121,7 @@ describe("accept-decide-from-screen: each question that can be decided here carr
         'name="versao" value="2"><input type="hidden" name="pedido" value="pedido-inventado-2"><input ' +
         'type="hidden" name="chave" value="segredo &lt;&quot;inventado&quot;&gt;"><button class="btn primary" ' +
         'name="acao" value="confirmar">Sim, registrar</button><button class="btn" name="acao" value="recusar">Não ' +
-        "registrar</button></form>",
+        'registrar</button><button class="btn" name="acao" value="sou-eu">Sou eu</button></form>',
     );
   });
 

@@ -564,6 +564,7 @@ a.ev-card:hover { border-color: var(--rule-strong); background: var(--sheet-2); 
   overflow-wrap: anywhere;
 }
 .ids { margin: 4px 0 0; padding-left: 18px; }
+.ids.owned { margin: 0 0 16px; font-size: 14px; color: var(--ink-2); }
 .changes { margin: 0; padding-left: 22px; display: grid; gap: 6px; }
 .facts { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; }
 .facts li {
@@ -697,6 +698,22 @@ table.people td.zero .amt, table.people td.zero .amt .cur { color: var(--ink-2);
 .register .note { margin-top: 0; }
 .rename { margin-top: 8px; }
 .person-head + .rename { margin-top: 4px; }
+.mine-line {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; max-width: 640px; margin-top: 12px;
+  font-size: 14px; color: var(--ink-2);
+}
+.own-row {
+  display: flex; align-items: center; gap: 12px; margin: 0 0 16px; padding: 10px 16px;
+  border: 1px solid var(--rule); border-radius: var(--r-sheet); background: var(--sheet-2); color: var(--ink);
+  text-decoration: none;
+}
+.own-row:hover { border-color: var(--rule-strong); }
+.own-text { flex: 1; min-width: 0; }
+.own-row .sep { color: var(--ink-2); }
+.own-row .you { font-size: 13px; font-weight: 600; color: var(--accent); }
+.own-row .own-name { min-width: 0; font-weight: 500; overflow-wrap: anywhere; }
+.own-row .own-ways { font-size: 13px; color: var(--ink-2); white-space: nowrap; }
+.own-row .ic { flex: none; width: 16px; height: 16px; color: var(--ink-2); }
 .person-part { display: grid; gap: 16px; min-width: 0; margin-top: 32px; }
 .sheet.agreements { margin: 0; padding: 0; list-style: none; }
 .agreements > li + li { border-top: 1px solid var(--rule); }

@@ -81,13 +81,10 @@ export function questionWords(question: Question, kept: Kept): string {
         ? `Estes ${appearances.length} registros são da mesma pessoa, ${escapeHtml(person.name)}?`
         : `Registrar ${escapeHtml(person.name)} como uma pessoa?`;
     }
-    case "identifiers": {
-      const shown = question.appearances.flatMap((appearance) => appearance.names)[0];
-      const who = shown === undefined ? shownAs(question.identifiers[0]) : escapeHtml(shown);
-      return question.recorded === undefined
-        ? `De quem é «${who}»? ${notRecorded}`
-        : `${who} é ${escapeHtml(question.recorded.name)}?`;
-    }
+    case "identifiers":
+      return identifiersWords(question);
+    case "mine":
+      return `Este registro é seu? ${ownedWords(question.name, question.identifiers)}`;
     case "rename":
       return `Mudar o nome de ${escapeHtml(question.replaces)} para ${escapeHtml(question.name)}?`;
     case "payment":
@@ -99,6 +96,25 @@ export function questionWords(question: Question, kept: Kept): string {
     case "changes":
       return question.kind === "relinks" ? "Religar um pagamento ao banco?" : `Uma proposta com ${changes(question)}`;
   }
+}
+
+/**
+ * The question of identifiers for someone, as text, the records by the first name they appear under, else their first
+ * identifier: `De quem é «X»? A pessoa não está mais registrada.` once that someone is no longer recorded; for the
+ * business's own record (`ownAsked`), `«X» é você?`, or `Estes N registros são seus?` for more than one; else `X é
+ * <pessoa>?`.
+ */
+function identifiersWords(question: IdentifiersQuestion): string {
+  const shown = question.appearances.flatMap((appearance) => appearance.names)[0];
+  const who = shown === undefined ? shownAs(question.identifiers[0]) : escapeHtml(shown);
+  if (question.recorded === undefined) {
+    return `De quem é «${who}»? ${notRecorded}`;
+  }
+  if (ownAsked(question)) {
+    const many = question.appearances.length;
+    return many > 1 ? `Estes ${many} registros são seus?` : `«${who}» é você?`;
+  }
+  return `${who} é ${escapeHtml(question.recorded.name)}?`;
 }
 
 /** How a payment's question names a document by its kind read, when it is one a payment may be told from. */
@@ -129,6 +145,65 @@ export function paymentLine(name: string | undefined, paying: Item["amount"], da
     day === undefined ? undefined : formatDay(day),
   ];
   return known.filter((each) => each !== undefined).join(" · ");
+}
+
+/**
+ * Records said to be the business's own, as text: the name they record or appear under as `«name»`, or `sem nome`, and
+ * how many ways of appearing they hold: `«Dona Inventada» e 2 formas de aparecer`, `e 1 forma de aparecer`.
+ */
+function ownedWords(name: string | undefined, identifiers: readonly Identifier[]): string {
+  const who = name === undefined ? "sem nome" : `«${escapeHtml(name)}»`;
+  return `${who} e ${counted(identifiers.length, "forma de aparecer", "formas de aparecer")}`;
+}
+
+/** A question of identifiers for someone. */
+type IdentifiersQuestion = Extract<Question, { readonly as: "identifiers" }>;
+
+/**
+ * Whether `question` gives identifiers to the business's own record (`ownSide`), so that it asks the owner whether
+ * records are theirs, in the second person.
+ */
+export function ownAsked(question: Question): boolean {
+  return question.as === "identifiers" && question.person === ownSide;
+}
+
+/**
+ * A question whose records were said to be the business's own: a new person answered so, the owner's own claim, or
+ * identifiers given to the business's own record.
+ */
+export type OwnedQuestion =
+  | Extract<Question, { readonly as: "mine" }>
+  | (Extract<Question, { readonly as: "new-person" }> & { readonly mine: true })
+  | IdentifiersQuestion;
+
+/**
+ * Whether `question` is one whose records its last decision said are the business's own: a new person answered with
+ * `Sou eu`, or, once `confirmed` says its proposal is confirmed, the owner's own claim from an entry's page or
+ * identifiers given to the business's own record (`ownAsked`).
+ */
+export function ownedQuestion(question: Question, confirmed: boolean): question is OwnedQuestion {
+  return (
+    (question.as === "new-person" && question.mine) || ((question.as === "mine" || ownAsked(question)) && confirmed)
+  );
+}
+
+/**
+ * What records said to be the business's own recorded, as text: `É você: ` and what they are (`ownedWords`), named by
+ * the name the owner's claim or the new person records, or, for identifiers, the first name they appear under.
+ */
+export function ownedRecordedWords(question: OwnedQuestion): string {
+  const name =
+    question.as === "identifiers"
+      ? question.appearances.flatMap(({ names }) => names)[0]
+      : question.as === "mine"
+        ? question.name
+        : question.person.name;
+  return `É você: ${ownedWords(name, question.identifiers)}`;
+}
+
+/** The identifiers records said to be the business's own hold, in words, in the order the proposal lists them. */
+export function ownedList(question: OwnedQuestion): string {
+  return heldList(question.identifiers, "ids owned");
 }
 
 /** A question of a rename by hand. */
@@ -233,9 +308,14 @@ export function answerWords(question: Question): Answers | undefined {
         ? { confirm: "Sim, é a mesma pessoa", reject: "Não é a mesma pessoa" }
         : { confirm: "Sim, registrar", reject: "Não registrar" };
     case "identifiers":
-      return question.recorded === undefined
-        ? { confirm: undefined, reject: "Dispensar" }
+      if (question.recorded === undefined) {
+        return { confirm: undefined, reject: "Dispensar" };
+      }
+      return ownAsked(question)
+        ? { confirm: "Sim, sou eu", reject: "Não sou eu" }
         : { confirm: `Sim, é ${escapeHtml(question.recorded.name)}`, reject: "Não é" };
+    case "mine":
+      return { confirm: "Sim, sou eu", reject: "Não sou eu" };
     case "rename":
       return { confirm: "Sim, mudar o nome", reject: "Não mudar" };
     case "payment":
@@ -265,7 +345,8 @@ export function mutedWords(question: Question, kept: Kept): string {
       return escapeHtml(known.length === 0 ? description : known.join(" · "));
     }
     case "new-person":
-    case "identifiers": {
+    case "identifiers":
+    case "mine": {
       const where = distinct(question.appearances.map((appearance) => places[appearance.in][1]));
       return where.length === 0 ? "em nenhum registro guardado" : where.join(" · ");
     }
@@ -312,6 +393,19 @@ export function detailWords(question: Question, documents: readonly KeptDocument
         section("As evidências", appearanceFacts(question.appearances, documents))
       );
     }
+    case "mine":
+      return (
+        section("Por que estou perguntando", `<p>${why.mine}</p>`) +
+        section(
+          "A proposta",
+          strip(
+            appearanceCards(question.appearances),
+            `<div class="to-line"><span>Você, o seu negócio, aparecendo como:</span>` +
+              `${heldList(question.identifiers, "ids")}</div>`,
+          ),
+        ) +
+        section("As evidências", appearanceFacts(question.appearances, documents))
+      );
     case "rename":
       return (
         section("Por que estou perguntando", `<p>${why.renamed}</p>`) +
@@ -375,9 +469,13 @@ function personLine(question: Extract<Question, { readonly as: "new-person" | "i
   const lead =
     question.as === "new-person"
       ? `Uma pessoa: ${escapeHtml(holder.name)}`
-      : `${escapeHtml(holder.name)} passa a ter também:`;
-  const held = question.identifiers.map((identifier) => `<li>${identifierWords(identifier)}</li>`).join("");
-  return `<div class="to-line"><span>${lead}</span><ul class="ids">${held}</ul></div>`;
+      : `${ownAsked(question) ? `Você (${escapeHtml(holder.name)})` : escapeHtml(holder.name)} passa a ter também:`;
+  return `<div class="to-line"><span>${lead}</span>${heldList(question.identifiers, "ids")}</div>`;
+}
+
+/** Identifiers in words, each an item of a list of the class `className`, in their order. */
+function heldList(identifiers: readonly Identifier[], className: string): string {
+  return `<ul class="${className}">${identifiers.map((each) => `<li>${identifierWords(each)}</li>`).join("")}</ul>`;
 }
 
 /**
@@ -388,7 +486,10 @@ function peopleWhy(question: Extract<Question, { readonly as: "new-person" | "id
   if (question.as === "new-person") {
     return question.registered ? why.registered : why.people;
   }
-  return question.recorded === undefined ? why.gone : why.people;
+  if (question.recorded === undefined) {
+    return why.gone;
+  }
+  return ownAsked(question) ? why.own : why.people;
 }
 
 /** Why each form of question is asked. */
@@ -399,6 +500,10 @@ const why = {
     "pergunta.",
   registered: "Você registrou esta pessoa e depois desfez. Confirme para registrar de novo, ou recuse.",
   renamed: "Você mudou o nome desta pessoa e depois desfez. Confirme para mudar de novo, ou recuse.",
+  own:
+    "Estes nomes ou números aparecem junto dos seus, ou parecidos com eles. Nomes sozinhos não provam que são seus: por " +
+    "isso a pergunta.",
+  mine: "Você disse que estes registros são seus e depois desfez. Confirme para dizer de novo, ou recuse.",
   payment:
     "Você disse que este movimento do banco pagou este documento e depois desfez. Confirme para registrar o " +
     "pagamento de novo, ou recuse.",

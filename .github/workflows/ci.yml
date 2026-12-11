@@ -75,7 +75,7 @@ jobs:
           - part: web questions
             files: "src/web/review-questions.ts,src/web/correction-fields.ts,src/web/correction-form.ts"
           - part: web people
-            files: "src/web/people-pages.ts,src/web/people-query.ts,src/web/registration.ts,src/web/renaming.ts,src/web/agreeing.ts,src/web/agreements.ts,src/web/agreement-fields.ts"
+            files: "src/web/people-pages.ts,src/web/people-query.ts,src/web/registration.ts,src/web/renaming.ts,src/web/agreeing.ts,src/web/agreements.ts,src/web/agreement-fields.ts,src/web/owning.ts,src/web/settling.ts"
           - part: web documents
             files: "src/web/document-pages.ts,src/web/documents.ts,src/web/document-bank.ts,src/web/pairs.ts,src/web/pair-pane.ts"
           - part: web money
@@ -83,7 +83,7 @@ jobs:
           - part: web home
             files: "src/web/pages.ts,src/web/home-page.ts,src/web/home-sheets.ts"
           - part: web
-            files: "src/web/**/*.ts,!src/web/server.ts,!src/web/respond.ts,!src/web/decision.ts,!src/web/review-page.ts,!src/web/review-questions.ts,!src/web/review-query.ts,!src/web/correction-fields.ts,!src/web/correction-form.ts,!src/web/people-pages.ts,!src/web/people-query.ts,!src/web/registration.ts,!src/web/renaming.ts,!src/web/agreeing.ts,!src/web/agreements.ts,!src/web/agreement-fields.ts,!src/web/document-pages.ts,!src/web/document-bank.ts,!src/web/pairs.ts,!src/web/pair-pane.ts,!src/web/documents.ts,!src/web/money-page.ts,!src/web/money-period.ts,!src/web/money-query.ts,!src/web/period-query.ts,!src/web/period-control.ts,!src/web/pages.ts,!src/web/home-page.ts,!src/web/home-sheets.ts"
+            files: "src/web/**/*.ts,!src/web/server.ts,!src/web/respond.ts,!src/web/decision.ts,!src/web/review-page.ts,!src/web/review-questions.ts,!src/web/review-query.ts,!src/web/correction-fields.ts,!src/web/correction-form.ts,!src/web/people-pages.ts,!src/web/people-query.ts,!src/web/registration.ts,!src/web/renaming.ts,!src/web/agreeing.ts,!src/web/agreements.ts,!src/web/agreement-fields.ts,!src/web/owning.ts,!src/web/settling.ts,!src/web/document-pages.ts,!src/web/document-bank.ts,!src/web/pairs.ts,!src/web/pair-pane.ts,!src/web/documents.ts,!src/web/money-page.ts,!src/web/money-period.ts,!src/web/money-query.ts,!src/web/period-query.ts,!src/web/period-control.ts,!src/web/pages.ts,!src/web/home-page.ts,!src/web/home-sheets.ts"
           - part: rest
             files: "src/**/*.ts,scripts/acceptance.ts,!src/core/**/*.ts,!src/connectors/**/*.ts,!src/extraction/**/*.ts,!src/store/**/*.ts,!src/web/**/*.ts"
     steps:

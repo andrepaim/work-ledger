@@ -6,7 +6,7 @@ import { accepted, type Outcome, refused } from "./outcome.ts";
 import type { Person } from "./people.ts";
 import { type Books, decide, type Proposal, type ProposalRefusal, suggest } from "./proposals.ts";
 import { type Waiting, waitingQuestions } from "./review.ts";
-import { isRenaming, proposedPersonId, registrationId, renamingId } from "./who-is-who.ts";
+import { isMine, isRenaming, mineId, ownChanges, proposedPersonId, registrationId, renamingId } from "./who-is-who.ts";
 
 // The owner saying, from an entry's page of Pessoas, that an entry of nobody's is a person, or what a person recorded is
 // called: a proposal the owner makes and confirms at once, kept with its decision like any other, and undone the same
@@ -63,6 +63,51 @@ export function registerPerson(
   return suggested.ok
     ? decide(suggested.value, { id: request, proposal: id, expectedVersion: 1, author, at, action: "confirm" })
     : suggested;
+}
+
+/**
+ * The owner saying an entry is the business's own: the entry of everyone, and who says it, when, under the id of their
+ * request, which names its proposal and its decision.
+ */
+export type Claiming = Omit<Registration, "name">;
+
+/**
+ * Says that the entry of nobody's of `claiming` is the business's own, on `books` and `appearances`, the list
+ * `appearancesOf` gives, which the entry is one of `everyone`'s entries of: it suggests a proposal, under `mineId`, with
+ * the changes `ownChanges` gives for the entry's name, read as registering reads a typed name (`collapsed`), and its
+ * identifiers in their order: with no own record, one that records it under `ownSide` with that name and those
+ * identifiers; with one, one that gives it each identifier; then confirms it, against its first version, under the
+ * request's id; both, or neither. Refused, changing nothing, as `registerPerson` refuses: when the entry is not
+ * nobody's; when a question of who is who that waits touches it (`touching`), naming the first; and when `suggest` or
+ * `decide` refuses, such as for a request taken already, or an entry with no name when the business has no record yet.
+ */
+export function registerAsOwn(
+  books: Books,
+  appearances: readonly Appearance[],
+  claiming: Claiming,
+): Outcome<Books, RegistrationRefusal> {
+  const { entry, request, author, at } = claiming;
+  if (entry.as !== "unknown") {
+    return refused({ reason: "not-nobodys" });
+  }
+  const asked = askedAbout(books, appearances, entry);
+  if (asked !== undefined) {
+    return refused({ reason: "asked-in-review", proposal: asked.proposal.id });
+  }
+  const id = mineId(request);
+  const changes = ownChanges(books.people, collapsed(entry.name ?? ""), entry.identifiers);
+  const suggested = suggest(books, { id, changes });
+  return suggested.ok
+    ? decide(suggested.value, { id: request, proposal: id, expectedVersion: 1, author, at, action: "confirm" })
+    : suggested;
+}
+
+/**
+ * The proposal by hand saying an entry is the business's own (`mineId`) that `proposals` hold confirmed, the last in
+ * their order; none when none is.
+ */
+export function mineOf(proposals: readonly Proposal[]): Proposal | undefined {
+  return proposals.findLast(({ id, state }) => isMine(id) && state === "confirmed");
 }
 
 /** An entry of nobody's, which may be recorded as a person. */

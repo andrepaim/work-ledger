@@ -4,7 +4,8 @@ import type { Person } from "../core/people.ts";
 import { addressCode, coded } from "./address-code.ts";
 
 // The addresses of Pessoas, read and written: the list at `/pessoas`, what it lists in `mostrar`, read by its first
-// value, nothing else in the address being read; and one entry at `/pessoas/` and the code of its key, and, for a
+// value, and, just after an entry was said to be the business's own, `feito=sou-eu`, nothing else in the address being
+// read; and one entry at `/pessoas/` and the code of its key, and, for a
 // person just registered, `feito=registrada`, just renamed, `feito=nome`, with an agreement just recorded,
 // `feito=combinado`, or with a payment just said of one, `feito=ligado`. A key holds names and identifiers, and is never shown, not even in an address.
 
@@ -20,6 +21,17 @@ const filterNames: Readonly<Record<EntryFilter, string>> = {
 export function peopleFilterOf(search: string): EntryFilter | undefined {
   const asked = new URLSearchParams(search).get("mostrar");
   return entryFilters.find((filter) => filterNames[filter] === asked);
+}
+
+/** The word of `feito` that says, on the list, that an entry was just said to be the business's own. */
+const ownedWord = "sou-eu";
+
+/** The address of the list of everyone saying that an entry was just said to be the business's own. */
+export const ownedAddress = `/pessoas?feito=${ownedWord}`;
+
+/** Whether `search`, the query of the list's address, says, by its first `feito`, that an entry was just said to be the business's own. */
+export function ownedDoneOf(search: string): boolean {
+  return new URLSearchParams(search).get("feito") === ownedWord;
 }
 
 /** The address of the list under `filter`, or of everyone when there is none. */

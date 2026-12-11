@@ -58,6 +58,7 @@ const question: Extract<Question, { readonly as: "new-person" }> = {
   kind: "people",
   as: "new-person",
   registered: false,
+  mine: false,
   person: { id: "person:marina", name: "Marina", identifiers: [] },
   identifiers: [],
   appearances: [chat, bank, documents("Marina L", 0xb1), documents("MARINA SOUZA", 0xb2)],

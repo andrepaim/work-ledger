@@ -2,10 +2,17 @@ import type { Appearance } from "../core/appearances.ts";
 import { appearancesOf } from "../core/appearances.ts";
 import { itemChanges, knownJobs } from "../core/item-corrections.ts";
 import type { Pair } from "../core/pairs.ts";
-import { type Action, type Proposal, type ProposalRefusal, proposalChart, undoRefusal } from "../core/proposals.ts";
+import {
+  type Action,
+  correctionRefusal,
+  type Proposal,
+  type ProposalRefusal,
+  proposalChart,
+  undoRefusal,
+} from "../core/proposals.ts";
 import { type Decision, decisionOf, type Question, questionOf, waitingQuestions } from "../core/review.ts";
 import { type WaitingKind, waitingKinds } from "../core/waiting.ts";
-import { isRenaming } from "../core/who-is-who.ts";
+import { isRenaming, thisIsMe } from "../core/who-is-who.ts";
 import type { Records } from "../store/rows.ts";
 import type { Correcting } from "./correction-fields.ts";
 import { correctionInside, correctionLines } from "./correction-form.ts";
@@ -25,6 +32,10 @@ import {
   detailWords,
   kindIcons,
   mutedWords,
+  ownAsked,
+  ownedList,
+  ownedQuestion,
+  ownedRecordedWords,
   paidWords,
   paymentLine,
   paymentQuestion,
@@ -64,8 +75,18 @@ export const undoAction = ["desfazer", "undo"] as const satisfies readonly [stri
 /** The action of the button that confirms a receipt's item with corrections, as its form sends it in `acao`. */
 export const correctAction = ["corrigir", "correct"] as const satisfies readonly [string, Action];
 
+/**
+ * The action of the button that answers a question of a new person with "this is me", as its form sends it in `acao`:
+ * a correction (`thisIsMe`) that gives the business's own record what the question would give the person.
+ */
+export const mineAction = ["sou-eu", "mine"] as const;
+
 /** An action a button of this screen takes. */
-export type FormAction = (typeof formActions)[number][1] | (typeof undoAction)[1] | (typeof correctAction)[1];
+export type FormAction =
+  | (typeof formActions)[number][1]
+  | (typeof undoAction)[1]
+  | (typeof correctAction)[1]
+  | (typeof mineAction)[1];
 
 /**
  * What a page of A conferir shows of `records`: what it lists, a kind of decision that waits, every kind that waits, or
@@ -253,12 +274,16 @@ function chips(kinds: readonly WaitingKind[], decided: number, filter: ReviewFil
 const later = '<span class="tag">deixada para depois</span>';
 
 /**
- * What `proposal` asks, as its row, its heading and the line of what was just decided say it: once confirmed, for a
- * payment of a document what it recorded (`paidWords`), as `records` keep its movement, for a rename by hand what it
- * changed (`renamedWords`), for an agreement by hand what it recorded (`agreementRecordedWords`) and for a payment said
- * of an agreement what it put towards it (`settlementRecordedWords`); else its question.
+ * What `proposal` asks, as its row, its heading and the line of what was just decided say it: once its records were
+ * said to be the business's own, by `Sou eu` or by the owner's own claim confirmed, that they are (`ownedRecordedWords`);
+ * once confirmed, for a payment of a document what it recorded (`paidWords`), as `records` keep its movement, for a
+ * rename by hand what it changed (`renamedWords`), for an agreement by hand what it recorded (`agreementRecordedWords`)
+ * and for a payment said of an agreement what it put towards it (`settlementRecordedWords`); else its question.
  */
 function headingOf(records: Records, proposal: Proposal, question: Question): string {
+  if (ownedQuestion(question, proposal.state === "confirmed")) {
+    return ownedRecordedWords(question);
+  }
   if (proposal.state !== "confirmed") {
     return questionWords(question, records);
   }
@@ -336,8 +361,9 @@ function detail(
     decision === undefined
       ? `${proposal.state === "pending" ? `<p class="later">${later}</p>` : ""}` +
         `${detailWords(question, documentsOf(records), records)}` +
-        `${correction(records, proposal, question, review, keys)}${bar(proposal, question, review.filter, keys)}`
+        `${correction(records, proposal, question, review, keys)}${bar(records, proposal, question, review.filter, keys)}`
       : `<p class="decided-line">Já decidida: ${howDecided(decision)}</p>${correctionLines(itemChanges(proposal))}` +
+        `${ownedQuestion(question, proposal.state === "confirmed") ? ownedList(question) : ""}` +
         `${seenInJob(records, proposal, question, (link) => `<p class="to-job-line">${link}</p>`)}` +
         `${seenInDocument(question)}${undoPart(records, proposal, question, review.filter, keys)}`;
   const alert = review.alert === undefined ? "" : `<p class="alert" role="alert">${review.alert}</p>`;
@@ -471,27 +497,54 @@ function correction(records: Records, proposal: Proposal, question: Question, re
 /**
  * The bar at the foot of the detail of a proposal that waits: a form sent to the proposal's own address, keeping the
  * filter, with the version shown, the id of the decision and the secret of this run, and a button for each answer the
- * chart allows in the proposal's state, the primary first; or, for a proposal this screen cannot decide, a line that
- * says so.
+ * chart allows in the proposal's state, the primary first, then, for a question that would record a new person,
+ * `Sou eu`, secondary, when the engine would take that correction on `records` now (`mineOffered`), before leaving it
+ * for later; or, for a proposal this screen cannot decide, a line that says so.
  */
-function bar(proposal: Proposal, question: Question, filter: ReviewFilter | undefined, keys: FormKeys): string {
+function bar(
+  records: Records,
+  proposal: Proposal,
+  question: Question,
+  filter: ReviewFilter | undefined,
+  keys: FormKeys,
+): string {
   const answers = answerWords(question);
   if (answers === undefined) {
     return '<p class="q-actions none">Esta proposta ainda não pode ser decidida por aqui.</p>';
   }
-  const labels = { confirm: answers.confirm, reject: answers.reject, defer: deferWords };
-  const kinds = { confirm: "btn primary", reject: "btn", defer: "btn quiet" };
-  const buttons = formActions
-    .filter(([, action]) => proposalChart[proposal.state][action] !== undefined && labels[action] !== undefined)
+  const mine = mineOffered(records, proposal) ? "Sou eu" : undefined;
+  const labels = { confirm: answers.confirm, reject: answers.reject, mine, defer: deferWords };
+  const kinds = { confirm: "btn primary", reject: "btn", mine: "btn", defer: "btn quiet" };
+  const [confirm, reject, defer] = formActions;
+  const buttons = [confirm, reject, mineAction, defer]
+    .filter(([, action]) => allowed(proposal, action) && labels[action] !== undefined)
     .map(([name, action]) => `<button class="${kinds[action]}" name="acao" value="${name}">${labels[action]}</button>`);
   return form("q-actions", proposal, filter, keys, buttons.join(""));
+}
+
+/** Whether the chart allows, in the proposal's state, the action a button of the bar takes, `Sou eu` a correction. */
+function allowed(proposal: Proposal, action: Exclude<FormAction, "undo" | "correct">): boolean {
+  return proposalChart[proposal.state][action === "mine" ? "correct" : action] !== undefined;
+}
+
+/**
+ * Whether `Sou eu` answers `proposal`: it is a question that would record a new person (`thisIsMe`), and the engine
+ * would take, on `records` now, the correction that gives the business's own record what it holds in its place
+ * (`correctionRefusal`): not when the record holds every identifier already, nor when the people refuse it, as when
+ * another person holds one of them since, or, with no record yet, the name cannot be a person's.
+ */
+function mineOffered(records: Records, proposal: Proposal): boolean {
+  const asking = thisIsMe(proposal, records.people);
+  return asking !== undefined && correctionRefusal(records, proposal.id, asking.changes) === undefined;
 }
 
 /**
  * The line that says what was just decided, when the address names, by its code, a proposal whose last decision a
  * button of this screen records, the owner's on a proposal this screen can decide: for confirming, rejecting, leaving
- * for later or confirming a receipt's item with corrections, what it was (`doneWords`), worked out from the records and
- * never from the address, then the question, as a link to the proposal, keeping the filter, for an item recorded the
+ * for later, confirming a receipt's item with corrections or answering `Sou eu`, what it was (`doneWords`), worked out
+ * from the records and never from the address, then the question, as a link to the proposal, keeping the filter, as its
+ * heading says it (`headingOf`) but for a new person and records said to be the business's own, which their question
+ * itself says, never what was recorded, for an item recorded the
  * link to its job, and at its end the form that undoes it, when the engine says it can be undone; for an undo, that the
  * question is back in the queue.
  */
@@ -517,9 +570,13 @@ function doneLine(records: Records, appearances: readonly Appearance[], review: 
     return "";
   }
   const undo = whyNotUndone(records, proposal, question) === undefined ? undoForm(proposal, review.filter, keys) : "";
+  const asked =
+    question.as === "new-person" || question.as === "mine" || question.as === "identifiers"
+      ? questionWords(question, records)
+      : headingOf(records, proposal, question);
   return (
     `<div class="done-line" role="status">${icon("done")}<span>${said}</span> ` +
-    `<a href="${reviewAddress(review.filter, proposalCode(proposal))}">${headingOf(records, proposal, question)}</a>` +
+    `<a href="${reviewAddress(review.filter, proposalCode(proposal))}">${asked}</a>` +
     `${seenInJob(records, proposal, question, (link) => ` ${link}`)}${undo}</div>`
   );
 }
@@ -533,11 +590,15 @@ const settlementDone = {
   reject: "Anotado: não é deste combinado.",
 } as const;
 
+/** What the line of what was just decided says once records were said to be the business's own. */
+const ownedDone = "Anotado: é você.";
+
 /**
  * What the line of what was just decided says of the owner's last decision, other than an undo, on a question this
  * screen can decide: `Deixada para depois.` for leaving it for later; `Confirmada com correções.` for confirming a
- * receipt's item with corrections; for a payment of a document, `Pagamento registrado.` or `Anotado: não é o
- * pagamento.`; for a payment said of an agreement, `Pagamento ligado ao combinado.` or `Anotado: não é deste
+ * receipt's item with corrections; `Anotado: é você.` for answering a new person with `Sou eu` and for confirming the
+ * owner's own claim that records are the business's (`correctedDone`); for a payment of a document, `Pagamento
+ * registrado.` or `Anotado: não é o pagamento.`; for a payment said of an agreement, `Pagamento ligado ao combinado.` or `Anotado: não é deste
  * combinado.`; and else `Decidido: ` and the words of the button that decision is, ending in one full stop. Nothing for
  * a decision no button of this screen records: confirming a question that has no confirmation, or correcting any other
  * question.
@@ -547,8 +608,11 @@ function doneWords(action: Exclude<Action, "undo">, answers: Answers, question: 
     case "defer":
       return "Deixada para depois.";
     case "correct":
-      return question.as === "item" ? "Confirmada com correções." : undefined;
+      return correctedDone(question);
     default: {
+      if (action === "confirm" && (question.as === "mine" || ownAsked(question))) {
+        return ownedDone;
+      }
       if (question.as === "payment") {
         return paymentDone[action];
       }
@@ -559,6 +623,17 @@ function doneWords(action: Exclude<Action, "undo">, answers: Answers, question: 
       return words === undefined ? undefined : `Decidido: ${sentence(words)}`;
     }
   }
+}
+
+/**
+ * What the line of what was just decided says of a correction by a button of this screen: `Confirmada com correções.`
+ * for a receipt's item, `Anotado: é você.` for a new person answered `Sou eu`; nothing for any other.
+ */
+function correctedDone(question: Question): string | undefined {
+  if (question.as === "item") {
+    return "Confirmada com correções.";
+  }
+  return question.as === "new-person" && question.mine ? ownedDone : undefined;
 }
 
 /**

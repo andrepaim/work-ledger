@@ -163,7 +163,8 @@ confirming would record and the evidence, what was read from a receipt or where 
 appear, for an item how many movements of its amount the bank has near its document's date, linking to them, or,
 once a payment names its document, the day it was paid, linking to the payment, and under
 them the buttons that answer it: an item read from a receipt and who is who can be confirmed, refused
-or left for later there, a payment of a document confirmed or refused, and any other proposal says it cannot be
+or left for later there, and a question that would record a new person answered *Sou eu*, which records those names
+and numbers as the business's own instead, says *Anotado: é você.* and is listed under *Decididas* as *É você:*, a payment of a document confirmed or refused, and any other proposal says it cannot be
 decided there yet. Under the chip *Pagamentos* it also asks, before any proposal, the payments that can be told at a
 glance: a receipt or a proof read with only one movement of its amount near its date, a movement near no other
 document, *Este movimento pagou este recibo?*, saying why it is asked, the document, the movement and who answering
@@ -177,7 +178,7 @@ recorded. Such a decision can be undone
 from the line that says what was just decided or from the proposal's page, found under the chip *Decididas*, which
 lists what was decided, the latest first: *Desfazer* takes back what the decision recorded and puts the question back
 in the queue, unless something recorded since rests on it, which the page then says. A decision, an undo among them, a
-registration, a rename, an agreement or a payment said of one from *Pessoas* and a payment said from a document's page or from *Pagamentos* are the only things the application writes: a decision is written to the database with its history, in one transaction, against the version of the
+registration, a rename, an entry said to be the business's own, an agreement or a payment said of one from *Pessoas* and a payment said from a document's page or from *Pagamentos* are the only things the application writes: a decision is written to the database with its history, in one transaction, against the version of the
 proposal the page showed, the same form sent twice counting once, and a decision made meanwhile in another window is
 refused with the proposal shown again. All of them are taken only from the application's own page, as the browser tells it and as
 a secret made each time the server starts, carried by the page's form, shows; any other request that is not a GET is
@@ -216,7 +217,11 @@ chat; one not yet recorded as a person links to the question of *A conferir* tha
 touches it, has a form to register it as a person under the name typed in it, its name by default. The registration is
 recorded as a proposal confirmed by you, in one transaction, the same form sent twice counting once, and opens the
 person's page saying *Registrada.* with a link to that decision, where it can be undone: the question then waits in
-*A conferir*. A person recorded can be given the name the business calls them by under *Mudar o nome* on their page,
+*A conferir*. Under that form, *Sou eu* says instead that the entry is the business itself: its names and numbers
+become the business's own record, kept among the people under a reserved id, recorded the same way and undone the same
+way, and the answer goes to *Pessoas*, saying *Anotado: é você.*; the business is then left out of the list, which
+shows above it one row, *Você*, linking to its page, where it can be renamed as a person is, with nothing agreed with
+it; a bank movement whose other side is the business is taken as one between your own accounts. A person recorded can be given the name the business calls them by under *Mudar o nome* on their page,
 which changes only how they appear, never what identifies them, nor the address of their page; the rename is recorded
 the same way, opens their page saying *Nome mudado.* with *Desfazer*, is listed under *Decididas* as *Nome mudado:*
 the earlier name and the new, and once undone waits in *A conferir* as *Mudar o nome de … para …?*. A rename is

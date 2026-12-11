@@ -8,6 +8,7 @@ import {
   entryFilters,
   identifiersIn,
   inListOrder,
+  isOwnEntry,
   lastDay,
   listedIn,
   moneyWith,
@@ -18,10 +19,10 @@ import {
 } from "../core/entries.ts";
 import { everyone, type Someone } from "../core/everyone.ts";
 import type { Centavos } from "../core/money.ts";
-import type { Identifier } from "../core/people.ts";
+import { type Identifier, ownRecord } from "../core/people.ts";
 import { type Proposal, undoRefusal } from "../core/proposals.ts";
 import { longestName } from "../core/reading.ts";
-import { recordingOf, renameOf } from "../core/register.ts";
+import { mineOf, type NobodysEntry, recordingOf, renameOf } from "../core/register.ts";
 import { type Waiting, waitingQuestions } from "../core/review.ts";
 import type { Records } from "../store/rows.ts";
 import type { Agreeing } from "./agreement-fields.ts";
@@ -42,10 +43,11 @@ import { proposalCode, reviewAddress } from "./review-query.ts";
 import { appearanceCards, identifierWords, keptWords } from "./review-questions.ts";
 import type { Page } from "./shell.ts";
 
-// Pessoas, in Portuguese: everyone the business deals with as the engine finds them, and one entry's page with where it
-// appears, what was agreed with a person, its money at the bank and its documents. Read only but for three forms: on the
-// page of an entry of nobody's that no question waiting touches, one that registers it as a person, and on a person's
-// page one that renames them and one that says what was agreed with them. Only what the engine can tell is shown: no
+// Pessoas, in Portuguese: everyone the business deals with as the engine finds them, the business's own record apart
+// above them, and one entry's page with where it appears, what was agreed with a person, its money at the bank and its
+// documents. Read only but for these forms: on the page of an entry of nobody's that no question waiting touches, one
+// that registers it as a person and one that says it is the business's own, and on a person's page one that renames
+// them and one that says what was agreed with them. Only what the engine can tell is shown: no
 // balance beyond an agreement's, role or timeline. Every name comes from the records and
 // goes through `escapeHtml`, and is only ever the content of an element, but for the name a form's field holds, its
 // value; an entry's address holds the code of its key, and neither a key nor an id, a person's or a chat sender's, is
@@ -76,24 +78,72 @@ function everyoneIn(records: Records): Everyone {
 }
 
 /**
- * The list at `/pessoas`: every entry of `everyone` that `filter` lists, all when there is none, in the order of the
- * list, with how many beside the title, the chips of the filters that list any, the line of what has no identity, and
- * when nobody appears at all, what to import.
+ * What the list shows besides what the records hold: whether the address says an entry was just said to be the
+ * business's own, and what its forms carry.
  */
-export function peoplePage(records: Records, filter: EntryFilter | undefined): Page {
-  const { entries, unidentified, waiting } = everyoneIn(records);
+export type PeopleShown = { readonly owned: boolean; readonly keys: FormKeys };
+
+/**
+ * The list at `/pessoas`: every entry of `everyone` that `filter` lists, all when there is none, but the business's own
+ * (`isOwnEntry`), which is no one it deals with, in the order of the list, with how many beside the title, the chips of
+ * the filters that list any, the line of what has no identity, and when nobody appears at all, what to import; above
+ * them, the line of what was just done when the address says an entry was just said to be the business's own, and the
+ * business's own row when it has a record.
+ */
+export function peoplePage(records: Records, filter: EntryFilter | undefined, shown: PeopleShown): Page {
+  const all = everyoneIn(records);
+  const entries = all.entries.filter((entry) => !isOwnEntry(entry));
   const listed = inListOrder(entries).filter((entry) => filter === undefined || listedIn(entry, filter));
   const body =
     entries.length === 0
       ? '<p class="sheet empty">Ninguém ainda: importe uma conversa ou o extrato do banco.</p>'
-      : `${chips(entries, filter)}${listed.length === 0 ? nobodyListed : table(listed, waiting)}`;
+      : `${chips(entries, filter)}${listed.length === 0 ? nobodyListed : table(listed, all.waiting)}`;
   return {
     title: "Pessoas",
     screen: "people",
     content:
       `<h1 class="people-title">Pessoas<span class="n">${listed.length}</span></h1>` +
-      `${body}${unidentifiedLine(unidentified)}`,
+      `${shown.owned ? ownedLine(records, shown.keys) : ""}${ownRow(all.entries)}${body}` +
+      `${unidentifiedLine(all.unidentified)}`,
   };
+}
+
+/**
+ * The line of what was just done, as A conferir draws it, once an entry was said to be the business's own from its page:
+ * `Anotado: é você.`, a link `Ver a decisão` to the last such proposal that stands (`mineOf`), and at its end the form
+ * that undoes it, when the engine says it can be undone; the proposal found in the records, never in the address.
+ * Nothing when no such proposal stands.
+ */
+function ownedLine(records: Records, keys: FormKeys): string {
+  const proposal = mineOf(records.proposals);
+  if (proposal === undefined) {
+    return "";
+  }
+  const undo = undoRefusal(records, proposal.id) === undefined ? undoForm(proposal, undefined, keys) : "";
+  return (
+    `<div class="done-line" role="status">${icon("done")}<span>Anotado: é você.</span> ` +
+    `<a href="${reviewAddress(undefined, proposalCode(proposal))}">Ver a decisão</a>${undo}</div>`
+  );
+}
+
+/** The muted dot before a part of the business's own row, kept on the line of what follows it. */
+const dot = '<span class="sep">·\u00a0</span>';
+
+/**
+ * The business's own row, when the records hold its own record: one quiet line, a link to its page, `Você`, the
+ * record's name and how many ways of appearing it holds. Nothing when it has none.
+ */
+function ownRow(entries: readonly Someone[]): string {
+  const own = entries.find(isOwnEntry);
+  if (own === undefined) {
+    return "";
+  }
+  const held = identifiersIn(own).length;
+  return (
+    `<a class="own-row" href="${entryPath(own)}"><span class="own-text"><span class="you">Você</span> ` +
+    `<span class="own-name">${dot}${shownName(own)}</span> ` +
+    `<span class="own-ways">${dot}${counted(held, "forma de aparecer", "formas de aparecer")}</span></span>${icon("right")}</a>`
+  );
 }
 
 const nobodyListed = `<p class="sheet empty">Ninguém com essa situação. <a href="${peopleAddress(undefined)}">Ver todas</a></p>`;
@@ -244,7 +294,7 @@ function pageOf(records: Records, entry: Someone, waiting: readonly Waiting[], s
       `${doneLine(records, entry, shown)}` +
       `<div class="person-head">${avatar(entry, " lg")}<div class="person-id"><h1>${name}</h1>` +
       `<p class="status">${statusOf(entry)}</p>${unconfirmed(entry, asking)}</div></div>` +
-      `${alert}${registerForm(entry, asking, shown)}${renameForm(entry, shown)}` +
+      `${alert}${registerForm(records, entry, asking, shown)}${renameForm(entry, shown)}` +
       `${appearing(entry)}${agreementsOf(records, entry, shown)}${moneyPart(records, entry, shown.query)}` +
       `${documentsPart(records, entry)}${chatPart(entry)}`,
   };
@@ -317,7 +367,7 @@ function unconfirmed(entry: Someone, asking: readonly Waiting[]): string {
  * person's name may be and required; the product's primary button; and what registering does. Nothing for any other
  * entry.
  */
-function registerForm(entry: Someone, asking: readonly Waiting[], shown: EntryShown): string {
+function registerForm(records: Records, entry: Someone, asking: readonly Waiting[], shown: EntryShown): string {
   if (entry.as !== "unknown" || asking.length > 0) {
     return "";
   }
@@ -329,12 +379,34 @@ function registerForm(entry: Someone, asking: readonly Waiting[], shown: EntrySh
     `<input class="input name" id="nome" name="nome" type="text" value="${escapeHtml(name)}" ` +
     `maxlength="${longestName}" required${refused ? ' aria-invalid="true" aria-describedby="nome-erro"' : ""}>` +
     '<button class="btn primary">Registrar como pessoa</button></div>' +
-    `${refused ? nameError : ""}<p class="note">Junta estes registros sob este nome. Dá para desfazer depois.</p></form>`
+    `${refused ? nameError : ""}<p class="note">Junta estes registros sob este nome. Dá para desfazer depois.</p></form>` +
+    `${ownForm(records, entry, shown)}`
+  );
+}
+
+/**
+ * Under the form that registers an entry of nobody's, one quiet line, `É você ou o seu negócio?`, and the secondary
+ * button `Sou eu`, a form of its own sent to the entry's own address with the hidden fields of every form and
+ * `acao=sou-eu`; only when the business has a record, or the entry a name to record it under.
+ */
+function ownForm(records: Records, entry: NobodysEntry, shown: EntryShown): string {
+  if (entry.name === undefined && ownRecord(records.people) === undefined) {
+    return "";
+  }
+  return (
+    `<form class="mine-line" method="post" action="${entryPath(entry)}">${requestFields(shown.keys)}` +
+    `<span>É você ou o seu negócio?</span><button class="btn" name="acao" value="${ownAction}">Sou eu</button></form>`
   );
 }
 
 /** What the button of the form that renames a person sends in `acao`; the form that registers sends none. */
 export const renameAction = "renomear";
+
+/** What the button that says an entry is the business's own sends in `acao`. */
+export const ownAction = "sou-eu";
+
+/** What the helper line of the business's own record's `Mudar o nome` says, in place of what a rename keeps. */
+const ownKeptWords = "É como o seu negócio aparece aqui.";
 
 /** The line under a field of a name that cannot be taken, as the forms that register and rename say it. */
 const nameError = `<p class="field-error" id="nome-erro">Escreva um nome com até ${longestName} letras.</p>`;
@@ -360,14 +432,17 @@ function renameForm(entry: Someone, shown: EntryShown): string {
     '<div class="field"><label for="nome">Nome</label>' +
     `<input class="input text" id="nome" name="nome" type="text" value="${escapeHtml(shown.name ?? entry.person.name)}" ` +
     `maxlength="${longestName}" required${refused ? ' aria-invalid="true"' : ""} aria-describedby="${described}">` +
-    `${refused ? nameError : ""}<p class="note" id="nome-ajuda">${keptWords}</p></div>` +
+    `${refused ? nameError : ""}<p class="note" id="nome-ajuda">${isOwnEntry(entry) ? ownKeptWords : keptWords}</p></div>` +
     `<button class="btn primary" name="acao" value="${renameAction}">Salvar o nome</button></form></details>`
   );
 }
 
-/** For a person recorded, what was agreed with them (`agreementsPart`); nothing for any other entry. */
+/**
+ * For a person recorded, what was agreed with them (`agreementsPart`); nothing for any other entry, nor for the
+ * business's own record, which agrees nothing with itself.
+ */
 function agreementsOf(records: Records, entry: Someone, shown: EntryShown): string {
-  return entry.as === "person"
+  return entry.as === "person" && !isOwnEntry(entry)
     ? agreementsPart(records, entry.person, entryPath(entry), shown.keys, shown.agreeing)
     : "";
 }
@@ -467,11 +542,14 @@ function nameless(identifier: Identifier | undefined): string {
     : identifierWords(identifier);
 }
 
-/** Whether an entry is a person recorded, not yet one, or may be of more than one person, named. */
+/**
+ * Whether an entry is the business's own record, a person recorded, not yet one, or may be of more than one person,
+ * named.
+ */
 function statusOf(entry: Someone): string {
   switch (entry.as) {
     case "person":
-      return "registrada";
+      return isOwnEntry(entry) ? "você" : "registrada";
     case "unknown":
       return "ainda não registrada";
     case "ambiguous":

@@ -3,6 +3,7 @@ import type { Bank } from "./bank.ts";
 import { dayIn, type Period } from "./days.ts";
 import type { Someone } from "./everyone.ts";
 import type { ReadingRecord } from "./kept-readings.ts";
+import { ownSide } from "./ledger.ts";
 import { type Centavos, sum } from "./money.ts";
 import { type MoneyMoved, moneyMoved, moneyOf } from "./money-moved.ts";
 import { type Identifier, nameKey, sameIdentifier } from "./people.ts";
@@ -50,6 +51,15 @@ export function keyOf(entry: Someone): string {
     case "ambiguous":
       return `a:${JSON.stringify(entry.appearance.identifiers[0], identifierFields)}`;
   }
+}
+
+/**
+ * Whether `entry` is the business's own: the entry of its own record (`ownRecord`), a person's whose id is `ownSide`,
+ * whose key is `p:` and that id, with the appearances its identifiers gather. It is not someone the business deals
+ * with, so the list of people leaves it out.
+ */
+export function isOwnEntry(entry: Someone): boolean {
+  return entry.as === "person" && entry.person.id === ownSide;
 }
 
 /** The appearances of an entry: a person's, maybe none; an ambiguous one alone; or those joined as nobody's. */
@@ -223,7 +233,8 @@ export function documentRoles(entry: Someone, readings: readonly ReadingRecord[]
 /**
  * The questions of who is who among `waiting` that touch `entry`, in their order: those one of whose appearances is one
  * of the entry's, the same place under the same identifier, and, for a person, those whose person is them, by their id:
- * a new person proposed under it, or someone an identifier is proposed for.
+ * a new person proposed under it, or someone an identifier is proposed for; for the business's own record, those that
+ * say something is the business's own too.
  */
 export function touching(waiting: readonly Waiting[], entry: Someone): readonly Waiting[] {
   const mine = appearancesIn(entry);
@@ -238,6 +249,8 @@ export function touching(waiting: readonly Waiting[], entry: Someone): readonly 
         return question.person.id === person || shared(question.appearances);
       case "identifiers":
         return question.person === person || shared(question.appearances);
+      case "mine":
+        return person === ownSide || shared(question.appearances);
       default:
         return false;
     }

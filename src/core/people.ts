@@ -13,9 +13,11 @@ export type Identifier =
   | { readonly kind: "name" | "tax-number"; readonly value: string };
 
 /**
- * A person or a company the business deals with, never the business's own side, `ownSide`, which no person's id may
- * be: an id, the name shown for them, and the identifiers they appear under, in the order they were given. Names alone
- * cannot tell who is who, so an identifier is a person's only when someone says so.
+ * A person or a company the business deals with: an id, the name shown for them, and the identifiers they appear under,
+ * in the order they were given. Names alone cannot tell who is who, so an identifier is a person's only when someone
+ * says so. The one record whose id is the business's own side, `ownSide`, is the business itself (`ownRecord`): its
+ * name is what the business is called and its identifiers how the business appears in the bank and the documents; it is
+ * recorded, given identifiers, renamed and taken out as any person is.
  */
 export type Person = { readonly id: string; readonly name: string; readonly identifiers: readonly Identifier[] };
 
@@ -23,21 +25,15 @@ export type Person = { readonly id: string; readonly name: string; readonly iden
 export type People = readonly Person[];
 
 /**
- * Why a change to the people was refused: the person it names is not known, their id is a person's already or the
- * business's own side, `ownSide`, or their name is blank or longer than `longestName`; an identifier is malformed; an
+ * Why a change to the people was refused: the person it names is not known, their id is a person's already, or their
+ * name is blank or longer than `longestName`; an identifier is malformed; an
  * identifier given is held already, by the person named; an identifier to remove is not held by the person named; a
  * person to take out is no longer as they were recorded; or a person to rename no longer has the name the rename
  * replaces.
  */
 export type PeopleRefusal =
   | {
-      readonly reason:
-        | "unknown-person"
-        | "repeated-person"
-        | "own-side"
-        | "malformed-name"
-        | "person-changed"
-        | "name-changed";
+      readonly reason: "unknown-person" | "repeated-person" | "malformed-name" | "person-changed" | "name-changed";
       readonly person: string;
     }
   | { readonly reason: "malformed-identifier"; readonly identifier: Identifier }
@@ -92,14 +88,11 @@ function unclosed(words: readonly string[]): readonly string[] {
 }
 
 /**
- * Records a person with the identifiers given, in order. Refused when their id is the business's own side, `ownSide`,
- * since a person is never the business itself; when their id is a person's already; when their name is blank or longer
- * than `longestName`; or when one of the identifiers would be refused by `addIdentifier`, also when it comes twice.
+ * Records a person with the identifiers given, in order, the business's own record (`ownSide`) as any other. Refused
+ * when their id is a person's already; when their name is blank or longer than `longestName`; or when one of the
+ * identifiers would be refused by `addIdentifier`, also when it comes twice.
  */
 export function recordPerson(people: People, person: Person): Outcome<People, PeopleRefusal> {
-  if (person.id === ownSide) {
-    return refused({ reason: "own-side", person: person.id });
-  }
   if (people.some((each) => each.id === person.id)) {
     return refused({ reason: "repeated-person", person: person.id });
   }
@@ -179,6 +172,11 @@ export function removePerson(people: People, person: Person): Outcome<People, Pe
   return same
     ? accepted(people.filter((each) => each !== kept))
     : refused({ reason: "person-changed", person: person.id });
+}
+
+/** The business's own record: the person of `people` whose id is the business's own side, `ownSide`, if one is kept. */
+export function ownRecord(people: People): Person | undefined {
+  return people.find(({ id }) => id === ownSide);
 }
 
 /** The person who holds `identifier`, if anyone does. */

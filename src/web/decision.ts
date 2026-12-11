@@ -18,6 +18,7 @@ import {
 } from "../core/proposals.ts";
 import { questionOf } from "../core/review.ts";
 import { waitingKindOf, waits } from "../core/waiting.ts";
+import { thisIsMe } from "../core/who-is-who.ts";
 import type { Records } from "../store/rows.ts";
 import { type Correcting, readCorrection, type Typed, typedOf } from "./correction-fields.ts";
 import { formFrom, malformed, requestIdOf, seeOther } from "./own-form.ts";
@@ -26,6 +27,7 @@ import {
   correctAction,
   type FormAction,
   formActions,
+  mineAction,
   reviewPage,
   undoAction,
   undoRefusalWords,
@@ -64,8 +66,8 @@ export type Posted = { readonly code: string; readonly query: string; readonly b
 
 /**
  * What the form of `posted` asks, each field by its first value; refused, before any field is used, when its `chave`
- * is not `secret` (`formFrom`); and refused as malformed when its `acao` is not one of the bar's, the correction's or
- * the undo's, its `versao` is not a whole number in plain digits, its `pedido` is not an id of a request
+ * is not `secret` (`formFrom`); and refused as malformed when its `acao` is not one of the bar's, `Sou eu` among them,
+ * the correction's or the undo's, its `versao` is not a whole number in plain digits, its `pedido` is not an id of a request
  * (`requestIdOf`), or, for a correction, one of its fields is missing (`typedOf`).
  */
 export function askedOf(posted: Posted, secret: string, at: string): Outcome<Asked, Response> {
@@ -73,7 +75,9 @@ export function askedOf(posted: Posted, secret: string, at: string): Outcome<Ask
   if (!form.ok) {
     return form;
   }
-  const action = [...formActions, undoAction, correctAction].find(([name]) => name === form.value.get("acao"))?.[1];
+  const action = [...formActions, undoAction, correctAction, mineAction].find(
+    ([name]) => name === form.value.get("acao"),
+  )?.[1];
   const version = String(form.value.get("versao"));
   const id = requestIdOf(form.value);
   if (action === undefined || !/^[0-9]+$/.test(version) || id === undefined) {
@@ -109,7 +113,8 @@ export type NotDecided = { readonly records: Records } & (
  * The records after the decision `asked` on `records`, taken by the owner as `decide` takes it, an undo too, on the
  * first proposal, in the order kept, whose code is the one asked, by its id; or, changing nothing, why it was not
  * taken. Only a proposal that this screen can decide, an item, who is who or a payment of a document, is decided or
- * undone, and only a proposal of one item corrected (`correctedOn`); a payment of a document that waits again after an
+ * undone, only a proposal of one item corrected (`correctedOn`), and only a question that would record a new person
+ * answered with `Sou eu` (`mineOn`); a payment of a document that waits again after an
  * undo is confirmed only when `payAgainRefusal` does not refuse it on the records as they are, an agreement by hand
  * only when `agreeAgainRefusal` does not, and a payment said of an agreement only when `settleAgainRefusal` does not.
  */
@@ -122,9 +127,28 @@ export function decided(records: Records, asked: Asked): Outcome<Records, NotDec
   if (answerWords(questionOf(proposal, records.people, appearances)) === undefined) {
     return refused({ records, reason: "undecidable", proposal });
   }
-  return asked.action === "correct"
-    ? correctedOn(records, proposal, asked)
-    : takenOn(records, proposal, asked, { action: asked.action });
+  switch (asked.action) {
+    case "correct":
+      return correctedOn(records, proposal, asked);
+    case "mine":
+      return mineOn(records, proposal, asked);
+    default:
+      return takenOn(records, proposal, asked, { action: asked.action });
+  }
+}
+
+/**
+ * The records after `Sou eu` on `proposal`, as `asked`: the correction `thisIsMe` makes of it on the people as kept,
+ * taken as any decision, so that a request taken already is taken, a version or a state that no longer allows it is
+ * refused, and a correction that would change nothing, the business's own record holding every identifier already, is
+ * refused as the engine refuses a correction with no change; refused as one this screen cannot decide when the proposal
+ * is not a question that would record a new person.
+ */
+function mineOn(records: Records, proposal: Proposal, asked: Asked): Outcome<Records, NotDecided> {
+  const asking = thisIsMe(proposal, records.people);
+  return asking === undefined
+    ? refused({ records, reason: "undecidable", proposal })
+    : takenOn(records, proposal, asked, asking);
 }
 
 /**

@@ -9,6 +9,7 @@ import { agreed, agreementAnswer } from "./agreeing.ts";
 import { askedOf, decided, decisionAnswer, decisionAt } from "./decision.ts";
 import type { Fonts } from "./fonts.ts";
 import { bodyLimit, refusedUnread, tooLarge } from "./own-form.ts";
+import { owned, owningAnswer } from "./owning.ts";
 import { paid, payingOf, paymentAnswer, paymentAt } from "./payment.ts";
 import { registered, registeringOf, registrationAnswer, registrationAt } from "./registration.ts";
 import { renamed, renamingAnswer } from "./renaming.ts";
@@ -135,8 +136,8 @@ async function answerTo(
 
 /**
  * What takes the form of a POST to `path`, with the query `query`, at the instant `at`, if anything does: a decision on
- * the proposal whose code follows `/conferir/`, the registration of the entry whose code follows `/pessoas/`, the
- * rename of the person it is, what was agreed with them or that a payment is of one of their agreements, as the form's
+ * the proposal whose code follows `/conferir/`, the registration of the entry whose code follows `/pessoas/`, that it
+ * is the business's own, the rename of the person it is, what was agreed with them or that a payment is of one of their agreements, as the form's
  * `acao` says, or the payment of the document whose hash follows
  * `/documentos/`. Each reads its form, refused when it is not this page's or is malformed, and only then is taken, in
  * one transaction of the store that reads, takes and writes.
@@ -188,6 +189,12 @@ function takenAt(
           return renamingAnswer(
             store.change((records) => renamed(records, asked)),
             asked,
+            view,
+            query,
+          );
+        case "mine":
+          return owningAnswer(
+            store.change((records) => owned(records, asked)),
             view,
             query,
           );

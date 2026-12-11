@@ -1600,8 +1600,8 @@ describe("accept-register-only-from-own-page: a registration is refused as a dec
       [1, 2, 3].map(async () => fieldIn((await ask(`${own}${entryAt(streetKeys.post)}`)).body, "pedido")),
     );
 
-    expect(page.split(secret).length - 1).toBe(1);
-    expect(page).toContain(`<input type="hidden" name="chave" value="${secret}">`);
+    expect(page.split(secret).length - 1).toBe(2);
+    expect(page.split(`<input type="hidden" name="chave" value="${secret}">`).length - 1).toBe(2);
     expect(new Set(pedidos).size).toBe(3);
     expect(pedidos).toEqual([1, 2, 3].map(() => expect.stringMatching(/^[0-9a-f]{32}$/)));
     for (const [answer, status, carried] of [
@@ -1618,6 +1618,80 @@ describe("accept-register-only-from-own-page: a registration is refused as a dec
     }
     expect(keptIn(store)).not.toContain(secret);
   });
+});
+
+// Saying, over HTTP, that the petrol station of the invented street is the business's own, the secret fixed and the
+// clock at `clock`.
+
+/** A POST of the line `Sou eu` of the entry whose key is `key`, with `options` as `register` takes. */
+const sayMine = (own: string, key: string, options: Parameters<typeof register>[2] = {}) =>
+  register(own, key, { ...options, fields: { acao: "sou-eu", ...options.fields } });
+
+describe("accept-this-is-me-entry: an entry is said to be the business's own from its page, written whole, once", () => {
+  it("records the business's own record with the form the page draws, and shows Pessoas saying so", async () => {
+    const { store, own } = await registering();
+    const page = (await ask(`${own}${entryAt(streetKeys.post)}`)).body;
+    const fields = { pedido: String(fieldIn(page, "pedido")), chave: String(fieldIn(page, "chave")) };
+    const answer = await sayMine(own, streetKeys.post, { fields });
+
+    expect([answer.status, answer.headers.location]).toEqual([303, "/pessoas?feito=sou-eu"]);
+    expect(store.read().people.at(-1)).toEqual({
+      id: "own-side",
+      name: "Auto Posto Avenida",
+      identifiers: [{ kind: "name", value: "auto posto avenida" }],
+    });
+    expect(store.read().proposals.at(-1)).toMatchObject({
+      id: `mine:${fields.pedido}`,
+      state: "confirmed",
+      decisions: [{ id: fields.pedido, author: "owner", at: clock, action: "confirm" }],
+    });
+    expect((await ask(`${own}/pessoas?feito=sou-eu`)).body).toContain("<span>Anotado: é você.</span>");
+  });
+
+  it("writes once for the same form sent twice from its own page", async () => {
+    const { store, own } = await registering();
+    const first = await sayMine(own, streetKeys.post);
+    const once = keptIn(store);
+    const again = await sayMine(own, streetKeys.post);
+
+    expect([first.status, again.status]).toEqual([303, 303]);
+    expect(keptIn(store)).toBe(once);
+  });
+
+  it.each(elsewhere)("refuses it with %s, reading and writing nothing", async (_what, headers) => {
+    const { store, own } = await registering();
+    store.close();
+
+    await refusedUnread(sayMine(own, streetKeys.post, { headers: headers(own) }));
+  });
+
+  it.each(otherChaves)("refuses it with %s, reading and writing nothing", async (_what, fields) => {
+    const { store, own } = await registering();
+    store.close();
+
+    await refusedUnread(sayMine(own, streetKeys.post, { fields }));
+  });
+
+  it.each(notForms)("refuses its body of %s with 415, reading and writing nothing", async (_what, type) => {
+    const { store, own } = await registering();
+    store.close();
+
+    expect(await sayMine(own, streetKeys.post, { headers: { "content-type": type } })).toMatchObject({ status: 415 });
+  });
+
+  it.each(tooLong)(
+    "refuses its body over 4096 bytes sent %s with 413, reading and writing nothing",
+    async (_what, parts) => {
+      const { store, own } = await registering();
+      store.close();
+
+      expect(
+        await sayMine(own, streetKeys.post, {
+          body: partsOf(`${registrationOf({ acao: "sou-eu" })}&mais=${"x".repeat(4096)}`, parts),
+        }),
+      ).toMatchObject({ status: 413, body: "Pedido grande demais." });
+    },
+  );
 });
 
 // Renaming Fulana, recorded on the invented street, from her page over HTTP, the secret fixed and the clock at `clock`.

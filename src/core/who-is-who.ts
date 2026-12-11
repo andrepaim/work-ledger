@@ -1,7 +1,8 @@
 import type { Appearance } from "./appearances.ts";
 import { everyone, type Someone } from "./everyone.ts";
-import { type Identifier, type People, personOf } from "./people.ts";
-import { type Books, type PeopleChange, suggest } from "./proposals.ts";
+import { ownSide } from "./ledger.ts";
+import { type Identifier, ownRecord, type People, personOf, sameIdentifier } from "./people.ts";
+import { type Asking, type Books, type Change, type PeopleChange, type Proposal, suggest } from "./proposals.ts";
 
 /**
  * The two rules by which who is who is proposed: an identifier shown together with a person's, and one name inside
@@ -58,6 +59,11 @@ const none: Readonly<Record<WhoIsWhoRule, number>> = { "shown-together": 0, "nam
  * come back. Nothing is recorded or joined here: the ledger, the bank and the people stay as they are. Confirming is
  * `decide`, which applies the changes, or refuses them when by then someone else holds an identifier, and then the
  * person rejects the proposal. Two people are never proposed as one: merging people is not built.
+ *
+ * The business's own record (`ownRecord`) is a person to both rules: an identifier its appearances carry, and the
+ * identifiers of an entry of nobody's whose name matches its own, are proposed for it as for anyone. What it holds is
+ * its own, so an appearance that carries one of its identifiers is never nobody's: it is never recorded as a new person
+ * nor given to another.
  */
 export function proposeWhoIsWho(
   books: Books,
@@ -133,6 +139,67 @@ export function renamingId(request: string): string {
 /** Whether `proposal` is the id of a rename of a person by hand, of the form `renamingId` gives. */
 export function isRenaming(proposal: string): boolean {
   return proposal.startsWith(renamed);
+}
+
+/** What the id of a proposal that says by hand that an entry is the business's own begins with. */
+const mine = "mine:";
+
+/** The id of the proposal saying an entry is the business's own under the request `request` makes: `mine:` and its id. */
+export function mineId(request: string): string {
+  return `${mine}${request}`;
+}
+
+/** Whether `proposal` is the id of a proposal saying by hand that an entry is the business's own, as `mineId` gives. */
+export function isMine(proposal: string): boolean {
+  return proposal.startsWith(mine);
+}
+
+/**
+ * The changes that give the business, as its own record (`ownRecord`), `identifiers` and, when it has no record yet, the
+ * name `name`: with no own record, one that records it under `ownSide` with that name and those identifiers in their
+ * order; with one, one that gives it each of `identifiers` it does not hold yet, in their order, its name staying as it
+ * is. None when it holds every one of them already.
+ */
+export function ownChanges(people: People, name: string, identifiers: readonly Identifier[]): readonly PeopleChange[] {
+  const own = ownRecord(people);
+  if (own === undefined) {
+    return [{ kind: "record-person", person: { id: ownSide, name, identifiers } }];
+  }
+  return identifiers
+    .filter((identifier) => !own.identifiers.some((held) => sameIdentifier(held, identifier)))
+    .map((identifier) => ({ kind: "add-identifier", person: ownSide, identifier }));
+}
+
+/**
+ * The correction that answers a question of who is who that would record a new person, `proposal`, with "this is me":
+ * in place of recording that person, the changes `ownChanges` gives for the person's name and identifiers, on `people`;
+ * none when they would change nothing, which `decide` refuses as a correction with no change. Nothing for any other
+ * proposal: one that is not of one change recording a person, or that records the business's own record itself.
+ */
+export function thisIsMe(proposal: Proposal, people: People): Extract<Asking, { action: "correct" }> | undefined {
+  const [first, ...rest] = proposal.changes;
+  if (first?.kind !== "record-person" || rest.length > 0 || first.person.id === ownSide) {
+    return undefined;
+  }
+  return { action: "correct", changes: ownChanges(people, first.person.name, first.person.identifiers) };
+}
+
+/** A change that gives the business's own record a name and identifiers, or one identifier, as `ownChanges` makes it. */
+export type OwnChange = Extract<PeopleChange, { readonly kind: "record-person" | "add-identifier" }>;
+
+/**
+ * Whether `changes` give the business's own record a name and identifiers and do nothing else: there is at least one,
+ * and each records the person `ownSide` or gives `ownSide` an identifier, as `ownChanges` makes them.
+ */
+export function givesOwn(changes: readonly Change[]): changes is readonly OwnChange[] {
+  return (
+    changes.length > 0 &&
+    changes.every(
+      (change) =>
+        (change.kind === "record-person" && change.person.id === ownSide) ||
+        (change.kind === "add-identifier" && change.person === ownSide),
+    )
+  );
 }
 
 /**
