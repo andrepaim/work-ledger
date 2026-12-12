@@ -18,6 +18,7 @@ import { openStore, type Store } from "../../src/store/store.ts";
 import type { Fonts } from "../../src/web/fonts.ts";
 import { bodyOf, type Running, serve } from "../../src/web/server.ts";
 import { fridayMessages } from "../connectors/wacli-support.ts";
+import { stageBooks } from "../core/agreement-support.ts";
 import { chatReading, fetchedFile } from "../core/conversation-support.ts";
 import { noticeBooks } from "../core/notice-support.ts";
 import { readFile } from "../core/reading-support.ts";
@@ -2671,6 +2672,161 @@ describe("accept-decide-nothing-else-writes: a payment told's address takes only
         status: 405,
       });
       expect((await ask(`${own}${toldAt}?${form}`, { headers: fromPage(own), body: [form] })).status).toBe(200);
+      expect(keptIn(store)).toBe(before);
+    },
+  );
+});
+
+/** The application serving the contractor's conversation, an amount settled for a stage on the 22nd. */
+async function agreeingServer() {
+  const store = openStore(":memory:");
+  store.change(() => ({ ok: true, value: { ...emptyRecords, ...stageBooks() } }));
+  const running = await serving(store, { secret, now: () => new Date(clock) });
+  return { store, own: `http://127.0.0.1:${new URL(running.url).port}` };
+}
+
+/** The address of the question of the stage settled. */
+const agreementAt = `/conferir/acordo/${codeOf(JSON.stringify(["2026-10-22", "m-20"]))}`;
+
+/** What the yes's form sends by default: the business pays the contractor R$ 6.000,00 for the kitchen. */
+const servicing = { quem: "voce", valor: "6.000,00", obra: "cozinha" } as const;
+
+/** A POST of the question's forms, by `acao`, with `fields`, `headers` or `body`, to the application at `own`. */
+const answerAgreement = (
+  own: string,
+  acao: string,
+  options: {
+    readonly fields?: Readonly<Record<string, string>>;
+    readonly headers?: Readonly<Record<string, string | undefined>>;
+    readonly body?: readonly (string | Buffer)[];
+  } = {},
+) =>
+  ask(`${own}${agreementAt}`, {
+    method: "POST",
+    headers: fromPage(own, options.headers),
+    body: options.body ?? [
+      new URLSearchParams({
+        pedido: "pedido-1",
+        chave: secret,
+        acao,
+        ...(acao === "confirmar" ? servicing : {}),
+        ...options.fields,
+      }).toString(),
+    ],
+  });
+
+describe("accept-agreement-told-answered: an agreement told is answered from its pane, written whole, once", () => {
+  it.each([
+    ["confirmar", "confirmed", 1],
+    ["recusar", "rejected", 0],
+  ])("takes the pane's %s at the server's clock, once, and goes back to Pedidos", async (acao, state, obligations) => {
+    const { store, own } = await agreeingServer();
+    const page = (await ask(`${own}${agreementAt}?tipo=pedidos`)).body;
+    const fields = { pedido: String(fieldIn(page, "pedido")), chave: String(fieldIn(page, "chave")) };
+
+    const answer = await answerAgreement(own, acao, { fields });
+    const kept = keptIn(store);
+    const again = await answerAgreement(own, acao, { fields });
+
+    expect([answer.status, answer.headers.location]).toEqual([
+      303,
+      `/conferir?tipo=pedidos&feito=${codeOf(`settled-amount:${fields.pedido}`)}`,
+    ]);
+    expect(store.read().proposals.map((each) => [each.state, each.decisions.map(({ at }) => at)])).toEqual([
+      [state, [clock]],
+    ]);
+    expect(store.read().ledger.obligations).toHaveLength(obligations);
+    expect([again.status, keptIn(store)]).toEqual([303, kept]);
+    expect((await ask(`${own}${agreementAt}`)).status).toBe(404);
+  });
+
+  it("answers a value that cannot be taken with 422, and one no longer asked with 409, writing nothing", async () => {
+    const { store, own } = await agreeingServer();
+    const before = keptIn(store);
+
+    const unreadable = await answerAgreement(own, "confirmar", { fields: { valor: "seis mil" } });
+    expect([unreadable.status, keptIn(store)]).toEqual([422, before]);
+    expect(unreadable.body).toContain('<p class="field-error" id="valor-erro">Escreva o valor como 1.234,56.</p>');
+
+    await answerAgreement(own, "confirmar");
+    const kept = keptIn(store);
+    const answer = await answerAgreement(own, "recusar", { fields: { pedido: "pedido-2" } });
+
+    expect([answer.status, keptIn(store)]).toEqual([409, kept]);
+    expect(answer.body).toContain(
+      '<p class="alert" role="alert">Isto mudou enquanto você olhava. Confira de novo.</p>',
+    );
+  });
+});
+
+describe("accept-decide-only-from-own-page: an answer to an agreement told is refused as a decision is, from anywhere but the application's own page", () => {
+  it.each(elsewhere)("refuses an answer with %s, reading and writing nothing", async (_what, headers) => {
+    const { store, own } = await agreeingServer();
+    store.close();
+
+    await refusedUnread(answerAgreement(own, "confirmar", { headers: headers(own) }));
+  });
+
+  it.each(otherChaves)("refuses an answer with %s, reading and writing nothing", async (_what, fields) => {
+    const { store, own } = await agreeingServer();
+    store.close();
+
+    await refusedUnread(answerAgreement(own, "confirmar", { fields }));
+  });
+
+  it.each(notForms)("refuses an answer of %s with 415, reading and writing nothing", async (_what, type) => {
+    const { store, own } = await agreeingServer();
+    store.close();
+
+    expect(await answerAgreement(own, "confirmar", { headers: { "content-type": type } })).toMatchObject({
+      status: 415,
+    });
+  });
+
+  it.each([
+    ["an answer of no button", { acao: "depois" }],
+    ["no request", { pedido: "" }],
+    ["who pays none of the choices", { quem: "ninguem" }],
+  ])("refuses an answer with %s with 400, reading and writing nothing", async (_what, fields) => {
+    const { store, own } = await agreeingServer();
+    store.close();
+
+    expect(await answerAgreement(own, "confirmar", { fields })).toMatchObject({
+      status: 400,
+      body: "Pedido malformado.",
+    });
+  });
+
+  it("writes the secret only in the hidden fields of the pane's two forms, never in an answer, or in the records", async () => {
+    const { store, own } = await agreeingServer();
+    const page = (await ask(`${own}${agreementAt}`)).body;
+
+    expect(page.split(secret).length - 1).toBe(2);
+    for (const [answer, status] of [
+      [await answerAgreement(own, "confirmar", { fields: { obra: "" } }), 422],
+      [await answerAgreement(own, "recusar"), 303],
+      [await answerAgreement(own, "confirmar", { fields: { pedido: "pedido-2" } }), 409],
+    ] as const) {
+      expect([answer.status, JSON.stringify(answer.headers).includes(secret)]).toEqual([status, false]);
+    }
+    expect(keptIn(store)).not.toContain(secret);
+  });
+});
+
+describe("accept-decide-nothing-else-writes: an agreement told's address takes only a POST of its forms", () => {
+  it.each(["PUT", "PATCH", "DELETE", "OPTIONS"])(
+    "refuses its form sent by %s with 405, and a GET carrying it writes nothing",
+    async (method) => {
+      const { store, own } = await agreeingServer();
+      const before = keptIn(store);
+      const form = new URLSearchParams({ pedido: "pedido-1", chave: secret, acao: "confirmar", ...servicing });
+
+      expect(await ask(`${own}${agreementAt}`, { method, headers: fromPage(own), body: [String(form)] })).toMatchObject(
+        { status: 405 },
+      );
+      expect((await ask(`${own}${agreementAt}?${form}`, { headers: fromPage(own), body: [String(form)] })).status).toBe(
+        200,
+      );
       expect(keptIn(store)).toBe(before);
     },
   );

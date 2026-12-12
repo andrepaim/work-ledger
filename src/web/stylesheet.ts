@@ -458,7 +458,8 @@ function home(): string {
  * kind, its question cut at two lines and its muted line, the one in the detail marked with the accent's edge and soft
  * fill, and tagged when left for later; in the detail the alert of a refused decision, the question, then each part
  * under its label, the "from → to" strip and the evidence, and the bar of answers kept at the foot of the pane as it
- * scrolls, the primary first and the quiet one at the far end, each as wide as it can on a phone; above the bar of a
+ * scrolls, the primary first and the quiet one at the far end, each as wide as it can on a phone, a form of its own in
+ * the bar, as an agreement told's no, laying its button out as one of the bar's; above the bar of a
  * receipt's item, the disclosure that corrects it, its summary a quiet control whose arrow turns down once open, and its
  * form a small sheet of labelled fields, one column on a phone and the amount beside the day from 720 px, a field that
  * cannot be taken edged and explained in the colour of what asks, the bar, while it is open, no longer kept at the foot
@@ -512,6 +513,7 @@ function review(): string {
   border-bottom-right-radius: var(--r-sheet);
 }
 .q-actions .btn.quiet { margin-left: auto; }
+.q-actions > form { display: contents; }
 .q-actions.none { font-size: 14px; color: var(--ink-2); }
 .done-line {
   display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-height: 48px; margin: 0 0 16px;

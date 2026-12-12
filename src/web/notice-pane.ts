@@ -116,8 +116,8 @@ function marked(words: string, excerpts: readonly string[]): string {
   return `${done}${rest}`;
 }
 
-/** Under a message of a notice, the link to the document its attachment was read as, when it was; nothing else. */
-function attachedLine({ document }: AskMessage): string {
+/** Under a message of an ask, the link to the document its attachment was read as, when it was; nothing else. */
+export function attachedLine({ document }: AskMessage): string {
   return document === undefined
     ? ""
     : `<p class="attached"><a href="${documentPath(document.hash)}">${labelOf(document)}</a></p>`;

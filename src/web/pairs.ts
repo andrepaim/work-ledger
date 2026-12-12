@@ -4,6 +4,7 @@ import { type Pair, pairs } from "../core/pairs.ts";
 import { type Waiting, waitingByKind } from "../core/waiting.ts";
 import type { Records } from "../store/rows.ts";
 import { addressCode, coded } from "./address-code.ts";
+import { agreementsToldOf } from "./agreements-told.ts";
 import { documentsOf } from "./documents.ts";
 import { toldOf } from "./notices.ts";
 import { reimbursementsOf } from "./reimbursements.ts";
@@ -40,13 +41,13 @@ function textOf({ record, candidate }: Pair): string {
 
 /**
  * How many decisions wait for the owner, in all and of each kind: the proposals that wait (`waitingByKind`), among the
- * payments the pairs of `records`, and among what the chat asks the reimbursements asked (`reimbursementsOf`) and the
- * payments told (`toldOf`).
+ * payments the pairs of `records`, and among what the chat asks the reimbursements asked (`reimbursementsOf`), the
+ * payments told (`toldOf`) and the agreements told (`agreementsToldOf`).
  */
 export function waitingOf(records: Records): Waiting {
   const waiting = waitingByKind(records.proposals);
   const paired = pairsOf(records).length;
-  const asked = reimbursementsOf(records).length + toldOf(records).length;
+  const asked = reimbursementsOf(records).length + toldOf(records).length + agreementsToldOf(records).length;
   return {
     ...waiting,
     total: waiting.total + paired + asked,

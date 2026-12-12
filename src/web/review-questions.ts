@@ -25,6 +25,7 @@ import { labelOf, readView } from "./document-pages.ts";
 import type { KeptDocument } from "./documents.ts";
 import { formatDay, formatReais } from "./format.ts";
 import { amount, escapeHtml, type Icon, icon } from "./markup.ts";
+import { personPath } from "./people-query.ts";
 
 // What each proposal of A conferir says, in the owner's words: its question, the muted line under it in the list, why
 // it is asked, what confirming would record and the evidence. Every text from the records, a job, a description, a name
@@ -107,6 +108,10 @@ export function questionWords(question: Question, kept: Kept): string {
       return reimbursementQuestion(question.obligation.amount, question.other?.name, owesIt(question.obligation));
     case "told":
       return toldQuestion(toldPaymentOf(question, kept)?.amount, question.allocations.length);
+    case "settled-amount":
+      return question.declined
+        ? agreementToldQuestion(question.obligation.amount, question.person?.name)
+        : `Registrar este combinado? ${agreedWords(question, true)}`;
     case "changes":
       return question.kind === "relinks" ? "Religar um pagamento ao banco?" : `Uma proposta com ${changes(question)}`;
   }
@@ -238,6 +243,9 @@ export function renamedWords(question: RenameQuestion): string {
 /** A question of an agreement by hand. */
 type AgreementQuestion = Extract<Question, { readonly as: "agreement" }>;
 
+/** What an agreement's words are told from: its obligation, and the person it is with, as recorded now, if they are. */
+type Agreed = Pick<AgreementQuestion, "obligation" | "person">;
+
 /** What the words of an agreement say of a person who is no longer recorded, in place of their name. */
 const goneWords = "pessoa que não está mais registrada";
 
@@ -247,7 +255,7 @@ const goneWords = "pessoa que não está mais registrada";
  * name as recorded now, or as `uma pessoa que não está mais registrada`; its first word capitalised when `opening` says
  * it opens a sentence.
  */
-export function agreedWords(question: AgreementQuestion, opening: boolean): string {
+export function agreedWords(question: Agreed, opening: boolean): string {
   const { obligation, person } = question;
   const out = obligation.debtor === ownSide;
   const start = (word: string) => (opening ? `${word.charAt(0).toUpperCase()}${word.slice(1)}` : word);
@@ -256,9 +264,37 @@ export function agreedWords(question: AgreementQuestion, opening: boolean): stri
   return `${said} ${reais(obligation.amount)}, em ${escapeHtml(obligation.job)}.`;
 }
 
-/** What an agreement by hand recorded, as text: `Combinado registrado: ` and what it records (`agreedWords`). */
-export function agreementRecordedWords(question: AgreementQuestion): string {
+/**
+ * What an agreement recorded, by hand or from what the chat told, as text: `Combinado registrado: ` and what it records
+ * (`agreedWords`).
+ */
+export function agreementRecordedWords(question: Agreed): string {
   return `Combinado registrado: ${agreedWords(question, false)}`;
+}
+
+/** A question of an amount agreed in the chat, stored. */
+type SettledAmountQuestion = Extract<Question, { readonly as: "settled-amount" }>;
+
+/**
+ * The question of an amount agreed in the chat, the one asked of it before any answer and the one it asks once undone
+ * after a no: `Combinado de R$ 6.000,00 com Joana?`, the other side by `name`, or as `uma pessoa que não está mais
+ * registrada` when there is none.
+ */
+export function agreementToldQuestion(value: Centavos, name: string | undefined): string {
+  return `Combinado de ${reais(value)} com ${name === undefined ? `uma ${goneWords}` : escapeHtml(name)}?`;
+}
+
+/** What the answers of an amount agreed in the chat say, yes and no. */
+export const agreementToldAnswers = { confirm: "Registrar o combinado", reject: "Não é um combinado" } as const;
+
+/**
+ * What the owner's no to an amount agreed in the chat recorded, as text, a sentence: `Não é um combinado: R$ 6.000,00
+ * com Joana.`, the person by their name as recorded now, or as `uma pessoa que não está mais registrada`.
+ */
+export function notAgreedWords(question: SettledAmountQuestion): string {
+  const { obligation, person } = question;
+  const who = person === undefined ? `uma ${goneWords}` : escapeHtml(person.name);
+  return `Não é um combinado: ${reais(obligation.amount)} com ${who}.`;
 }
 
 /** A question of a payment said of an agreement. */
@@ -382,9 +418,25 @@ export function answerWords(question: Question): Answers | undefined {
       return question.other === undefined ? { confirm: undefined, reject: "Dispensar" } : reimbursementAnswers;
     case "told":
       return toldAnswers(question.allocations.length);
+    case "settled-amount":
+      return settledAnswers(question);
     case "changes":
       return undefined;
   }
+}
+
+/**
+ * The answers of an amount agreed in the chat, stored and waiting again: those of an agreement by hand, `Sim,
+ * registrar` and `Não registrar`; only `Dispensar` when the person it is with is no longer recorded; and only `Não é um
+ * combinado` after a no, which chose neither who pays nor the job, so that nothing can be recorded from here.
+ */
+function settledAnswers(question: SettledAmountQuestion): Answers {
+  if (question.person === undefined) {
+    return { confirm: undefined, reject: "Dispensar" };
+  }
+  return question.declined
+    ? { confirm: undefined, reject: agreementToldAnswers.reject }
+    : { confirm: "Sim, registrar", reject: "Não registrar" };
 }
 
 /**
@@ -425,6 +477,8 @@ export function mutedWords(question: Question, kept: Kept): string {
       const payment = toldPaymentOf(question, kept);
       return toldLine(payment?.person?.name, payment?.day, 0);
     }
+    case "settled-amount":
+      return "combinado da conversa";
     case "changes":
       return changes(question);
   }
@@ -532,6 +586,11 @@ export function detailWords(question: Question, documents: readonly KeptDocument
           `<div class="to-line"><span>${toldRecordedWords(question, kept)}</span></div>${toldList(question, kept.ledger)}`,
         )
       );
+    case "settled-amount":
+      return (
+        section("Por que estou perguntando", `<p>${settledWhy(question)}</p>`) +
+        section("A proposta", settledLine(question))
+      );
     case "changes": {
       const listed = question.changes.map((change) => `<li>${changeWords[change.kind]}</li>`);
       return (
@@ -540,6 +599,39 @@ export function detailWords(question: Question, documents: readonly KeptDocument
       );
     }
   }
+}
+
+/**
+ * Why an amount agreed in the chat waits again: when the person it is with is no longer recorded, that the question
+ * should be dismissed; after a no, that nothing can be recorded from here; else, as an agreement by hand undone, that it
+ * was recorded and undone.
+ */
+function settledWhy(question: SettledAmountQuestion): string {
+  if (question.person === undefined) {
+    return why.agreedGone;
+  }
+  return question.declined ? why.settledDeclined : why.agreed;
+}
+
+/**
+ * What confirming an amount agreed in the chat would record: as an agreement by hand, what it records and its tag and
+ * job; after a no, the amount and the person with nothing chosen, and where an agreement is said by hand, a link to the
+ * person's page while they are recorded.
+ */
+function settledLine(question: SettledAmountQuestion): string {
+  const { obligation, person } = question;
+  if (!question.declined) {
+    return (
+      `<div class="to-line"><span>${agreedWords(question, true)}</span>` +
+      `<span class="m">${owedWords(question)} na obra ${escapeHtml(obligation.job)}</span></div>`
+    );
+  }
+  const where =
+    person === undefined
+      ? ""
+      : `<span class="m">Para registrar, use Novo combinado na <a href="${personPath(person)}">página de ` +
+        `${escapeHtml(person.name)}</a>.</span>`;
+  return `<div class="to-line"><span>${reais(obligation.amount)}, sem quem paga nem obra.</span>${where}</div>`;
 }
 
 /** What the buttons of a reimbursement asked say, yes and no. */
@@ -743,6 +835,9 @@ const why = {
   agreed: "Você registrou este combinado e depois desfez. Confirme para registrar de novo, ou recuse.",
   settled:
     "Você disse que este pagamento é deste combinado e depois desfez. Confirme para ligar de novo, ou recuse se não é.",
+  settledDeclined:
+    "Você disse que isto não é um combinado e depois desfez. Sem dizer quem paga e a obra, ele não pode ser " +
+    "registrado daqui: recuse de novo, ou registre o combinado na página da pessoa.",
   agreedGone:
     "Este combinado era com uma pessoa que foi retirada. Dispense a pergunta; se a pessoa voltar a ser registrada, " +
     "ela pode ser respondida.",
@@ -765,7 +860,7 @@ const why = {
  * What an agreement's obligation is to the business, as a person's page tags it: `A receber` when the person owes it,
  * `A pagar` when the business owes the person.
  */
-export function owedWords({ obligation }: Pick<AgreementQuestion, "obligation">): string {
+export function owedWords({ obligation }: Pick<Agreed, "obligation">): string {
   return obligation.debtor === ownSide ? "A pagar" : "A receber";
 }
 

@@ -6,6 +6,7 @@ import { dayIn, jobTimeZone } from "../core/days.ts";
 import { refused } from "../core/outcome.ts";
 import type { Store } from "../store/store.ts";
 import { agreed, agreementAnswer } from "./agreeing.ts";
+import { agreedTold, agreeingToldAnswer, agreeingToldAt, agreeingToldOf } from "./agreeing-told.ts";
 import { askedOf, decided, decisionAnswer, decisionAt } from "./decision.ts";
 import type { Fonts } from "./fonts.ts";
 import { bodyLimit, refusedUnread, tooLarge } from "./own-form.ts";
@@ -44,8 +45,8 @@ const plain = "text/plain; charset=utf-8";
 
 /**
  * Serves the records of `store` as `options.business` sees them, and the kept files `options.file` reads, on the
- * loopback address only, and takes the decisions of A conferir, the answers to the reimbursements asked and to the
- * payments told, the people registered and renamed from Pessoas, what
+ * loopback address only, and takes the decisions of A conferir, the answers to the reimbursements asked, to the
+ * payments told and to the agreements told, the people registered and renamed from Pessoas, what
  * was agreed with them and the payments said of their agreements, and the payments of documents said from their pages,
  * sent from its own pages. A `port` of 0 takes any free port; `url` says which.
  */
@@ -141,7 +142,8 @@ async function answerTo(
 /**
  * What takes the form of a POST to `path`, with the query `query`, at the instant `at`, if anything does: the answer to
  * the reimbursement asked whose code follows `/conferir/pedido/`, the payment told whose code follows
- * `/conferir/aviso/`, a decision on the proposal whose code follows
+ * `/conferir/aviso/`, the agreement told whose code follows `/conferir/acordo/`, a decision on the proposal whose code
+ * follows
  * `/conferir/`, the registration of the entry whose code follows `/pessoas/`, that it
  * is the business's own, the rename of the person it is, what was agreed with them or that a payment is of one of their agreements, as the form's
  * `acao` says, or the payment of the document whose hash follows
@@ -162,6 +164,19 @@ function takenAt(
       return form.ok
         ? reimbursingAnswer(
             store.change((records) => reimbursed(records, form.value)),
+            form.value,
+            view,
+          )
+        : form.refusal;
+    };
+  }
+  const agreement = agreeingToldAt(path);
+  if (agreement !== undefined) {
+    return (body) => {
+      const form = agreeingToldOf({ code: agreement, body }, view.keys.secret, at);
+      return form.ok
+        ? agreeingToldAnswer(
+            store.change((records) => agreedTold(records, form.value)),
             form.value,
             view,
           )

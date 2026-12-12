@@ -3,7 +3,10 @@ import { existsSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
+import { jobTimeZone } from "../../src/core/days.ts";
+import { daysIn, recordDay } from "../../src/core/kept-days.ts";
 import { inFile } from "../../src/extraction/chatgpt/file-keeper.ts";
+import { dayHash } from "../../src/store/day-hash.ts";
 import { openKeptStore } from "../../src/store/kept-store.ts";
 import { openStore } from "../../src/store/store.ts";
 import { kitchen } from "../connectors/wacli-support.ts";
@@ -86,7 +89,7 @@ describe("accept-read-days-command: npm run read:days reads the days the databas
         "using invented-model-a",
         "Reading what each day of the period asks, with the model...",
         "Of the 1 days of the period with messages, read: 1, with asks: reimbursement 1, payment-notice 1. Already read on what they say now: 0.",
-        "  Answers that were not what a day asks: none; refused by a check, read again only once the day changes: none.",
+        "  Answers that were not what a day asks: none; refused by a check, read again only once the day changes or when asked to: none.",
         "  Not read for now, to try again later: none. Not recorded: 0. Left for a later run: 0.",
       ],
       errors: [],
@@ -98,7 +101,7 @@ describe("accept-read-days-command: npm run read:days reads the days the databas
         "using invented-model-b",
         "Reading what each day of the period asks, with the model...",
         "Of the 1 days of the period with messages, read: 0, with asks: none. Already read on what they say now: 1.",
-        "  Answers that were not what a day asks: none; refused by a check, read again only once the day changes: none.",
+        "  Answers that were not what a day asks: none; refused by a check, read again only once the day changes or when asked to: none.",
         "  Not read for now, to try again later: none. Not recorded: 0. Left for a later run: 0.",
       ],
       errors: [],
@@ -116,6 +119,66 @@ describe("accept-read-days-command: npm run read:days reads the days the databas
     ]);
     expect(first.lines.join("\n")).not.toMatch(/brita|areia|800|empreiteiro|cliente|3EB0|@g\.us/i);
     expect(conversations.imports).toHaveLength(1);
+  });
+
+  it("accept-read-days-again: with --again reads again the Friday a check refused, saying so, and without it does not", async () => {
+    const folder = keptFriday();
+    const store = openStore(join(folder, "work-ledger.db"));
+    store.change((records) => {
+      const scope = {
+        source: "wacli",
+        conversation: kitchen,
+        from: "2026-01-09T03:00:00Z",
+        to: "2026-01-10T03:00:00Z",
+      } as const;
+      const [day] = daysIn(records.conversations, records.readings, scope, jobTimeZone);
+      if (day === undefined) {
+        throw new Error("no Friday");
+      }
+      const refusal = {
+        source: "wacli",
+        conversation: kitchen,
+        day: "2026-01-09",
+        hash: dayHash(day),
+        model: "invented-model-a",
+        at: "2026-01-10T12:00:00.000Z",
+        state: "failed",
+        problem: "ask-refused",
+        check: "amount-not-in-excerpt",
+        field: "asks[0].amount.value",
+      } as const;
+      const days = recordDay(records.days, refusal);
+      return days.ok ? { ok: true, value: { ...records, days: days.value } } : days;
+    });
+    store.close();
+    const environment = { WORK_LEDGER_DATA: folder, HOME: root };
+
+    const without = await ran([...friday, "--dry-run"], environment);
+    const asked = await ran([...friday, "--again", "--dry-run"], environment);
+
+    expect(without.lines.slice(-3)).toEqual([
+      "Of the 1 days of the period with messages, read: 0, with asks: none. Already read on what they say now: 1.",
+      "  Answers that were not what a day asks: none; refused by a check, read again only once the day changes or when asked to: none.",
+      "  Not read for now, to try again later: none. Not recorded: 0. Left for a later run: 0.",
+    ]);
+    expect(asked).toEqual({
+      status: 0,
+      lines: [
+        ...opening(folder),
+        "using invented-model-a",
+        "Reading what each day of the period asks, with the model...",
+        "Of the 1 days of the period with messages, read: 1, with asks: reimbursement 1, payment-notice 1. Already read on what they say now: 0.",
+        "  Answers that were not what a day asks: none; refused by a check, read again only once the day changes or when asked to: none.",
+        "  Not read for now, to try again later: none. Not recorded: 0. Left for a later run: 0.",
+        "  Read again as asked, a check having refused them on the same text: 1.",
+      ],
+      errors: [],
+    });
+    const kept = openStore(join(folder, "work-ledger.db"));
+    const { days } = kept.read();
+    kept.close();
+
+    expect(days.map((each) => [each.day, each.state])).toEqual([["2026-01-09", "read"]]);
   });
 
   it("reads no day of a conversation or a period the database holds no message of, saying so in counts", async () => {

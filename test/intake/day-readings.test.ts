@@ -94,6 +94,7 @@ const report = (fields: Partial<DayReadingReport>): DayReadingReport => ({
   notRecorded: 0,
   left: 0,
   stopped: undefined,
+  again: undefined,
   ...fields,
 });
 
@@ -474,6 +475,83 @@ const someOutcome = fc.constantFrom<Outcome<DayReading, DayProblem>>(
   problem({ problem: "ask-refused", check: "same-ask", field: "asks[1]" }),
   problem({ problem: "no-answer" }),
 );
+
+describe("accept-read-days-again: asked to, a run also reads again the days a check refused, and nothing read", () => {
+  /** The week read once: Monday and Tuesday refused by a check, Thursday read, Saturday's answer empty. */
+  async function readOnce(store: Store) {
+    const refusal = problem({ problem: "ask-refused", check: "amount-not-in-excerpt", field: "asks[0].amount.value" });
+    await readDays(store, scriptedConversationReader(refusal, refusal, read(), problem({ problem: "answer-empty" })));
+    return store.read().days;
+  }
+
+  it("reads again the days a check refused, besides those to read, each record replaced by the new reading", async () => {
+    const store = holding();
+    const first = await readOnce(store);
+    const reader = scriptedConversationReader(
+      read(mondayAsks()),
+      problem({ problem: "ask-refused", check: "same-ask", field: "asks[1]" }),
+      read(),
+    );
+
+    expect(await readDays(store, reader, { again: true })).toEqual({
+      ok: true,
+      value: report({
+        read: 2,
+        asks: { reimbursement: 1, "agreed-amount": 1 },
+        current: 1,
+        failed: { "ask-refused": 1 },
+        refused: { "same-ask": 1 },
+        again: 2,
+      }),
+    });
+    expect(askedDays(reader)).toEqual(["2026-01-12", "2026-01-13", "2026-01-17"]);
+    const [monday, , , saturday] = daysNow(store) as [Day, Day, Day, Day];
+    expect(store.read().days).toEqual([
+      readRecord(monday, mondayAsks()),
+      { ...first[1], check: "same-ask", field: "asks[1]" },
+      first[2],
+      readRecord(saturday),
+    ]);
+  });
+
+  it("without the flag reads no day a check refused, its record as it was, and counts nothing read again", async () => {
+    const store = holding();
+    const first = await readOnce(store);
+    const reader = scriptedConversationReader(read());
+
+    expect(await readDays(store, reader, { again: false })).toEqual({
+      ok: true,
+      value: report({ read: 1, current: 3 }),
+    });
+    expect(askedDays(reader)).toEqual(["2026-01-17"]);
+    expect(store.read().days.slice(0, 3)).toEqual(first.slice(0, 3));
+  });
+
+  it("never reads again a day read on the text it sends now, and with none refused counts none read again", async () => {
+    const store = holding();
+    await readDays(store, scriptedConversationReader(read(mondayAsks()), read()));
+    const kept = store.read().days;
+    const reader = scriptedConversationReader(read());
+
+    expect(await readDays(store, reader, { again: true })).toEqual({
+      ok: true,
+      value: report({ current: 4, again: 0 }),
+    });
+    expect(reader.asked).toEqual([]);
+    expect(store.read().days).toEqual(kept);
+  });
+
+  it("counts a refused day not read for now as not read, not as read again, and reads it the next time", async () => {
+    const store = holding();
+    await readOnce(store);
+    const reader = scriptedConversationReader(problem({ problem: "no-answer" }), read(), read());
+
+    expect(await readDays(store, reader, { again: true })).toEqual({
+      ok: true,
+      value: report({ read: 2, current: 1, notRead: { "no-answer": 1 }, again: 1 }),
+    });
+  });
+});
 
 describe("accept-days-read: for any conversation and reader, a second run reads only what the first left to read", () => {
   it("reads again, the second time, exactly the days whose answer failed in a way that may pass, and its counts add up", async () => {

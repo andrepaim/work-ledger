@@ -10,6 +10,7 @@ import { waitingItemsFor } from "../core/waiting.ts";
 import type { Records } from "../store/rows.ts";
 import { coded } from "./address-code.ts";
 import { jobAgreementsPart } from "./agreements.ts";
+import { agreementsToldOf, agreementToldCoded } from "./agreements-told.ts";
 import { documentAskedLine } from "./asked-lines.ts";
 import { type BankShown, bankSection, paidOf } from "./document-bank.ts";
 import { documentPage, documentsPage, movementLine, sendersOf } from "./document-pages.ts";
@@ -28,6 +29,7 @@ import { periodQueryOf } from "./period-query.ts";
 import { reimbursementCoded, reimbursementsOf } from "./reimbursements.ts";
 import { reviewPage } from "./review-page.ts";
 import {
+  agreementPlace,
   pairPlace,
   proposalCoded,
   reimbursementPlace,
@@ -157,6 +159,7 @@ function reviewOf(search: string, shown: Proposal | undefined) {
     pair: undefined,
     reimbursement: undefined,
     told: undefined,
+    agreement: undefined,
     done: reviewDoneOf(search),
     alert: undefined,
     correcting: undefined,
@@ -175,8 +178,9 @@ export function after(path: string, prefix: string): string | undefined {
 
 /**
  * A conferir showing what follows `/conferir/` in the address, `place`: a pair after `par/` (`pairAnswer`), a
- * reimbursement asked after `pedido/` (`reimbursementAnswer`), a payment told after `aviso/` (`toldAnswer`), and else a
- * proposal (`reviewAnswer`), each by its code, listing what `query` asks.
+ * reimbursement asked after `pedido/` (`reimbursementAnswer`), a payment told after `aviso/` (`toldAnswer`), an
+ * agreement told after `acordo/` (`agreementAnswer`), and else a proposal (`reviewAnswer`), each by its code, listing
+ * what `query` asks.
  */
 function reviewedAnswer(records: Records, view: View, frame: Frame, place: string, query: string): Response {
   const paired = after(place, pairPlace);
@@ -186,6 +190,10 @@ function reviewedAnswer(records: Records, view: View, frame: Frame, place: strin
   const asked = after(place, reimbursementPlace);
   if (asked !== undefined) {
     return reimbursementAnswer(records, view, frame, asked, query);
+  }
+  const agreed = after(place, agreementPlace);
+  if (agreed !== undefined) {
+    return agreementAnswer(records, view, frame, agreed, query);
   }
   const told = after(place, toldPlace);
   return told === undefined
@@ -235,6 +243,21 @@ function toldAnswer(records: Records, view: View, frame: Frame, code: string, qu
   return told === undefined
     ? notFound(frame)
     : page(frame, reviewPage(records, { ...reviewOf(query, undefined), told }, view.keys));
+}
+
+/**
+ * A conferir showing the first agreement told (`agreementsToldOf`) whose code is `code`, listing what `query` asks, its
+ * form holding the amount told; not found when none has that code now, as when it was answered or is no agreement told
+ * any more.
+ */
+function agreementAnswer(records: Records, view: View, frame: Frame, code: string, query: string): Response {
+  const told = agreementToldCoded(agreementsToldOf(records), code);
+  return told === undefined
+    ? notFound(frame)
+    : page(
+        frame,
+        reviewPage(records, { ...reviewOf(query, undefined), agreement: { told, agreeing: undefined } }, view.keys),
+      );
 }
 
 /**

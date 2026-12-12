@@ -144,7 +144,7 @@ scripted stand-in for OpenAI, which reads two asks in that day, on the invented 
 folder `WORK_LEDGER_DATA` names. Only the owner can run it for real: it
 is not one of the checks.
 
-`npm run read:days -- --conversation <id> --from <day> --to <day> [--model <slug>] [--dry-run]` reads what each day of
+`npm run read:days -- --conversation <id> --from <day> --to <day> [--model <slug>] [--again] [--dry-run]` reads what each day of
 a conversation's period asks from what the database `work-ledger.db` of the data folder (below) already holds, the
 messages the imports kept and the documents read, reaching neither wacli nor the files, with the model on your own
 ChatGPT plan, on the sign-in `npm run sign-in` kept, as `npm run import` does, and keeps what it read, refusing a data
@@ -152,11 +152,13 @@ folder as `npm run import` does. A day is one of the business's, in São Paulo, 
 is sent as its messages with up to five before it as context, and kept under the SHA-256 of what was sent, so a day is
 read again only when that text changed, a message of it or of its context changed, went missing or came, or a
 document of it was read since, or when its answer failed in a way that may not come again; one a check refused is not
-read again until its text changes. A day kept as read is checked again against what it sends now, and a day whose
+read again until its text changes, unless `--again` asks for it, since the checks and the instructions change between
+versions: it then reads again, too, every day of the period whose answer a check refused, and still not a day read on
+what it sends now. A day kept as read is checked again against what it sends now, and a day whose
 kept asks no longer pass the checks makes it read nothing and say which day, check and field. It prints, in counts
 only, the days of the period with messages, those read now with their asks by kind, those already read on what they
 say now, the answers that were not what a day asks by problem, those a check refused by check, those not read for now,
-not recorded and left for later, and why it stopped, when it did: never a name, amount, text, id or hash, only the path
+not recorded and left for later, with `--again` how many it read again for that reason, and why it stopped, when it did: never a name, amount, text, id or hash, only the path
 of the database. It exits non-zero when it was refused, reading nothing, or the reading stopped part-way, as when no
 sign-in is kept or the model cannot be used; Ctrl-C stops it before the
 next day it would read, and what was read is kept. `--dry-run` reads with the scripted stand-in for OpenAI, which reads

@@ -127,6 +127,7 @@ export function reimbursingAnswer(
     pair: undefined,
     reimbursement: reimbursementCoded(reimbursementsOf(records), asked.code),
     told: undefined,
+    agreement: undefined,
     done: undefined,
     alert: changedMeanwhile,
     correcting: undefined,

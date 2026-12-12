@@ -73,14 +73,18 @@ function stoppedReading(stopped: AttachmentReadingReport["stopped"]): readonly s
 /**
  * What reading the days of a period came to, in counts only: the days with messages, those read now with their asks by
  * kind, those already read on what they say now, the answers that were not what a day asks, by problem, and of them
- * those a check refused, by check, the days not read for now, those not recorded, those left for a later run, and why
- * the reading stopped, when it did.
+ * those a check refused, by check, the days not read for now, those not recorded, those left for a later run, when the
+ * run was asked to read again the days a check refused how many it read again for that reason, and why the reading
+ * stopped, when it did.
  */
 export function dayLines(report: DayReadingReport): readonly string[] {
   return [
     `Of the ${report.days} days of the period with messages, read: ${report.read}, with asks: ${tally(report.asks)}. Already read on what they say now: ${report.current}.`,
-    `  Answers that were not what a day asks: ${tally(report.failed)}; refused by a check, read again only once the day changes: ${tally(report.refused)}.`,
+    `  Answers that were not what a day asks: ${tally(report.failed)}; refused by a check, read again only once the day changes or when asked to: ${tally(report.refused)}.`,
     `  Not read for now, to try again later: ${tally(report.notRead)}. Not recorded: ${report.notRecorded}. Left for a later run: ${report.left}.`,
+    ...(report.again === undefined
+      ? []
+      : [`  Read again as asked, a check having refused them on the same text: ${report.again}.`]),
     ...stoppedDays(report.stopped),
   ];
 }

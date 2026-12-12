@@ -1,3 +1,4 @@
+import type { AgreementTold } from "../core/agreement-asks.ts";
 import type { Appearance } from "../core/appearances.ts";
 import { appearancesOf } from "../core/appearances.ts";
 import { itemChanges, knownJobs } from "../core/item-corrections.ts";
@@ -16,6 +17,9 @@ import { type Decision, decisionOf, type Question, questionOf, waitingQuestions 
 import { type WaitingKind, waitingKinds } from "../core/waiting.ts";
 import { isRenaming, thisIsMe } from "../core/who-is-who.ts";
 import type { Records } from "../store/rows.ts";
+import type { Agreeing } from "./agreement-fields.ts";
+import { agreementToldDetail, agreementToldLine, agreementToldQuestionOf } from "./agreement-told-pane.ts";
+import { agreementsToldOf, agreementToldCode } from "./agreements-told.ts";
 import { itemAskedLine } from "./asked-lines.ts";
 import type { Correcting } from "./correction-fields.ts";
 import { correctionInside, correctionLines } from "./correction-form.ts";
@@ -32,6 +36,7 @@ import { pairCode, pairsOf } from "./pairs.ts";
 import { askedLine, askedQuestion, reimbursementDetail } from "./reimbursement-pane.ts";
 import { reimbursementCode, reimbursementsOf } from "./reimbursements.ts";
 import {
+  agreementAddress,
   pairAddress,
   proposalCode,
   proposalCoded,
@@ -48,6 +53,7 @@ import {
   itemsWords,
   kindIcons,
   mutedWords,
+  notAgreedWords,
   ownAsked,
   ownedList,
   ownedQuestion,
@@ -111,8 +117,9 @@ export type FormAction =
 
 /**
  * What a page of A conferir shows of `records`: what it lists, a kind of decision that waits, every kind that waits, or
- * what was decided; the proposal, the pair, the reimbursement asked or the payment told in the detail, when one is asked
- * for, else the first of the list; the code
+ * what was decided; the proposal, the pair, the reimbursement asked, the payment told or the agreement told in the
+ * detail, when one is asked for, else the first of the list, an agreement told with what was chosen and typed in its
+ * form when it could not be taken; the code
  * of the proposal the address says was just decided, if any; a line that tells why a decision on what is shown, or an
  * answer that cannot be taken any more, was refused, if one was; and, when a correction of the proposal shown could not
  * be taken, what was typed in its form and which of its fields cannot be taken.
@@ -123,6 +130,7 @@ export type Review = {
   readonly pair: Pair | undefined;
   readonly reimbursement: ReimbursementAsk | undefined;
   readonly told: PaymentTold | undefined;
+  readonly agreement: { readonly told: AgreementTold; readonly agreeing: Agreeing | undefined } | undefined;
   readonly done: string | undefined;
   readonly alert: string | undefined;
   readonly correcting: Correcting | undefined;
@@ -130,20 +138,21 @@ export type Review = {
 
 /**
  * What the list holds: a proposal, with what it asks and the muted line under it; a pair (`pairs`); a reimbursement
- * asked in the chat (`reimbursementsOf`); or a payment told in the chat (`toldOf`).
+ * asked in the chat (`reimbursementsOf`); a payment told in the chat (`toldOf`); or an agreement told in the chat
+ * (`agreementsToldOf`).
  */
 type Listed =
   | { readonly of: "proposal"; readonly proposal: Proposal; readonly question: Question; readonly muted: string }
   | { readonly of: "pair"; readonly pair: Pair }
   | { readonly of: "reimbursement"; readonly asked: ReimbursementAsk }
-  | { readonly of: "told"; readonly told: PaymentTold };
+  | { readonly of: "told"; readonly told: PaymentTold }
+  | { readonly of: "agreement"; readonly told: AgreementTold };
 
-/** What the detail shows: a proposal, a pair, a reimbursement asked or a payment told; what the list holds is one. */
-type Detailed =
-  | { readonly of: "proposal"; readonly proposal: Proposal }
-  | { readonly of: "pair"; readonly pair: Pair }
-  | { readonly of: "reimbursement"; readonly asked: ReimbursementAsk }
-  | { readonly of: "told"; readonly told: PaymentTold };
+/**
+ * What the detail shows: a proposal, a pair, a reimbursement asked, a payment told or an agreement told; what the list
+ * holds is one.
+ */
+type Detailed = Exclude<Listed, { readonly of: "proposal" }> | { readonly of: "proposal"; readonly proposal: Proposal };
 
 /**
  * A conferir for `records`, listing the proposals that wait of the kind asked for, or of every kind, in the order they
@@ -204,9 +213,10 @@ export function reviewPage(records: Records, review: Review, keys: FormKeys): Pa
 }
 
 /**
- * What the chat asks of `records`, as the list holds it: the reimbursements asked (`reimbursementsOf`) and the payments
- * told (`toldOf`), each in their order, merged by the day that says them, the newest first, a reimbursement asked before
- * a payment told of the same day.
+ * What the chat asks of `records`, as the list holds it: the reimbursements asked (`reimbursementsOf`), the payments
+ * told (`toldOf`) and the agreements told (`agreementsToldOf`), each in their order, merged by the day that says them,
+ * the newest first, of the same day a reimbursement asked before a payment told, and a payment told before an agreement
+ * told.
  */
 function chatAsks(records: Records): readonly Listed[] {
   const asked = reimbursementsOf(records).map((each) => ({
@@ -214,7 +224,11 @@ function chatAsks(records: Records): readonly Listed[] {
     listed: { of: "reimbursement", asked: each } as const,
   }));
   const told = toldOf(records).map((each) => ({ day: each.day, listed: { of: "told", told: each } as const }));
-  return [...asked, ...told]
+  const agreed = agreementsToldOf(records).map((each) => ({
+    day: each.day,
+    listed: { of: "agreement", told: each } as const,
+  }));
+  return [...asked, ...told, ...agreed]
     .toSorted((left, right) => right.day.localeCompare(left.day))
     .map(({ listed }): Listed => listed);
 }
@@ -245,21 +259,26 @@ function listedOf(
   }
 }
 
-/** Whether `review` asks for something in the detail, a proposal, a pair, a reimbursement asked or a payment told. */
+/**
+ * Whether `review` asks for something in the detail, a proposal, a pair, a reimbursement asked, a payment told or an
+ * agreement told.
+ */
 function askedFor(review: Review): boolean {
   return (
     review.shown !== undefined ||
     review.pair !== undefined ||
     review.reimbursement !== undefined ||
-    review.told !== undefined
+    review.told !== undefined ||
+    review.agreement !== undefined
   );
 }
 
 /**
  * What the detail shows: the pair asked for, else the reimbursement asked for, else the payment told asked for, else
- * the proposal asked for, else `first`, the first of the list.
+ * the agreement told asked for, else the proposal asked for, else `first`, the first of the list.
  */
-function detailedOf({ shown, pair, reimbursement, told }: Review, first: Listed | undefined): Detailed | undefined {
+function detailedOf(review: Review, first: Listed | undefined): Detailed | undefined {
+  const { shown, pair, reimbursement, told, agreement } = review;
   if (pair !== undefined) {
     return { of: "pair", pair };
   }
@@ -269,13 +288,17 @@ function detailedOf({ shown, pair, reimbursement, told }: Review, first: Listed 
   if (told !== undefined) {
     return { of: "told", told };
   }
+  if (agreement !== undefined) {
+    return { of: "agreement", told: agreement.told };
+  }
   return shown === undefined ? first : { of: "proposal", proposal: shown };
 }
 
 /**
  * The detail of what the list holds: of a pair, its pane (`pairDetail`); of a reimbursement asked, its pane
- * (`reimbursementDetail`); of a payment told, its pane (`toldDetail`); of a proposal, its detail. The alert of
- * `review` is said in it only when the detail is what was asked for.
+ * (`reimbursementDetail`); of a payment told, its pane (`toldDetail`); of an agreement told, its pane
+ * (`agreementToldDetail`), its form holding what `review` says was chosen and typed when it is the one asked for; of a
+ * proposal, its detail. The alert of `review` is said in it only when the detail is what was asked for.
  */
 function detailOf(
   records: Records,
@@ -293,6 +316,15 @@ function detailOf(
   }
   if (detailed.of === "told") {
     return toldDetail(records, detailed.told, keys, asked ? review.alert : undefined);
+  }
+  if (detailed.of === "agreement") {
+    return agreementToldDetail(
+      records,
+      detailed.told,
+      keys,
+      asked ? review.alert : undefined,
+      review.agreement?.agreeing,
+    );
   }
   return detail(records, appearances, detailed.proposal, { ...review, alert: asked ? review.alert : undefined }, keys);
 }
@@ -359,12 +391,16 @@ const later = '<span class="tag">deixada para depois</span>';
  * once confirmed, for a payment of a document what it recorded (`paidWords`), as `records` keep its movement, for a
  * rename by hand what it changed (`renamedWords`), for an agreement by hand what it recorded (`agreementRecordedWords`),
  * for a payment said of an agreement what it put towards it (`settlementRecordedWords`), for a reimbursement asked
- * what it recorded (`reimbursementRecordedWords`) and for a payment told what it put the payment towards
- * (`toldRecordedWords`); else its question.
+ * what it recorded (`reimbursementRecordedWords`), for a payment told what it put the payment towards
+ * (`toldRecordedWords`) and for an amount agreed in the chat what it recorded (`agreementRecordedWords`); once
+ * rejected, for an amount agreed in the chat, that it is no agreement (`notAgreedWords`); else its question.
  */
 function headingOf(records: Records, proposal: Proposal, question: Question): string {
   if (ownedQuestion(question, proposal.state === "confirmed")) {
     return ownedRecordedWords(question);
+  }
+  if (proposal.state === "rejected" && question.as === "settled-amount") {
+    return notAgreedWords(question);
   }
   if (proposal.state !== "confirmed") {
     return questionWords(question, records);
@@ -375,6 +411,7 @@ function headingOf(records: Records, proposal: Proposal, question: Question): st
     case "rename":
       return renamedWords(question);
     case "agreement":
+    case "settled-amount":
       return agreementRecordedWords(question);
     case "settlement":
       return settlementRecordedWords(question, records);
@@ -432,6 +469,16 @@ function rowParts(
       const { told } = listed;
       return [toldAddress(filter, toldCode(told)), "asks", toldQuestionOf(told), toldLineOf(told), ""];
     }
+    case "agreement": {
+      const { told } = listed;
+      return [
+        agreementAddress(filter, agreementToldCode(told)),
+        "asks",
+        agreementToldQuestionOf(told),
+        agreementToldLine(told),
+        "",
+      ];
+    }
     case "proposal":
       return [
         reviewAddress(filter, proposalCode(listed.proposal)),
@@ -445,7 +492,7 @@ function rowParts(
 
 /**
  * Whether `listed` is what `detailed` is: the same proposal, by its id, the same pair, by its code, the same
- * reimbursement asked, by its code, or the same payment told, by its code.
+ * reimbursement asked, by its code, the same payment told, by its code, or the same agreement told, by its code.
  */
 function sameListed(listed: Listed, detailed: Detailed | undefined): boolean {
   switch (listed.of) {
@@ -455,6 +502,8 @@ function sameListed(listed: Listed, detailed: Detailed | undefined): boolean {
       return detailed?.of === "reimbursement" && reimbursementCode(detailed.asked) === reimbursementCode(listed.asked);
     case "told":
       return detailed?.of === "told" && toldCode(detailed.told) === toldCode(listed.told);
+    case "agreement":
+      return detailed?.of === "agreement" && agreementToldCode(detailed.told) === agreementToldCode(listed.told);
     case "proposal":
       return detailed?.of === "proposal" && detailed.proposal.id === listed.proposal.id;
   }
@@ -697,7 +746,10 @@ function doneLine(records: Records, appearances: readonly Appearance[], review: 
   }
   const undo = whyNotUndone(records, proposal, question) === undefined ? undoForm(proposal, review.filter, keys) : "";
   const asked =
-    question.as === "new-person" || question.as === "mine" || question.as === "identifiers"
+    question.as === "new-person" ||
+    question.as === "mine" ||
+    question.as === "identifiers" ||
+    (question.as === "settled-amount" && last.action === "reject")
       ? questionWords(question, records)
       : headingOf(records, proposal, question);
   return (
@@ -719,6 +771,9 @@ const settlementDone = {
 /** What the line of what was just decided says of the owner's yes and no to a reimbursement asked in the chat. */
 const reimbursementDone = { confirm: "Reembolso registrado.", reject: "Anotado: não é reembolso." } as const;
 
+/** What the line of what was just decided says of the owner's yes and no to an amount agreed in the chat. */
+const settledAmountDone = { confirm: "Combinado registrado.", reject: "Anotado: não é um combinado." } as const;
+
 /** What the line of what was just decided says of the owner's no to a payment told in the chat. */
 const toldDeclined = "Anotado: não foi isso.";
 
@@ -732,7 +787,9 @@ const ownedDone = "Anotado: é você.";
  * owner's own claim that records are the business's (`correctedDone`); for a payment of a document, `Pagamento
  * registrado.` or `Anotado: não é o pagamento.`; for a payment said of an agreement, `Pagamento ligado ao combinado.` or `Anotado: não é deste
  * combinado.`; for a reimbursement asked, `Reembolso registrado.` or `Anotado: não é reembolso.`; for a payment told,
- * `Pagamento ligado a 3 itens.` or `Anotado: não foi isso.`; and else `Decidido: ` and the words of the button that decision is, ending in one full stop. Nothing for
+ * `Pagamento ligado a 3 itens.` or `Anotado: não foi isso.`; for an amount agreed in the chat, `Combinado registrado.`
+ * or `Anotado: não é um combinado.`; and else `Decidido: ` and the words of the button that decision is, ending in one
+ * full stop. Nothing for
  * a decision no button of this screen records: confirming a question that has no confirmation, or correcting any other
  * question.
  */
@@ -754,8 +811,8 @@ function doneWords(action: Exclude<Action, "undo">, answers: Answers, question: 
 
 /**
  * What the line of what was just decided says of the owner's yes or no, `action`, to a question whose answers have
- * words of their own: a payment of a document, a payment said of an agreement, a reimbursement asked and a payment told;
- * nothing for any other.
+ * words of their own: a payment of a document, a payment said of an agreement, a reimbursement asked, a payment told and
+ * an amount agreed in the chat; nothing for any other.
  */
 function answeredDone(action: "confirm" | "reject", question: Question): string | undefined {
   switch (question.as) {
@@ -767,6 +824,8 @@ function answeredDone(action: "confirm" | "reject", question: Question): string 
       return reimbursementDone[action];
     case "told":
       return action === "confirm" ? `Pagamento ligado a ${itemsWords(question.allocations.length)}.` : toldDeclined;
+    case "settled-amount":
+      return settledAmountDone[action];
     default:
       return undefined;
   }

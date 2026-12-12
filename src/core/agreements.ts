@@ -49,15 +49,22 @@ export function isAgreement(proposal: string): boolean {
   return proposal.startsWith(agreed);
 }
 
+/** The id of the obligation an agreement under the request `request` records: `agreement:` and the request's id. */
+export function agreementObligationId(request: string): string {
+  return `agreement:${request}`;
+}
+
 /**
- * The obligation an agreement records: under `agreement:` and the request's id; when the person pays, the person owes
- * the business's own side for the contract; when the business pays, its own side owes the person for a service.
+ * The obligation an agreement records: under `agreementObligationId` of the request; when the person pays, the person
+ * owes the business's own side for the contract; when the business pays, its own side owes the person for a service.
  */
-export function agreedObligation(agreement: Agreement): Obligation {
+export function agreedObligation(
+  agreement: Pick<Agreement, "person" | "payer" | "amount" | "job" | "request">,
+): Obligation {
   const { person, payer, amount, job, request } = agreement;
   const pays = payer === "person";
   return {
-    id: `agreement:${request}`,
+    id: agreementObligationId(request),
     debtor: pays ? person.id : ownSide,
     creditor: pays ? ownSide : person.id,
     amount,

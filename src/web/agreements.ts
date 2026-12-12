@@ -1,4 +1,4 @@
-import { agreementsWith, maySettle, settlementProposalOf } from "../core/agreements.ts";
+import { agreementsWith, maySettle, type Payer, settlementProposalOf } from "../core/agreements.ts";
 import { jobTimeZone } from "../core/days.ts";
 import { paidDocuments, paymentDay } from "../core/document-payments.ts";
 import { knownJobs } from "../core/item-corrections.ts";
@@ -8,7 +8,15 @@ import type { Person } from "../core/people.ts";
 import { waits } from "../core/waiting.ts";
 import type { Records } from "../store/rows.ts";
 import { addressCode } from "./address-code.ts";
-import { type Agreeing, agreeAction, payerField, payerValues, settleAction, settleFields } from "./agreement-fields.ts";
+import {
+  type Agreeing,
+  type AgreementField,
+  agreeAction,
+  payerField,
+  payerValues,
+  settleAction,
+  settleFields,
+} from "./agreement-fields.ts";
 import { correctionField, jobList } from "./correction-form.ts";
 import { paidDocumentName } from "./document-pages.ts";
 import { type FormKeys, hiddenField, requestFields } from "./form-fields.ts";
@@ -193,35 +201,49 @@ function settleChoice(
   );
 }
 
-/** What each choice of who pays says beside its button, in the order the form draws them. */
-const payerLabels = [
-  ["person", "Esta pessoa paga a você"],
-  ["own-side", "Você paga a esta pessoa"],
-] as const;
+/** What each choice of who pays says beside its button on a person's page. */
+const payerLabels: Readonly<Record<Payer, string>> = {
+  person: "Esta pessoa paga a você",
+  "own-side": "Você paga a esta pessoa",
+};
 
 /**
  * The disclosure `Novo combinado`, in the shared look of a disclosure, open when `agreeing` says what was typed, holding
- * the form sent to `path` with the hidden fields of every form: who pays, two required choices in a group under its
- * legend, neither chosen at first; the amount and the job, side by side where there is room, as the correction of an
- * item draws them, the job offering the jobs known (`knownJobs`); each holding what was chosen and typed, and each that
- * cannot be taken marked, with the line that says why under it; and the primary button, which sends `acao=combinar`.
+ * the form sent to `path` with the hidden fields of every form, its fields (`agreementFields`) and the primary button,
+ * which sends `acao=combinar`.
  */
 function agreeForm(records: Records, path: string, keys: FormKeys, agreeing: Agreeing | undefined): string {
   const typed = agreeing?.typed ?? { payer: undefined, amount: "", job: "" };
-  const faulty = (field: "payer" | "amount" | "job") => agreeing?.faults.includes(field) ?? false;
-  const fault = faulty("payer") ? ' aria-invalid="true" aria-describedby="quem-erro"' : "";
-  const choices = payerLabels.map(
-    ([payer, label]) =>
-      `<label class="choice"><input type="radio" name="${payerField}" value="${payerValues[payer]}" required` +
-      `${typed.payer === payer ? " checked" : ""}>${label}</label>`,
-  );
-  const line = faulty("payer") ? '<p class="field-error" id="quem-erro">Escolha quem paga.</p>' : "";
   return (
     `<details class="disclosure agree"${agreeing === undefined ? "" : " open"}><summary>${icon("right")}` +
     `Novo combinado</summary><form class="disclosed agree-form" method="post" action="${path}">${requestFields(keys)}` +
-    `<fieldset class="choices" role="radiogroup"${fault}><legend>Quem paga</legend>${choices.join("")}${line}` +
-    `</fieldset><div class="pair">${correctionField("amount", typed.amount, faulty("amount"))}` +
-    `${correctionField("job", typed.job, faulty("job"), jobList(knownJobs(records.ledger, records.proposals)))}</div>` +
+    `${agreementFields(records, { typed, faults: agreeing?.faults ?? [] }, payerLabels)}` +
     `<button class="btn primary" name="acao" value="${agreeAction}">Registrar o combinado</button></form></details>`
   );
 }
+
+/**
+ * The fields of a form that says an agreement, holding what `agreeing` says was chosen and typed: who pays, two required
+ * choices in a group under its legend, each saying what `labels` gives it, the one chosen checked, none at first; the
+ * amount and the job, side by side where there is room, as the correction of an item draws them, the job offering the
+ * jobs known (`knownJobs`); each that cannot be taken marked, with the line that says why under it.
+ */
+export function agreementFields(records: Records, agreeing: Agreeing, labels: Readonly<Record<Payer, string>>): string {
+  const { typed, faults } = agreeing;
+  const faulty = (field: AgreementField) => faults.includes(field);
+  const fault = faulty("payer") ? ' aria-invalid="true" aria-describedby="quem-erro"' : "";
+  const choices = payers.map(
+    (payer) =>
+      `<label class="choice"><input type="radio" name="${payerField}" value="${payerValues[payer]}" required` +
+      `${typed.payer === payer ? " checked" : ""}>${labels[payer]}</label>`,
+  );
+  const line = faulty("payer") ? '<p class="field-error" id="quem-erro">Escolha quem paga.</p>' : "";
+  return (
+    `<fieldset class="choices" role="radiogroup"${fault}><legend>Quem paga</legend>${choices.join("")}${line}` +
+    `</fieldset><div class="pair">${correctionField("amount", typed.amount, faulty("amount"))}` +
+    `${correctionField("job", typed.job, faulty("job"), jobList(knownJobs(records.ledger, records.proposals)))}</div>`
+  );
+}
+
+/** Who may pay in an agreement, in the order the form draws the choices. */
+const payers = ["person", "own-side"] as const satisfies readonly Payer[];

@@ -74,6 +74,7 @@ const reports: ConversationRunReports = {
     notRecorded: 0,
     left: 1,
     stopped: undefined,
+    again: undefined,
   },
 };
 
@@ -94,7 +95,7 @@ const readLines = [
 ];
 const dayLines = [
   "Of the 9 days of the period with messages, read: 3, with asks: reimbursement 2, payment-notice 1. Already read on what they say now: 1.",
-  "  Answers that were not what a day asks: answer-empty 1, ask-refused 2; refused by a check, read again only once the day changes: same-ask 1, excerpt-not-in-message 1.",
+  "  Answers that were not what a day asks: answer-empty 1, ask-refused 2; refused by a check, read again only once the day changes or when asked to: same-ask 1, excerpt-not-in-message 1.",
   "  Not read for now, to try again later: no-answer 1. Not recorded: 0. Left for a later run: 1.",
 ];
 const proposeLines = [
@@ -300,7 +301,7 @@ describe("accept-run-steps-in-order: each step of a run is reported as it ends, 
       ...whoLines,
       "Reading what each day of the period asks, with the model...",
       "Of the 9 days of the period with messages, read: 3, with asks: none. Already read on what they say now: 1.",
-      "  Answers that were not what a day asks: none; refused by a check, read again only once the day changes: none.",
+      "  Answers that were not what a day asks: none; refused by a check, read again only once the day changes or when asked to: none.",
       "  Not read for now, to try again later: none. Not recorded: 0. Left for a later run: 1.",
       "  Stopped: the model cannot be used now (not-entitled). What was read is kept, and a later run reads the rest.",
     ]);
@@ -404,6 +405,21 @@ describe("accept-run-stops-at-refusal: the end of a run names the step that stop
 describe("accept-read-days-command: npm run read:days says what its reading of days came to, or why it read nothing", () => {
   it("says what the reading came to as a run says it", () => {
     expect(readDaysLines(accepted(reports.days))).toEqual(dayLines);
+  });
+
+  it("accept-read-days-again: says how many days it read again as asked, a check having refused them, only when asked", () => {
+    const again = (count: number) => readDaysLines(accepted({ ...reports.days, again: count }));
+    const told = (count: number) => [
+      ...dayLines,
+      `  Read again as asked, a check having refused them on the same text: ${count}.`,
+    ];
+
+    expect(again(2)).toEqual(told(2));
+    expect(again(0)).toEqual(told(0));
+    expect(readDaysLines(accepted({ ...reports.days, again: 1, stopped: "cancelled" })).slice(3)).toEqual([
+      "  Read again as asked, a check having refused them on the same text: 1.",
+      "  Interrupted. What was read is kept, and a later run reads the rest.",
+    ]);
   });
 
   it.each<[string, Parameters<typeof readDaysLines>[0], string]>([

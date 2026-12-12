@@ -115,6 +115,7 @@ export function tellingAnswer(outcome: Outcome<Records, NotTold>, asked: Telling
     pair: undefined,
     reimbursement: undefined,
     told: toldCoded(toldOf(records), asked.code),
+    agreement: undefined,
     done: undefined,
     alert: changedMeanwhile,
     correcting: undefined,

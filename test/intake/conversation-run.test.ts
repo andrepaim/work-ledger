@@ -236,6 +236,7 @@ const daysReport = (fields: Partial<ConversationRunReports["days"]> = {}) => ({
   notRecorded: 0,
   left: 0,
   stopped: undefined,
+  again: undefined,
   ...fields,
 });
 
@@ -626,6 +627,22 @@ describe("accept-import-reads-days: a run reads what the days of its range ask l
         days: daysReport({ read: 0, failed: { "ask-refused": 1 }, refused: { "same-ask": 1 } }),
       },
     });
+  });
+
+  it("accept-read-days-again: never reads again a day a check refused, run again on the same period", async () => {
+    const kept = keptInMemory();
+    const refusal = { problem: "ask-refused", check: "same-ask", field: "asks[1]" } as const;
+    await runOn(
+      kept,
+      holdingFriday(),
+      scriptedReader(...fridayReadings()),
+      scriptedConversationReader(refused(refusal)),
+    ).run(request({ id: "first" }));
+    const days = askingNothing();
+    const again = await runOn(kept, holdingFriday(), scriptedReader(), days).run(request({ id: "again" }));
+
+    expect(again.ok && again.value.days).toEqual(daysReport({ read: 0, current: 1 }));
+    expect(days.asked).toEqual([]);
   });
 
   it("stops at a reading of days refused while another runs, with the reports of the five steps before it", async () => {

@@ -3,6 +3,7 @@ import { paymentAsked } from "./document-payments.ts";
 import { toldAsked } from "./notices.ts";
 import type { Change, PeopleChange, Proposal } from "./proposals.ts";
 import { reimbursementAsked } from "./reimbursements.ts";
+import { settledAmountAsked } from "./settled-amounts.ts";
 
 // What waits for the owner's decision, counted by kind, as Hoje tells it.
 
@@ -44,7 +45,8 @@ export function waits(proposal: Proposal): boolean {
 /**
  * The kind of decision a proposal asks for: a payment of a document when it is the proposal of one (`paymentAsked`), or
  * of a payment said of an agreement (`settlementAsked`); something asked in the chat when it is the proposal of a
- * reimbursement asked (`reimbursementAsked`) or of a payment told (`toldAsked`); else the first that fits: an item read from a receipt when one of its
+ * reimbursement asked (`reimbursementAsked`), of a payment told (`toldAsked`) or of an amount agreed in the chat
+ * (`settledAmountAsked`); else the first that fits: an item read from a receipt when one of its
  * changes records an item; who is who when its
  * changes are all changes to the people, and it has some; a payment to re-link when one of its changes replaces a
  * payment's bank evidence; and else another.
@@ -53,7 +55,11 @@ export function waitingKindOf(proposal: Proposal): WaitingKind {
   if (paymentAsked(proposal) !== undefined || settlementAsked(proposal) !== undefined) {
     return "payments";
   }
-  if (reimbursementAsked(proposal) !== undefined || toldAsked(proposal) !== undefined) {
+  if (
+    reimbursementAsked(proposal) !== undefined ||
+    toldAsked(proposal) !== undefined ||
+    settledAmountAsked(proposal) !== undefined
+  ) {
     return "asks";
   }
   return rules.find(([, fits]) => fits(proposal.changes))?.[0] ?? "others";
