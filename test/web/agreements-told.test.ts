@@ -507,7 +507,7 @@ describe("accept-agreement-told-answered: undone, it waits among Pedidos as an a
       ],
     ]);
     expect(page).toContain(
-      "<p>Você registrou este combinado e depois desfez. Confirme para registrar de novo, ou recuse.</p>",
+      '<h3 class="label">Por que estou perguntando</h3><p>Você registrou este combinado e depois desfez. Confirme para registrar de novo, ou recuse.</p>',
     );
     expect(page).toContain(
       '<h3 class="label">A proposta</h3><div class="to-line"><span>Você paga a Joana Empreiteira R$ 6.000,00, ' +
