@@ -330,7 +330,7 @@ describe("accept-agreement-told-answered: nothing is recorded until the owner an
     expect(toldOf(undone)).toEqual([]);
     expect(waitingKindOf(proposal)).toBe("asks");
     expect(waitingByKind(undone.proposals)).toMatchObject({ total: 1, asks: 1 });
-    expect(questionOf(proposal, undone.people, [])).toEqual({
+    expect(questionOf(proposal, [{ ...contractor, id: "person:other" }, ...undone.people], [])).toEqual({
       kind: "asks",
       as: "settled-amount",
       obligation: agreedOf("pedido-1"),

@@ -718,8 +718,8 @@ function mineOffered(records: Records, proposal: Proposal): boolean {
  * button of this screen records, the owner's on a proposal this screen can decide: for confirming, rejecting, leaving
  * for later, confirming a receipt's item with corrections or answering `Sou eu`, what it was (`doneWords`), worked out
  * from the records and never from the address, then the question, as a link to the proposal, keeping the filter, as its
- * heading says it (`headingOf`) but for a new person and records said to be the business's own, which their question
- * itself says, never what was recorded, for an item recorded the
+ * heading says it (`headingOf`) but for a new person, records said to be the business's own and any rejection, which
+ * their question itself says, never what was recorded nor that it was refused, for an item recorded the
  * link to its job, and at its end the form that undoes it, when the engine says it can be undone; for an undo, that the
  * question is back in the queue.
  */
@@ -746,10 +746,7 @@ function doneLine(records: Records, appearances: readonly Appearance[], review: 
   }
   const undo = whyNotUndone(records, proposal, question) === undefined ? undoForm(proposal, review.filter, keys) : "";
   const asked =
-    question.as === "new-person" ||
-    question.as === "mine" ||
-    question.as === "identifiers" ||
-    (question.as === "settled-amount" && last.action === "reject")
+    question.as === "new-person" || question.as === "mine" || question.as === "identifiers" || last.action === "reject"
       ? questionWords(question, records)
       : headingOf(records, proposal, question);
   return (

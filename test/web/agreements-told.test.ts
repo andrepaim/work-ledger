@@ -164,6 +164,9 @@ describe("accept-agreement-told-in-review: an agreement told is asked in A confe
       `<a class="q-item" href="${stageAt}?tipo=pedidos" aria-current="true"><span class="kind-ic">${icon("chat")}</span>`,
     );
     expect(rowsOf(await mainAt("/conferir", untold))[0]?.[2]).toBe("22/10/2026");
+    expect(await mainAt("/conferir?tipo=pedidos", records)).toContain(
+      '<span class="qm">22/10/2026 · etapa do reboco</span></span></a></li></ol></nav>',
+    );
   });
 
   it("merges it with the other asks by day, the newest first, after a reimbursement asked of the same day", async () => {
@@ -551,6 +554,9 @@ describe("accept-agreement-told-answered: undone, it waits among Pedidos as an a
     const again = decide(undone, "settled-amount:pedido-1", 3, "recusar");
     expect(await mainAt(`/conferir?tipo=pedidos&feito=${answeredCode}`, again)).toContain(
       "<span>Anotado: não é um combinado.</span>",
+    );
+    expect(rowsOf(await mainAt("/conferir?tipo=pedidos", { ...undone, people: [] }))[0]?.[1]).toBe(
+      "Combinado de R$\u00a06.000,00 com uma pessoa que não está mais registrada?",
     );
     expect(await mainAt(`/conferir/${answeredCode}`, { ...undone, people: [] })).toContain(
       '<div class="to-line"><span>R$ 6.000,00, sem quem paga nem obra.</span></div>',
