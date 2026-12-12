@@ -482,7 +482,8 @@ describe("accept-payment-told-answered: yes puts the payment towards each, no re
       ],
     ]);
     expect(page).toContain(
-      "<p>Você disse que este pagamento cobriu estes itens e depois desfez. Confirme para ligar de novo, ou recuse.</p>",
+      '<h3 class="label">Por que estou perguntando</h3><p>Você disse que este pagamento cobriu estes itens e depois ' +
+        "desfez. Confirme para ligar de novo, ou recuse.</p>",
     );
     expect(page).toContain(
       '<h3 class="label">A proposta</h3><div class="to-line"><span>Pagamento ligado a 3 itens: R$ 400,00 de ' +
