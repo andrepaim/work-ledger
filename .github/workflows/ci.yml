@@ -46,8 +46,14 @@ jobs:
             files: "src/core/bank.ts"
           - part: core days
             files: "src/core/days.ts,src/core/fields.ts"
-          - part: core asks
-            files: "src/core/conversation-day.ts,src/core/written-amounts.ts,src/core/asks.ts,src/core/asks-check.ts,src/core/kept-days.ts,src/core/reimbursement-asks.ts,src/core/reimbursements.ts,src/core/notice-asks.ts,src/core/notices.ts,src/core/agreement-asks.ts,src/core/settled-amounts.ts"
+          - part: core days read
+            files: "src/core/conversation-day.ts,src/core/written-amounts.ts,src/core/asks.ts,src/core/asks-check.ts,src/core/kept-days.ts"
+          - part: core reimbursement asks
+            files: "src/core/reimbursement-asks.ts,src/core/reimbursements.ts"
+          - part: core notice asks
+            files: "src/core/notice-asks.ts,src/core/notices.ts"
+          - part: core agreement asks
+            files: "src/core/agreement-asks.ts,src/core/settled-amounts.ts"
           - part: core ledger
             files: "src/core/ledger.ts"
           - part: core proposals
@@ -57,7 +63,11 @@ jobs:
           - part: core who is who
             files: "src/core/who-is-who.ts"
           - part: core appearances
-            files: "src/core/appearances.ts,src/core/everyone.ts,src/core/entries.ts,src/core/register.ts"
+            files: "src/core/appearances.ts,src/core/everyone.ts"
+          - part: core entries
+            files: "src/core/entries.ts"
+          - part: core register
+            files: "src/core/register.ts"
           - part: core payments
             files: "src/core/pay.ts,src/core/pairs.ts,src/core/near-movements.ts,src/core/looked-for.ts,src/core/document-payments.ts,src/core/agreements.ts,src/core/job-receipts.ts"
           - part: core review
@@ -75,9 +85,13 @@ jobs:
           - part: web requests
             files: "src/web/server.ts,src/web/respond.ts,src/web/decision.ts"
           - part: web review
-            files: "src/web/review-page.ts,src/web/review-query.ts"
+            files: "src/web/review-page.ts"
+          - part: web review query
+            files: "src/web/review-query.ts"
           - part: web questions
-            files: "src/web/review-questions.ts,src/web/correction-fields.ts,src/web/correction-form.ts"
+            files: "src/web/review-questions.ts"
+          - part: web corrections
+            files: "src/web/correction-fields.ts,src/web/correction-form.ts"
           - part: web people
             files: "src/web/people-pages.ts,src/web/people-query.ts"
           - part: web people forms
@@ -85,7 +99,9 @@ jobs:
           - part: web agreements
             files: "src/web/agreeing.ts,src/web/agreements.ts,src/web/agreement-fields.ts,src/web/settling.ts"
           - part: web documents
-            files: "src/web/document-pages.ts,src/web/documents.ts,src/web/document-bank.ts,src/web/pairs.ts,src/web/pair-pane.ts"
+            files: "src/web/document-pages.ts,src/web/documents.ts"
+          - part: web document bank
+            files: "src/web/document-bank.ts,src/web/pairs.ts,src/web/pair-pane.ts"
           - part: web money
             files: "src/web/money-page.ts,src/web/money-period.ts,src/web/money-query.ts,src/web/period-query.ts,src/web/period-control.ts"
           - part: web home
