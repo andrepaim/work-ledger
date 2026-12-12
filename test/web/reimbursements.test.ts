@@ -394,8 +394,15 @@ describe("accept-reimbursement-answered: yes records the reimbursement owed, no 
     const outcome = decided(gone, asked);
     const page = await mainAt(`/conferir/${answeredCode}`, gone);
 
+    const refusedPage = decisionAnswer(outcome, asked, view());
+
     expect(outcome).toMatchObject({ ok: false, refusal: { reason: "reimbursed-again" } });
-    expect(decisionAnswer(outcome, asked, view()).status).toBe(409);
+    expect(refusedPage.status).toBe(409);
+    expect(withoutIcons(mainOf(String(refusedPage.body)))).toContain(
+      '<p class="alert" role="alert">Não foi possível registrar o que esta proposta pede. Nada foi alterado. Se ela ' +
+        'não vale mais, recuse.</p><h2 class="question" id="pergunta">Reembolsar R$\u00a0176,79 a uma pessoa que não ' +
+        "está mais registrada?</h2>",
+    );
     expect(page).toContain("Reembolsar R$\u00a0176,79 a uma pessoa que não está mais registrada?");
     expect(page).toContain("Este reembolso era com uma pessoa que foi retirada.");
     expect(page).toContain('value="recusar">Dispensar</button>');

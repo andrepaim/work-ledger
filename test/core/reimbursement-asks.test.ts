@@ -436,6 +436,29 @@ describe("accept-reimbursement-asked: nothing is recorded until the owner answer
   });
 });
 
+describe("accept-reimbursement-answered: a stored reimbursement asked names its own other side", () => {
+  it("names, once undone, the person its obligation is with, not the first of the people", () => {
+    const first: Person = { id: "person:first", name: "Primeira Pessoa", identifiers: [] };
+    const books = booksOf({ people: [first, contractor] });
+    const gravel = askedOf(books, gravelItem().id);
+    const undone = accepted(
+      decide(accepted(reimburse(books, gravel, answering)), {
+        id: "desfazer-1",
+        proposal: "reimbursed:pedido-1",
+        expectedVersion: 2,
+        author: "owner",
+        at: answering.at,
+        action: "undo",
+      }),
+    );
+
+    expect(questionOf(undone.proposals[0] as Proposal, undone.people, appearancesIn(books))).toMatchObject({
+      as: "reimbursement",
+      other: contractor,
+    });
+  });
+});
+
 /** A sender of a generated day: the contractor, recorded or not; a helper, never recorded; or the owner. */
 const senders = {
   contractor: { fromOwner: false, sender: contractorId, senderName: "Joana" },
