@@ -429,7 +429,7 @@ async function register(
 
 /**
  * The agreement the form sent to `action` asks with `fields`, as the server takes it, and the page its answer sends the
- * browser to, what was decided and the jobs' pages then, adding to `seen`.
+ * browser to, what was decided, Hoje, the list of Pessoas and the jobs' pages then, adding to `seen`.
  */
 async function agree(
   records: Records,
@@ -460,7 +460,7 @@ async function agree(
   }
   seen.written.push({ address: answer.location, records: after });
   const jobsAfter = jobs(after.ledger).map((job) => `/obras/${codeOf(job)}`);
-  for (const address of [answer.location, "/conferir?tipo=decididas", ...jobsAfter]) {
+  for (const address of [answer.location, "/conferir?tipo=decididas", "/", "/pessoas", ...jobsAfter]) {
     const page = String((await get(after, view, address)).body);
     seen.written.push(...addressesIn(page).map((each) => ({ address: each, records: after })));
     for (const form of postedIn(page).filter(({ buttons }) => buttons[0] === "quitar")) {
@@ -645,7 +645,7 @@ const paths = [
 const parameters = [
   "tipo=(?:itens|pagamentos|pedidos|pessoas|religar|outras|decididas)",
   `feito=(?:${hex32}|registrada|nome|combinado|ligado|sou-eu)`,
-  "mostrar=(?:registradas|conversa|documentos|banco)",
+  "mostrar=(?:registradas|conversa|documentos|banco|saldo)",
   "periodo=(?:dia|semana|15dias|mes|total|outro)",
   `de=${day}`,
   `ate=${day}`,
@@ -799,6 +799,7 @@ describe("accept-addresses-hold-no-names: every address the application writes i
           `/pessoas/${codeOf('p:person:{"kind":"name","value":"mercado cia 3"}')}?feito=registrada`,
           `/pessoas/${codeOf("p:person:marina")}?feito=nome`,
           "/pessoas?feito=sou-eu",
+          "/pessoas?mostrar=saldo",
           `/documentos/${contents.gravel}?feito=pago#no-banco`,
           `/conferir/par/${codeOf(JSON.stringify([contents.late, "saldo", "t-5"]))}`,
         ]),

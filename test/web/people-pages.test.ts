@@ -202,7 +202,8 @@ describe("accept-people-list: /pessoas lists everyone the business deals with, t
       '<div class="sheet table"><table class="people" role="table"><thead role="rowgroup"><tr role="row">' +
         '<th role="columnheader">Pessoa</th><th role="columnheader">Onde aparece</th>' +
         '<th class="num" role="columnheader">Entrou</th><th class="num" role="columnheader">Saiu</th>' +
-        '<th role="columnheader">Última vez</th><th class="num" role="columnheader">A conferir</th></tr></thead>' +
+        '<th class="num" role="columnheader">Saldo</th><th role="columnheader">Última vez</th>' +
+        '<th class="num" role="columnheader">A conferir</th></tr></thead>' +
         '<tbody role="rowgroup"><tr class="link" role="row"><td class="who" role="cell"><span class="person">' +
         '<span class="av t6" aria-hidden="true">ML</span><span class="person-text">' +
         `<a href="${marinaPath}">Marina Lopes</a><span class="status">registrada</span></span></span></td>`,
@@ -215,6 +216,7 @@ describe("accept-people-list: /pessoas lists everyone the business deals with, t
         '<td class="where" role="cell">2\u00a0mensagens\u00a0· 2\u00a0movimentos\u00a0· 1\u00a0documento</td>' +
         `<td class="num in" role="cell"><span class="word">entrou </span>${reais("5.000,00")}</td>` +
         `<td class="num out" role="cell"><span class="word">saiu </span>${reais("200,00")}</td>` +
+        `<td class="num standing" role="cell">${dash}</td>` +
         '<td class="date" role="cell">09/01/2026</td><td class="num ask" role="cell"><span class="pill">1</span></td>',
     );
   });
@@ -224,17 +226,19 @@ describe("accept-people-list: /pessoas lists everyone the business deals with, t
       '<span class="status">ainda não registrada</span></span></span></td>' +
         '<td class="where" role="cell">1\u00a0mensagem</td>' +
         `<td class="num in" role="cell">${dash}</td><td class="num out" role="cell">${dash}</td>` +
+        `<td class="num standing" role="cell">${dash}</td>` +
         '<td class="date" role="cell">09/01/2026</td><td class="num ask" role="cell"></td>',
     );
     expect(await rowOf(depotKey)).toContain(
       `<td class="where" role="cell">1\u00a0documento</td><td class="num in" role="cell">${dash}</td>` +
-        `<td class="num out" role="cell">${dash}</td><td class="date" role="cell">${dash}</td>`,
+        `<td class="num out" role="cell">${dash}</td><td class="num standing" role="cell">${dash}</td>` +
+        `<td class="date" role="cell">${dash}</td>`,
     );
     expect(await rowOf(postKey)).toContain(
       '<td class="where" role="cell">1\u00a0movimento</td>' +
         `<td class="num in zero" role="cell"><span class="word">entrou </span>${reais("0,00")}</td>` +
         `<td class="num out" role="cell"><span class="word">saiu </span>${reais("129,90")}</td>` +
-        '<td class="date" role="cell">08/01/2026</td>',
+        `<td class="num standing" role="cell">${dash}</td><td class="date" role="cell">08/01/2026</td>`,
     );
     expect(await rowOf(marketKey)).toContain('<td class="date" role="cell">10/01/2026</td>');
   });
@@ -688,9 +692,9 @@ describe("the visual system: Pessoas' rules", () => {
     expect(sheet).toContain(".av.unknown { background: var(--sheet-2); border: 1px dashed var(--rule-strong);");
     expect(sheet).toContain(".t1 { background: var(--tint-1); }");
     expect(sheet).toContain(
-      "@media (min-width: 601px) and (max-width: 1099px) {\n  table.people th, table.people td { padding-left: 6px;",
+      "@media (min-width: 601px) and (max-width: 1199px) {\n  table.people th, table.people td { padding-left: 6px;",
     );
-    expect(sheet).toContain('grid-template-areas: "who ask" "where date" "in out";');
+    expect(sheet).toContain('grid-template-areas: "who ask" "where date" "in out" "balance balance";');
     expect(sheet).toContain(
       "table.people td.zero .amt, table.people td.zero .amt .cur { color: var(--ink-2); font-weight: 400; }",
     );

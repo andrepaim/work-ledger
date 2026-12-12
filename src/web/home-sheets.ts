@@ -1,19 +1,22 @@
+import { balances, totalBalance } from "../core/balances.ts";
 import type { Bank } from "../core/bank.ts";
 import { conversationsReach } from "../core/conversation.ts";
 import { dayIn, jobTimeZone } from "../core/days.ts";
 import { readingCounts } from "../core/kept-readings.ts";
+import type { Centavos } from "../core/money.ts";
 import { bankReach, moneyMoved, type OwnerSaid } from "../core/money-moved.ts";
 import type { WaitingKind } from "../core/waiting.ts";
 import type { Records } from "../store/rows.ts";
 import { formatDay, formatInstant, writtenAtUtc } from "./format.ts";
-import { bankBadge, escapeHtml, type Icon, icon, signedAmount } from "./markup.ts";
+import { amount, bankBadge, escapeHtml, type Icon, icon, signedAmount } from "./markup.ts";
 import { counts } from "./money-period.ts";
 import { periodAddress } from "./money-query.ts";
 import { waitingOf } from "./pairs.ts";
+import { peopleAddress } from "./people-query.ts";
 import { reviewAddress } from "./review-query.ts";
 
-// The sheets of Hoje that do not depend on the period: what waits for a decision, how far each source reaches, and the
-// latest movements. Every text from the data, a counterparty or a description, goes through `escapeHtml` and is only
+// The sheets of Hoje that do not depend on the period: what waits for a decision, what is open of what was agreed, how
+// far each source reaches, and the latest movements. Every text from the data, a counterparty or a description, goes through `escapeHtml` and is only
 // ever the content of an element; every address is one the application writes.
 
 /** How each kind of decision that waits is named. */
@@ -67,6 +70,43 @@ export function waitingSheet(records: Records): string {
     `<a href="${reviewAddress(undefined)}">Ver todas</a>`,
     `<p class="lead-line">${lead}</p><ul class="kinds">${rows.join("")}</ul>`,
   );
+}
+
+/** How many people, with the word that agrees with it. */
+function peopleCounted(count: number): string {
+  return `${count} ${count === 1 ? "pessoa" : "pessoas"}`;
+}
+
+/** A line of what is open: its label, its amount in the tones of its side, `due` or `owe`, and how many people. */
+function openLine(way: "due" | "owe", label: string, value: Centavos, people: string): string {
+  return (
+    `<li><a href="${peopleAddress("balance")}"><span class="open-label">${label}</span>` +
+    `<span class="open-amount ${way}">${amount(value)}</span><span class="open-count">${people}</span>` +
+    `${icon("right")}</a></li>`
+  );
+}
+
+/**
+ * What is open of what was agreed with the people recorded, over all of them but the business's own record
+ * (`totalBalance`): `A receber`, what they owe the business, `de N pessoas`, and `A pagar`, what it owes them, `a N
+ * pessoas`, each only when it has something and each a link to Pessoas listing those with something open; then what it
+ * is not, the bank's balance. Nothing at all when nothing is open.
+ */
+export function openSheet(records: Records): string {
+  const { toReceive, receivingPeople, toPay, payingPeople } = totalBalance(balances(records.ledger, records.people));
+  const lines = [
+    receivingPeople === 0 ? "" : openLine("due", "A receber", toReceive, `de ${peopleCounted(receivingPeople)}`),
+    payingPeople === 0 ? "" : openLine("owe", "A pagar", toPay, `a ${peopleCounted(payingPeople)}`),
+  ].join("");
+  return lines === ""
+    ? ""
+    : sheet(
+        "em-aberto",
+        "Combinados em aberto",
+        "",
+        `<ul class="open-sides">${lines}</ul>` +
+          '<p class="note open-note">Só o que foi combinado e registrado aqui. Não é o saldo do banco.</p>',
+      );
 }
 
 /** How far each source reaches: the bank, the conversations of WhatsApp and the documents read, in that order. */

@@ -194,8 +194,10 @@ wait for you, *Pessoas*, *Obras*, or what the business calls a piece of work (be
 *Perfil do negócio*, the business when one is named, and the promise that nothing is sent
 or paid from there and that your decisions stay on this computer. The first page, *Hoje*, at `/`, says today's date, what came
 in and what went out in the period chosen in it, as *Dinheiro* says it and each a link to it, how many decisions wait
-for you and of what kind, how far the bank, the conversations and the documents were imported or read, and the five
-latest movements that count. The page *A conferir*, at `/conferir`, lists every decision that waits for you as a
+for you and of what kind, under it, when anything agreed with a person is still open, *Combinados em aberto*: what the
+people recorded owe the business and from how many, and what it owes them and to how many, each a link to them under
+*Pessoas*, and that this is not the bank's balance; how far the bank, the conversations and the documents were imported
+or read, and the five latest movements that count. The page *A conferir*, at `/conferir`, lists every decision that waits for you as a
 question, filtered by kind with chips kept in its address, and shows one of them beside the list: why it is asked, what
 confirming would record and the evidence, what was read from a receipt or where the names and numbers of who is who
 appear, for an item how many movements of its amount the bank has near its document's date, linking to them, or,
@@ -266,8 +268,10 @@ document then shows its payment, *Pagamento*, with the day, the other side, the 
 where it can be undone: the payment then waits in *A conferir*, under *Pagamentos*, as *Este movimento pagou este
 recibo?*, worded as the pair was, and the document's page says, under its movement, that the question waits there. The page *Pessoas*, at `/pessoas`, lists everyone the business deals with as the engine finds them, the people recorded first, then those in the chat, in
 the documents and only at the bank, with chips for each kept in its address: where each appears, what came in from them
-and went out to them at the bank, the last day they were seen, and how many questions of who is who about them wait,
-with one line for what has no identity. Each opens a page of its own with how they appear, their movements at the bank
+and went out to them at the bank, under *Saldo* what is still open of what was agreed with a person recorded, *a
+receber* and *a pagar* side by side and never netted, or *em dia*, the last day they were seen, and how many questions
+of who is who about them wait, with one line for what has no identity; the chip *Com saldo*, `mostrar=saldo`, lists
+those with something open either way. Each opens a page of its own with how they appear, their movements at the bank
 in a period chosen as on *Dinheiro*, everything by default, the documents they are a party to and their messages in the
 chat; one not yet recorded as a person links to the question of *A conferir* that would settle it, or, when no question
 touches it, has a form to register it as a person under the name typed in it, its name by default. The registration is
@@ -283,7 +287,11 @@ or *De uma conta sua* and that you said the name is yours, it pays no document, 
 which changes only how they appear, never what identifies them, nor the address of their page; the rename is recorded
 the same way, opens their page saying *Nome mudado.* with *Desfazer*, is listed under *Decididas* as *Nome mudado:*
 the earlier name and the new, and once undone waits in *A conferir* as *Mudar o nome de … para …?*. A rename is
-undone before a later one, and before the registration or payment that recorded the person. A person's page also
+undone before a later one, and before the registration or payment that recorded the person. Right of a person's name
+their page says what is open with them, as its figure: *A receber* and what they owe the business, *A pagar* and what
+it owes them, each with how many agreements are open, side by side and never added together, or *Em dia* when
+everything agreed is paid; only the obligations count, through the payments put towards them, never a payment of no
+agreement, the bank or a document, and with nothing agreed nothing is shown. A person's page also
 says, under *Combinados*, what was agreed with them, the latest first: who pays, *A receber* or *A pagar*, how much,
 for which job, and how much of it was received or paid so far, or *Quitado*. *Novo combinado* says a new one: who
 pays, the value and the job, the job offering those already known; it is recorded the same way, opens their page

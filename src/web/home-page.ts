@@ -1,7 +1,7 @@
 import { ownerSaid } from "../core/entries.ts";
 import type { Records } from "../store/rows.ts";
 import { formatDayInWords } from "./format.ts";
-import { latestSheet, sourcesSheet, waitingSheet } from "./home-sheets.ts";
+import { latestSheet, openSheet, sourcesSheet, waitingSheet } from "./home-sheets.ts";
 import { amount, escapeHtml, icon } from "./markup.ts";
 import { type Figure, periodMoney } from "./money-period.ts";
 import { filterAddress } from "./money-query.ts";
@@ -11,7 +11,8 @@ import type { Page } from "./shell.ts";
 
 // Hoje, the home page, in Portuguese: in ten seconds, where the business stands and what needs the owner. It shows only
 // what the engine can tell: the money that moved in the period, as the money page shows it, and, whatever the period,
-// the decisions that wait, how far each source reaches and the latest movements. Read only, with no script.
+// the decisions that wait, what is open of what was agreed, how far each source reaches and the latest movements. Read
+// only, with no script.
 
 /**
  * Hoje on `today`, a real day in São Paulo, for the records kept and the period `query` asks for, its money with what
@@ -25,7 +26,8 @@ export function homePage(records: Records, query: PeriodQuery, today: string): P
     title: "Hoje",
     screen: "home",
     content:
-      `${head}${notValidLine(query)}${money.shown}<div class="cols">${waitingSheet(records)}` +
+      `${head}${notValidLine(query)}${money.shown}<div class="cols"><div class="stack">${waitingSheet(records)}` +
+      `${openSheet(records)}</div>` +
       `<div class="stack">${sourcesSheet(records)}${latestSheet(records.bank, said)}</div></div>`,
   };
 }

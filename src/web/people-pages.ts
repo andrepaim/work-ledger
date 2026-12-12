@@ -4,8 +4,6 @@ import { dayIn, jobTimeZone } from "../core/days.ts";
 import {
   appearancesIn,
   documentRoles,
-  type EntryFilter,
-  entryFilters,
   identifiersIn,
   inListOrder,
   isOwnEntry,
@@ -19,6 +17,7 @@ import {
   touching,
 } from "../core/entries.ts";
 import { everyone, type Someone } from "../core/everyone.ts";
+import type { Ledger } from "../core/ledger.ts";
 import type { Centavos } from "../core/money.ts";
 import { type Identifier, ownRecord } from "../core/people.ts";
 import { type Proposal, undoRefusal } from "../core/proposals.ts";
@@ -28,6 +27,7 @@ import { type Waiting, waitingQuestions } from "../core/review.ts";
 import type { Records } from "../store/rows.ts";
 import type { Agreeing } from "./agreement-fields.ts";
 import { agreementsPart } from "./agreements.ts";
+import { balanceCell, balanceFigure, entryBalance, hasOpen } from "./balance-figure.ts";
 import { documentPath } from "./document-bank.ts";
 import { labelOf, movementLine } from "./document-pages.ts";
 import { documentsOf } from "./documents.ts";
@@ -36,7 +36,14 @@ import { formatDay } from "./format.ts";
 import { amount, escapeHtml, icon } from "./markup.ts";
 import { figures, movementsTable, noMovement } from "./money-page.ts";
 import { chooseDays, figuresOf } from "./money-period.ts";
-import { type EntryDone, entryCoded, entryPath, peopleAddress } from "./people-query.ts";
+import {
+  type EntryDone,
+  entryCoded,
+  entryPath,
+  type PeopleFilter,
+  peopleAddress,
+  peopleFilters,
+} from "./people-query.ts";
 import { notValidLine, periodControl } from "./period-control.ts";
 import type { PeriodQuery } from "./period-query.ts";
 import { undoForm } from "./review-page.ts";
@@ -48,19 +55,29 @@ import type { Page } from "./shell.ts";
 // above them, and one entry's page with where it appears, what was agreed with a person, its money at the bank and its
 // documents. Read only but for these forms: on the page of an entry of nobody's that no question waiting touches, one
 // that registers it as a person and one that says it is the business's own, and on a person's page one that renames
-// them and one that says what was agreed with them. Only what the engine can tell is shown: no
-// balance beyond an agreement's, role or timeline. Every name comes from the records and
+// them and one that says what was agreed with them. Only what the engine can tell is shown: a person's balance is what
+// is open of what was agreed with them, each way, never netted, and there is no role or timeline. Every name comes from
+// the records and
 // goes through `escapeHtml`, and is only ever the content of an element, but for the name a form's field holds, its
 // value; an entry's address holds the code of its key, and neither a key nor an id, a person's or a chat sender's, is
 // ever shown.
 
 /** Each filter of the list, as its chip names it. */
-const chipLabels: Readonly<Record<EntryFilter, string>> = {
+const chipLabels: Readonly<Record<PeopleFilter, string>> = {
   people: "Registradas",
   chat: "Na conversa",
   documents: "Nos documentos",
   bank: "Só no banco",
+  balance: "Com saldo",
 };
+
+/**
+ * Whether the list under `filter` lists `entry`: under `balance`, a person recorded with something open with the
+ * business, either way (`hasOpen`), on `ledger`; under any other, as `listedIn` says.
+ */
+function listedUnder(entry: Someone, filter: PeopleFilter, ledger: Ledger): boolean {
+  return filter === "balance" ? hasOpen(entryBalance(ledger, entry)) : listedIn(entry, filter);
+}
 
 /** Everyone the records show, with what has no identity and the questions that wait, as both pages read them. */
 type Everyone = {
@@ -91,14 +108,15 @@ export type PeopleShown = { readonly owned: boolean; readonly keys: FormKeys };
  * them, the line of what was just done when the address says an entry was just said to be the business's own, and the
  * business's own row when it has a record.
  */
-export function peoplePage(records: Records, filter: EntryFilter | undefined, shown: PeopleShown): Page {
+export function peoplePage(records: Records, filter: PeopleFilter | undefined, shown: PeopleShown): Page {
   const all = everyoneIn(records);
+  const { ledger } = records;
   const entries = all.entries.filter((entry) => !isOwnEntry(entry));
-  const listed = inListOrder(entries).filter((entry) => filter === undefined || listedIn(entry, filter));
+  const listed = inListOrder(entries).filter((entry) => filter === undefined || listedUnder(entry, filter, ledger));
   const body =
     entries.length === 0
       ? '<p class="sheet empty">Ninguém ainda: importe uma conversa ou o extrato do banco.</p>'
-      : `${chips(entries, filter)}${listed.length === 0 ? nobodyListed : table(listed, all.waiting)}`;
+      : `${chips(entries, filter, ledger)}${listed.length === 0 ? nobodyListed : table(listed, all.waiting, ledger)}`;
   return {
     title: "Pessoas",
     screen: "people",
@@ -149,13 +167,16 @@ function ownRow(entries: readonly Someone[]): string {
 
 const nobodyListed = `<p class="sheet empty">Ninguém com essa situação. <a href="${peopleAddress(undefined)}">Ver todas</a></p>`;
 
-/** The chips of the list: Todas, then each filter that lists any entry, each with how many, the one listed marked. */
-function chips(entries: readonly Someone[], filter: EntryFilter | undefined): string {
-  const chip = (each: EntryFilter | undefined, label: string, count: number) =>
+/**
+ * The chips of the list: Todas, then each filter that lists any entry, `Com saldo` last, each with how many, the one
+ * listed marked.
+ */
+function chips(entries: readonly Someone[], filter: PeopleFilter | undefined, ledger: Ledger): string {
+  const chip = (each: PeopleFilter | undefined, label: string, count: number) =>
     `<a href="${peopleAddress(each)}"${each === filter ? ' aria-current="true"' : ""}>${label}` +
     `<span class="n">${count}</span></a>`;
-  const others = entryFilters.flatMap((each) => {
-    const count = entries.filter((entry) => listedIn(entry, each)).length;
+  const others = peopleFilters.flatMap((each) => {
+    const count = entries.filter((entry) => listedUnder(entry, each, ledger)).length;
     return count === 0 ? [] : [chip(each, chipLabels[each], count)];
   });
   return (
@@ -168,13 +189,14 @@ function chips(entries: readonly Someone[], filter: EntryFilter | undefined): st
  * The entries as a ruled table, a row each that opens its page. The table says the role of each of its parts, so that
  * it is still read as a table on a phone, where its rows are drawn stacked.
  */
-function table(entries: readonly Someone[], waiting: readonly Waiting[]): string {
+function table(entries: readonly Someone[], waiting: readonly Waiting[], ledger: Ledger): string {
   return (
     '<div class="sheet table"><table class="people" role="table"><thead role="rowgroup"><tr role="row">' +
     '<th role="columnheader">Pessoa</th><th role="columnheader">Onde aparece</th>' +
     '<th class="num" role="columnheader">Entrou</th><th class="num" role="columnheader">Saiu</th>' +
-    '<th role="columnheader">Última vez</th><th class="num" role="columnheader">A conferir</th></tr></thead>' +
-    `<tbody role="rowgroup">${entries.map((entry) => row(entry, waiting)).join("")}</tbody></table></div>`
+    '<th class="num" role="columnheader">Saldo</th><th role="columnheader">Última vez</th>' +
+    '<th class="num" role="columnheader">A conferir</th></tr></thead>' +
+    `<tbody role="rowgroup">${entries.map((entry) => row(entry, waiting, ledger)).join("")}</tbody></table></div>`
   );
 }
 
@@ -182,10 +204,11 @@ const dash = '<span class="muted">—</span>';
 
 /**
  * An entry of the list: its avatar, its name as a link to its page and its status under it; where it appears; what came
- * in from them and went out to them at the bank, or a dash; the last day it appears in the chat or at the bank, or a
- * dash; and how many questions of who is who that touch it wait, in a pill, or nothing.
+ * in from them and went out to them at the bank, or a dash; what is open with them of what was agreed, on `ledger`
+ * (`balanceCell`), or a dash; the last day it appears in the chat or at the bank, or a dash; and how many questions of
+ * who is who that touch it wait, in a pill, or nothing.
  */
-function row(entry: Someone, waiting: readonly Waiting[]): string {
+function row(entry: Someone, waiting: readonly Waiting[], ledger: Ledger): string {
   const seen = seenOf(entry);
   const day = lastDay(entry, jobTimeZone);
   const asking = touching(waiting, entry).length;
@@ -195,6 +218,7 @@ function row(entry: Someone, waiting: readonly Waiting[]): string {
     `<span class="status">${statusOf(entry)}</span></span></span></td>` +
     `<td class="where" role="cell">${whereWords(seen)}</td>` +
     `${moneyCell(seen.bank?.cameIn, "in")}${moneyCell(seen.bank?.wentOut, "out")}` +
+    `${balanceCell(entryBalance(ledger, entry), dash)}` +
     `<td class="date" role="cell">${day === undefined ? dash : formatDay(day)}</td>` +
     `<td class="num ask" role="cell">${asking === 0 ? "" : `<span class="pill">${asking}</span>`}</td></tr>`
   );
@@ -279,7 +303,7 @@ export function entryPageOf(records: Records, entry: Someone, shown: EntryShown)
 
 /**
  * The page of `entry`: the way back to the list; the line that says the person was just registered or renamed; its
- * head; the alert of a registration or a rename refused; the form that registers it, for an entry of nobody's that no
+ * head, with, right of the name, what is open with a person of what was agreed (`balanceFigure`); the alert of a registration or a rename refused; the form that registers it, for an entry of nobody's that no
  * question touches, or the one that renames a person; then where it appears, for a person what was agreed with them, its
  * money, its documents and its messages.
  */
@@ -294,7 +318,8 @@ function pageOf(records: Records, entry: Someone, waiting: readonly Waiting[], s
       `<a class="back" href="${peopleAddress(undefined)}">${icon("left")}Pessoas</a>` +
       `${doneLine(records, entry, shown)}` +
       `<div class="person-head">${avatar(entry, " lg")}<div class="person-id"><h1>${name}</h1>` +
-      `<p class="status">${statusOf(entry)}</p>${unconfirmed(entry, asking)}</div></div>` +
+      `<p class="status">${statusOf(entry)}</p>${unconfirmed(entry, asking)}</div>` +
+      `${balanceFigure(entryBalance(records.ledger, entry))}</div>` +
       `${alert}${registerForm(records, entry, asking, shown)}${renameForm(entry, shown)}` +
       `${appearing(entry)}${agreementsOf(records, entry, shown)}${moneyPart(records, entry, shown.query)}` +
       `${documentsPart(records, entry)}${chatPart(entry)}`,

@@ -1,26 +1,36 @@
-import { type EntryFilter, entryFilters, keyOf } from "../core/entries.ts";
+import { entryFilters, keyOf } from "../core/entries.ts";
 import type { Someone } from "../core/everyone.ts";
 import type { Person } from "../core/people.ts";
 import { addressCode, coded } from "./address-code.ts";
 
 // The addresses of Pessoas, read and written: the list at `/pessoas`, what it lists in `mostrar`, read by its first
-// value, and, just after an entry was said to be the business's own, `feito=sou-eu`, nothing else in the address being
+// value, a filter of the entries or `saldo`, the people with something open with the business, and, just after an entry was said to be the business's own, `feito=sou-eu`, nothing else in the address being
 // read; and one entry at `/pessoas/` and the code of its key, and, for a
 // person just registered, `feito=registrada`, just renamed, `feito=nome`, with an agreement just recorded,
 // `feito=combinado`, or with a payment just said of one, `feito=ligado`. A key holds names and identifiers, and is never shown, not even in an address.
 
-/** What the list may list besides everyone, as the address names it. */
-const filterNames: Readonly<Record<EntryFilter, string>> = {
+/**
+ * What the list may list besides everyone: a filter of the entries (`EntryFilter`), or `balance`, the people recorded
+ * with something open with the business, either way.
+ */
+export const peopleFilters = [...entryFilters, "balance"] as const;
+
+/** One of `peopleFilters`. */
+export type PeopleFilter = (typeof peopleFilters)[number];
+
+/** Each filter of the list, as the address names it. */
+const filterNames: Readonly<Record<PeopleFilter, string>> = {
   people: "registradas",
   chat: "conversa",
   documents: "documentos",
   bank: "banco",
+  balance: "saldo",
 };
 
 /** What `search`, the query of the list's address, asks it to list: one of its filters, or everyone when it names none. */
-export function peopleFilterOf(search: string): EntryFilter | undefined {
+export function peopleFilterOf(search: string): PeopleFilter | undefined {
   const asked = new URLSearchParams(search).get("mostrar");
-  return entryFilters.find((filter) => filterNames[filter] === asked);
+  return peopleFilters.find((filter) => filterNames[filter] === asked);
 }
 
 /** The word of `feito` that says, on the list, that an entry was just said to be the business's own. */
@@ -35,7 +45,7 @@ export function ownedDoneOf(search: string): boolean {
 }
 
 /** The address of the list under `filter`, or of everyone when there is none. */
-export function peopleAddress(filter: EntryFilter | undefined): string {
+export function peopleAddress(filter: PeopleFilter | undefined): string {
   return filter === undefined ? "/pessoas" : `/pessoas?mostrar=${filterNames[filter]}`;
 }
 
