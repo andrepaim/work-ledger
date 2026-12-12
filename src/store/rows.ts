@@ -24,6 +24,7 @@ import {
 } from "../core/ledger.ts";
 import { centavos } from "../core/money.ts";
 import { type Identifier, type People, recordPerson } from "../core/people.ts";
+import { defaultProfile, type Gender, type Profile, wellFormedWork } from "../core/profile.ts";
 import type { Action, Change, Command, Proposal, ProposalState } from "../core/proposals.ts";
 import { readingOf } from "../core/reading.ts";
 import type { Line, Settlement, SettlementState } from "../core/settlements.ts";
@@ -31,7 +32,8 @@ import type { Line, Settlement, SettlementState } from "../core/settlements.ts";
 /**
  * Everything the application keeps: the ledger, the proposals about it, the settlements, what reads of the bank and of
  * conversations brought, what reading the files fetched gave, by their content, what reading the days of the
- * conversations gave, by conversation and day, and the people with the identifiers they appear under.
+ * conversations gave, by conversation and day, the people with the identifiers they appear under, and the business's
+ * profile, the words its screens use.
  */
 export type Records = {
   readonly ledger: Ledger;
@@ -42,6 +44,7 @@ export type Records = {
   readonly readings: readonly ReadingRecord[];
   readonly days: readonly DayRecord[];
   readonly people: People;
+  readonly profile: Profile;
 };
 
 export const emptyRecords: Records = {
@@ -53,6 +56,7 @@ export const emptyRecords: Records = {
   readings: [],
   days: [],
   people: [],
+  profile: defaultProfile,
 };
 
 type PaymentRow = {
@@ -279,6 +283,9 @@ type PersonIdentifierRow = { readonly person: string; readonly value: string } &
   | { readonly kind: "name" | "tax-number"; readonly source: null }
 );
 
+/** The business's profile: what it calls a piece of work. */
+type ProfileRow = { readonly work_singular: string; readonly work_plural: string; readonly work_gender: Gender };
+
 /** The records as rows, one list per table. The names are the tables' and the fields are their columns. */
 export type Rows = {
   readonly payments: readonly PaymentRow[];
@@ -303,9 +310,12 @@ export type Rows = {
   readonly day_readings: readonly DayReadingRow[];
   readonly people: readonly PersonRow[];
   readonly person_identifiers: readonly PersonIdentifierRow[];
+  readonly profile: readonly ProfileRow[];
 };
 
-export function toRows({ ledger, proposals, settlements, bank, conversations, readings, days, people }: Records): Rows {
+/** The records as rows. The profile is always one row, the default's too. */
+export function toRows(records: Records): Rows {
+  const { ledger, proposals, settlements, bank, conversations, readings, days, people, profile } = records;
   return {
     payments: ledger.payments.map(paymentRow),
     payment_documents: ledger.payments.flatMap(({ id, documents }) => documents.map((hash) => ({ payment: id, hash }))),
@@ -360,6 +370,9 @@ export function toRows({ ledger, proposals, settlements, bank, conversations, re
         identifier.kind === "chat-sender" ? { person: id, ...identifier } : { person: id, ...identifier, source: null },
       ),
     ),
+    profile: [
+      { work_singular: profile.work.singular, work_plural: profile.work.plural, work_gender: profile.work.gender },
+    ],
   };
 }
 
@@ -424,7 +437,26 @@ export function fromRows(rows: Rows): Records {
     readings: rows.readings.map(readingRecord),
     days: rows.day_readings.map(dayRecord),
     people: peopleOf(rows.people, rows.person_identifiers),
+    profile: profileOf(rows.profile),
   };
+}
+
+/**
+ * The profile the rows hold: the default when they hold none, as a database brought forward does; else its word, read
+ * back only when the core holds it well formed, a row whose word is not failing the whole read.
+ */
+function profileOf(rows: readonly ProfileRow[]): Profile {
+  const [row] = rows;
+  if (row === undefined) {
+    return defaultProfile;
+  }
+  const work = { singular: row.work_singular, plural: row.work_plural, gender: row.work_gender };
+  if (!wellFormedWork(work)) {
+    throw new Error(
+      `profile: what is kept as the word for a piece of work is not well formed: ${JSON.stringify(work)}`,
+    );
+  }
+  return { work };
 }
 
 /** The people the rows hold, each recorded in turn by the core's rules, with the identifiers rows name for them. */

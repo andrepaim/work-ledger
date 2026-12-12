@@ -7,7 +7,7 @@ import { fontFaces, fontPath } from "./fonts.ts";
 export function stylesheet(): string {
   return (
     `${tokens()}${fontRules()}${base()}${shell()}${surfaces()}${documents()}${money()}${jobs()}${home()}` +
-    `${review()}${people()}${narrow()}`
+    `${review()}${people()}${profile()}${narrow()}`
   );
 }
 
@@ -790,6 +790,57 @@ tr.link a.sender { position: relative; z-index: 1; }
 `;
 }
 
+/**
+ * Perfil do negócio: how the business appears, in a sheet; then the form, a sheet holding the words offered as radio
+ * cards in a grid, as many columns as fit, one on a phone, the chosen card marked with the accent; `Outro` across the
+ * grid with its fields under its card, the two words side by side where there is room; the sample of the screens in a
+ * quiet sheet; and the primary button.
+ */
+function profile(): string {
+  return `
+.appears, .profile-form, .done-line:has(+ .appears) { max-width: 880px; }
+.appears { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; margin-bottom: 24px; }
+.appears h2 { flex: 0 0 100%; }
+.appears p { margin: 0; }
+.appears-name { font-size: 18px; font-weight: 600; overflow-wrap: anywhere; }
+.appears-none { flex: 0 0 100%; font-size: 14px; line-height: 1.45; color: var(--ink-2); }
+.appears a { font-size: 14px; font-weight: 500; }
+.profile-form { display: grid; gap: 24px; }
+.work-cards { min-width: 0; margin: 0; padding: 0; border: 0; }
+.work-cards > legend { margin-bottom: 12px; padding: 0; font-size: 12px; font-weight: 600; line-height: 1.4; color: var(--ink-2); }
+.work-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
+.work-choice {
+  display: grid; grid-template-columns: 18px minmax(0, 1fr); align-content: start; align-items: start; gap: 2px 12px;
+  padding: 12px 14px; background: var(--sheet); border: 1px solid var(--rule); border-radius: var(--r-ctl); cursor: pointer;
+}
+.work-choice input { grid-row: 1 / span 2; width: 18px; height: 18px; margin: 1px 0 0; accent-color: var(--accent); }
+.work-label { font-size: 15px; font-weight: 600; line-height: 1.3; color: var(--ink); }
+.work-line { grid-column: 2; font-size: 13px; line-height: 1.4; color: var(--ink-2); overflow-wrap: anywhere; }
+.work-choice:hover { border-color: var(--rule-strong); }
+.work-choice:has(input:checked) { background: var(--accent-soft); border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.work-choice:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.work-card.other { grid-column: 1 / -1; min-width: 0; background: var(--sheet); border: 1px solid var(--rule); border-radius: var(--r-ctl); }
+.work-card.other:has(> .work-choice input:checked) { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.work-card.other > .work-choice { border: 0; }
+.work-card.other > .work-choice:has(input:checked) { background: transparent; box-shadow: none; }
+.other-fields { display: grid; gap: 16px; padding: 4px 16px 16px 44px; }
+.other-fields .pair { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.other-fields .field { display: grid; gap: 6px; min-width: 0; align-content: start; }
+.other-fields label { font-size: 13px; font-weight: 600; color: var(--ink-2); }
+.other-fields .input { width: 100%; min-width: 0; font: 400 15px var(--font-ui); }
+.other-fields .choice {
+  display: flex; align-items: center; gap: 10px; min-height: 36px; font-size: 15px; font-weight: 400; color: var(--ink);
+  cursor: pointer;
+}
+.sample { padding: 16px 20px; background: var(--sheet-2); border: 1px solid var(--rule); border-radius: var(--r-ctl); }
+.sample ul { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; font-size: 15px; }
+.profile-form > .btn.primary { justify-self: start; }
+@media (min-width: 720px) {
+  .other-fields .pair { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+}
+`;
+}
+
 /** Below 900 px the rail is a bar at the top and the promise goes to the foot; on a phone, less padding. */
 function narrow(): string {
   return `
@@ -830,6 +881,9 @@ function narrow(): string {
   .dates { justify-content: flex-start; }
   .figures.two { grid-template-columns: minmax(0, 1fr); gap: 12px; }
   .head.has-period { grid-template-columns: minmax(0, 1fr); }
+  .work-grid { grid-template-columns: minmax(0, 1fr); }
+  .other-fields { padding-left: 16px; }
+  .profile-form > .btn.primary { justify-self: stretch; }
   table.money, table.money tbody, table.money tfoot { display: block; min-width: 0; }
   table.money thead {
     position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;

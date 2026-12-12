@@ -1,5 +1,6 @@
 import type { Ask } from "../core/asks.ts";
 import { ownSide } from "../core/ledger.ts";
+import { capitalised } from "../core/profile.ts";
 import type { AskMessage, ReimbursementAsk } from "../core/reimbursement-asks.ts";
 import type { Records } from "../store/rows.ts";
 import { documentPath } from "./document-bank.ts";
@@ -37,7 +38,8 @@ export function askedLine(asked: ReimbursementAsk): string {
  * The pane of `asked`: the alert, when there is one; its question as the heading; why it is asked, in the secondary
  * look (`whyAsked`); under `Na conversa`, the messages of the ask, in order, each as a document's page shows a message,
  * the excerpt of what it is for marked in its message when it is there as it is written, an attachment read as a link
- * to its document's page; under the document's name, the item as registered, with its job as a link to the job's page,
+ * to its document's page; under the document's name, the item as registered, with its job, under what the profile calls
+ * a piece of work, as a link to the job's page,
  * the amount the conversation stated when it is not the item's, and the link to the document; that answering yes
  * registers the other side in Pessoas, when it does; and the bar: a form sent to the question's own address, with the
  * fields every form carries, whose buttons say yes, primary, and no.
@@ -58,7 +60,7 @@ export function reimbursementDetail(
     ["Descrição", escapeHtml(item.description)],
     ["Valor", amount(item.amount)],
     ["Dia da compra", item.day === undefined ? "Não informado" : formatDay(item.day)],
-    ["Obra", `<a href="${jobPath(item.job)}">${escapeHtml(item.job)}</a>`],
+    [capitalised(records.profile.work.singular), `<a href="${jobPath(item.job)}">${escapeHtml(item.job)}</a>`],
   ] as const;
   const stated =
     said === undefined

@@ -226,7 +226,8 @@ function agreeForm(records: Records, path: string, keys: FormKeys, agreeing: Agr
  * The fields of a form that says an agreement, holding what `agreeing` says was chosen and typed: who pays, two required
  * choices in a group under its legend, each saying what `labels` gives it, the one chosen checked, none at first; the
  * amount and the job, side by side where there is room, as the correction of an item draws them, the job offering the
- * jobs known (`knownJobs`); each that cannot be taken marked, with the line that says why under it.
+ * jobs known (`knownJobs`) and named by what the profile calls a piece of work; each that cannot be taken marked, with
+ * the line that says why under it.
  */
 export function agreementFields(records: Records, agreeing: Agreeing, labels: Readonly<Record<Payer, string>>): string {
   const { typed, faults } = agreeing;
@@ -238,10 +239,12 @@ export function agreementFields(records: Records, agreeing: Agreeing, labels: Re
       `${typed.payer === payer ? " checked" : ""}>${labels[payer]}</label>`,
   );
   const line = faulty("payer") ? '<p class="field-error" id="quem-erro">Escolha quem paga.</p>' : "";
+  const { work } = records.profile;
+  const known = knownJobs(records.ledger, records.proposals);
   return (
     `<fieldset class="choices" role="radiogroup"${fault}><legend>Quem paga</legend>${choices.join("")}${line}` +
-    `</fieldset><div class="pair">${correctionField("amount", typed.amount, faulty("amount"))}` +
-    `${correctionField("job", typed.job, faulty("job"), jobList(knownJobs(records.ledger, records.proposals)))}</div>`
+    `</fieldset><div class="pair">${correctionField("amount", { value: typed.amount, faulty: faulty("amount"), work })}` +
+    `${correctionField("job", { value: typed.job, faulty: faulty("job"), work }, jobList(known))}</div>`
   );
 }
 

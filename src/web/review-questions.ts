@@ -16,6 +16,7 @@ import type { Centavos } from "../core/money.ts";
 import { nearMovements } from "../core/near-movements.ts";
 import { tellAgainRefusal } from "../core/notices.ts";
 import type { Identifier, People } from "../core/people.ts";
+import { type Profile, type WorkWord, workSaid } from "../core/profile.ts";
 import type { Change } from "../core/proposals.ts";
 import type { DocumentKind } from "../core/reading.ts";
 import type { Question } from "../core/review.ts";
@@ -42,13 +43,16 @@ export const kindIcons: Readonly<Record<WaitingKind, Icon>> = {
   others: "review",
 };
 
-/** Each kind of change, in words, when a proposal has no screen of its own. */
-const changeWords: Readonly<Record<Change["kind"], string>> = {
-  "record-item": "Registrar um item comprado para uma obra",
+/**
+ * Each kind of change, in words, when a proposal has no screen of its own, a job named by what the business calls a
+ * piece of work, `work`: `Ligar um pagamento a uma obra`, `a um serviço`.
+ */
+const changeWordsOf = (work: WorkWord): Readonly<Record<Change["kind"], string>> => ({
+  "record-item": `Registrar um item comprado para ${workSaid(work, "a")}`,
   "record-payment": "Registrar um pagamento",
   "record-obligation": "Registrar um valor a pagar ou a receber",
   allocate: "Ligar um pagamento a um valor a pagar ou a receber",
-  "assign-job": "Ligar um pagamento a uma obra",
+  "assign-job": `Ligar um pagamento a ${workSaid(work, "a")}`,
   withdraw: "Desfazer a ligação de um pagamento",
   refund: "Registrar uma devolução de um pagamento",
   "link-bank-evidence": "Ligar um pagamento a um movimento do banco",
@@ -57,7 +61,7 @@ const changeWords: Readonly<Record<Change["kind"], string>> = {
   "add-identifier": "Dar a uma pessoa mais um nome ou número",
   "remove-identifier": "Tirar de uma pessoa um nome ou número",
   "rename-person": "Mudar o nome de uma pessoa",
-};
+});
 
 /** Where an appearance is, as a card says it and as the muted line says it. */
 const places: Readonly<Record<Appearance["in"], readonly [title: string, line: string, mark: Icon]>> = {
@@ -67,14 +71,15 @@ const places: Readonly<Record<Appearance["in"], readonly [title: string, line: s
 };
 
 /**
- * What the words of a question are told from besides the question: the readings kept, the bank kept, and the ledger
- * and the people as they are kept now.
+ * What the words of a question are told from besides the question: the readings kept, the bank kept, the ledger and
+ * the people as they are kept now, and the profile, whose word names a job.
  */
 export type Kept = {
   readonly readings: readonly ReadingRecord[];
   readonly bank: Bank;
   readonly ledger: Ledger;
   readonly people: People;
+  readonly profile: Profile;
 };
 
 /** The question a proposal asks, as text, given what is `kept`: the heading of the detail and the first line of its row. */
@@ -493,6 +498,7 @@ export function mutedWords(question: Question, kept: Kept): string {
  */
 export function detailWords(question: Question, documents: readonly KeptDocument[], kept: Kept): string {
   const { bank } = kept;
+  const { work } = kept.profile;
   switch (question.as) {
     case "item": {
       const document = documents.find(({ record }) => record.hash === question.file);
@@ -556,7 +562,8 @@ export function detailWords(question: Question, documents: readonly KeptDocument
         section(
           "A proposta",
           `<div class="to-line"><span>${agreedWords(question, true)}</span>` +
-            `<span class="m">${owedWords(question)} na obra ${escapeHtml(question.obligation.job)}</span></div>`,
+            `<span class="m">${owedWords(question)} ${workSaid(work, "in-the")} ` +
+            `${escapeHtml(question.obligation.job)}</span></div>`,
         )
       );
     case "settlement":
@@ -588,11 +595,11 @@ export function detailWords(question: Question, documents: readonly KeptDocument
       );
     case "settled-amount":
       return (
-        section("Por que estou perguntando", `<p>${settledWhy(question)}</p>`) +
-        section("A proposta", settledLine(question))
+        section("Por que estou perguntando", `<p>${settledWhy(question, work)}</p>`) +
+        section("A proposta", settledLine(question, work))
       );
     case "changes": {
-      const listed = question.changes.map((change) => `<li>${changeWords[change.kind]}</li>`);
+      const listed = question.changes.map((change) => `<li>${changeWordsOf(work)[change.kind]}</li>`);
       return (
         section("Por que estou perguntando", `<p>${why.changes}</p>`) +
         section("A proposta", `<ol class="changes">${listed.join("")}</ol>`)
@@ -604,26 +611,37 @@ export function detailWords(question: Question, documents: readonly KeptDocument
 /**
  * Why an amount agreed in the chat waits again: when the person it is with is no longer recorded, that the question
  * should be dismissed; after a no, that nothing can be recorded from here; else, as an agreement by hand undone, that it
- * was recorded and undone.
+ * was recorded and undone, the job named by `work`.
  */
-function settledWhy(question: SettledAmountQuestion): string {
+function settledWhy(question: SettledAmountQuestion, work: WorkWord): string {
   if (question.person === undefined) {
     return why.agreedGone;
   }
-  return question.declined ? why.settledDeclined : why.agreed;
+  return question.declined ? settledDeclinedWhy(work) : why.agreed;
+}
+
+/**
+ * Why an amount agreed in the chat and said to be no agreement waits again, once undone, the job named by `work`: `Sem
+ * dizer quem paga e a obra`, `e o serviço`.
+ */
+function settledDeclinedWhy(work: WorkWord): string {
+  return (
+    `Você disse que isto não é um combinado e depois desfez. Sem dizer quem paga e ${workSaid(work, "the")}, ele não ` +
+    "pode ser registrado daqui: recuse de novo, ou registre o combinado na página da pessoa."
+  );
 }
 
 /**
  * What confirming an amount agreed in the chat would record: as an agreement by hand, what it records and its tag and
  * job; after a no, the amount and the person with nothing chosen, and where an agreement is said by hand, a link to the
- * person's page while they are recorded.
+ * person's page while they are recorded. The job is named by `work`.
  */
-function settledLine(question: SettledAmountQuestion): string {
+function settledLine(question: SettledAmountQuestion, work: WorkWord): string {
   const { obligation, person } = question;
   if (!question.declined) {
     return (
       `<div class="to-line"><span>${agreedWords(question, true)}</span>` +
-      `<span class="m">${owedWords(question)} na obra ${escapeHtml(obligation.job)}</span></div>`
+      `<span class="m">${owedWords(question)} ${workSaid(work, "in-the")} ${escapeHtml(obligation.job)}</span></div>`
     );
   }
   const where =
@@ -631,7 +649,7 @@ function settledLine(question: SettledAmountQuestion): string {
       ? ""
       : `<span class="m">Para registrar, use Novo combinado na <a href="${personPath(person)}">página de ` +
         `${escapeHtml(person.name)}</a>.</span>`;
-  return `<div class="to-line"><span>${reais(obligation.amount)}, sem quem paga nem obra.</span>${where}</div>`;
+  return `<div class="to-line"><span>${reais(obligation.amount)}, sem quem paga nem ${work.singular}.</span>${where}</div>`;
 }
 
 /** What the buttons of a reimbursement asked say, yes and no. */
@@ -835,9 +853,6 @@ const why = {
   agreed: "Você registrou este combinado e depois desfez. Confirme para registrar de novo, ou recuse.",
   settled:
     "Você disse que este pagamento é deste combinado e depois desfez. Confirme para ligar de novo, ou recuse se não é.",
-  settledDeclined:
-    "Você disse que isto não é um combinado e depois desfez. Sem dizer quem paga e a obra, ele não pode ser " +
-    "registrado daqui: recuse de novo, ou registre o combinado na página da pessoa.",
   agreedGone:
     "Este combinado era com uma pessoa que foi retirada. Dispense a pergunta; se a pessoa voltar a ser registrada, " +
     "ela pode ser respondida.",

@@ -11,6 +11,7 @@ import type { FailedProblem, ReadingRecord, UnsupportedProblem } from "../core/k
 import type { Item } from "../core/ledger.ts";
 import { centavos, sum } from "../core/money.ts";
 import { type NearDocuments, nearDocuments } from "../core/near-movements.ts";
+import { capitalised, type WorkWord } from "../core/profile.ts";
 import type { Proposal, ProposalState } from "../core/proposals.ts";
 import { arithmeticOf, type DocumentKind, type Field, type Reading } from "../core/reading.ts";
 import type { Records } from "../store/rows.ts";
@@ -92,15 +93,14 @@ export function documentsPage(documents: readonly KeptDocument[], senders: Sende
 /**
  * The page of one document: its file beside what was read from it, its part of the bank, `bank`, the markup
  * `bankSection` gives, the messages that brought it, ending in `asked`, the line of what the chat asked of it, and its
- * proposal.
+ * proposal, its job named by what the business calls a piece of work, `work`.
  */
 export function documentPage(
   document: KeptDocument,
   file: ShownFile,
   neighbours: Neighbours,
   senders: Senders,
-  bank: string,
-  asked: string,
+  { bank, asked, work }: { readonly bank: string; readonly asked: string; readonly work: WorkWord },
 ): Page {
   const { record } = document;
   const label = labelOf(record);
@@ -113,7 +113,7 @@ export function documentPage(
       `<div class="beside"><section class="sheet file">${fileView(record.hash, file)}</section>` +
       `<div class="stack">${readingView(record)}</div></div>` +
       `<div class="stack">${bank}${messagesView(document.messages, senders, asked)}` +
-      `${proposalView(document.proposal)}</div>`,
+      `${proposalView(document.proposal, work)}</div>`,
   };
 }
 
@@ -474,9 +474,9 @@ export function messageItem(
  * The item proposed from the document, in its state: while it waits or once rejected, under `Item proposto`, what the
  * proposal records; once confirmed or corrected, under `Item registrado`, what was recorded, the item as a correction
  * recorded it (`correctedItem`) followed by what the correction changed (`correctionLines`), as A conferir says it; or
- * that none was proposed.
+ * that none was proposed. The job is named by `work`.
  */
-function proposalView(proposal: Proposal | undefined): string {
+function proposalView(proposal: Proposal | undefined, work: WorkWord): string {
   if (proposal === undefined) {
     return '<section class="sheet"><h2>Item proposto</h2><p>Nenhum item foi proposto deste documento.</p></section>';
   }
@@ -486,15 +486,16 @@ function proposalView(proposal: Proposal | undefined): string {
   const recorded = proposal.state === "confirmed" || proposal.state === "corrected";
   return (
     `<section class="sheet"><h2>${recorded ? "Item registrado" : "Item proposto"}</h2>` +
-    `<p class="state">${proposalState(proposal.state)}</p>${items.map(itemView).join("")}` +
-    `${correctionLines(itemChanges(proposal))}</section>`
+    `<p class="state">${proposalState(proposal.state)}</p>${items.map((item) => itemView(item, work)).join("")}` +
+    `${correctionLines(itemChanges(proposal), work)}</section>`
   );
 }
 
-function itemView(item: Item): string {
+/** What an item records, field by field, its job under what the business calls a piece of work, `work`. */
+function itemView(item: Item, work: WorkWord): string {
   const known = (value: string | undefined) => (value === undefined ? "Não informado" : escapeHtml(value));
   return fieldList([
-    ["Obra", escapeHtml(item.job)],
+    [capitalised(work.singular), escapeHtml(item.job)],
     ["Valor", amount(item.amount)],
     ["Descrição", escapeHtml(item.description)],
     ["Dia da compra", known(item.day === undefined ? undefined : formatDay(item.day))],

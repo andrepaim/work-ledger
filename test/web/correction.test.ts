@@ -2,6 +2,7 @@ import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import type { ItemChange } from "../../src/core/item-corrections.ts";
 import { centavos } from "../../src/core/money.ts";
+import { defaultWorkWord } from "../../src/core/profile.ts";
 import { largestAmount } from "../../src/core/reading.ts";
 import {
   amountOf,
@@ -174,7 +175,7 @@ describe("accept-correct-item: the form", () => {
   const item = proposedItem(contents.gravel);
 
   it("draws each field under its label, filled with what the item says, and the jobs known once each as given", () => {
-    const inside = correctionInside(item, undefined, ["área", "Banheiro", "cozinha"]);
+    const inside = correctionInside(item, undefined, ["área", "Banheiro", "cozinha"], defaultWorkWord);
 
     expect(inside).toBe(
       '<div class="field"><label for="obra">Obra</label><input class="input text" type="text" list="obras" required ' +
@@ -191,8 +192,13 @@ describe("accept-correct-item: the form", () => {
 
   it("holds what was typed, marking each field that cannot be taken with the line that says why under it", () => {
     const sent = { job: " ", amount: "4,8", day: "14/13/2026", description: `"><b>` };
-    const one = correctionInside(item, { typed: sent, faults: ["amount"] }, []);
-    const all = correctionInside(item, { typed: sent, faults: ["job", "amount", "day", "description"] }, []);
+    const one = correctionInside(item, { typed: sent, faults: ["amount"] }, [], defaultWorkWord);
+    const all = correctionInside(
+      item,
+      { typed: sent, faults: ["job", "amount", "day", "description"] },
+      [],
+      defaultWorkWord,
+    );
 
     expect(one).toContain('id="obra" name="obra" value=" "><datalist id="obras"></datalist></div>');
     expect(one).toContain(
@@ -221,7 +227,7 @@ describe("accept-corrected-shown: what a correction changed, one line per field"
     ];
     const amt = (reais: string) => `<span class="amt"><span class="cur">R$ </span>${reais}</span>`;
 
-    expect(correctionLines(changes)).toBe(
+    expect(correctionLines(changes, defaultWorkWord)).toBe(
       '<ul class="corrections"><li>Obra: cozinha → &lt;i&gt;banheiro&lt;/i&gt;</li>' +
         `<li>Valor: ${amt("480,00")} → ${amt("490,00")}</li><li>Data: 14/01/2026 → 15/01/2026</li>` +
         "<li>Descrição: Brita → Brita 1</li></ul>",
@@ -229,15 +235,15 @@ describe("accept-corrected-shown: what a correction changed, one line per field"
   });
 
   it("says when there was no day or is none, and nothing when nothing changed", () => {
-    expect(correctionLines([{ field: "day", was: undefined, now: "2026-01-15" }])).toBe(
+    expect(correctionLines([{ field: "day", was: undefined, now: "2026-01-15" }], defaultWorkWord)).toBe(
       '<ul class="corrections"><li>Data: sem data → 15/01/2026</li></ul>',
     );
-    expect(correctionLines([{ field: "day", was: "2026-01-14", now: undefined }])).toBe(
+    expect(correctionLines([{ field: "day", was: "2026-01-14", now: undefined }], defaultWorkWord)).toBe(
       '<ul class="corrections"><li>Data: 14/01/2026 → sem data</li></ul>',
     );
-    expect(correctionLines([{ field: "description", was: "<b>", now: "&" }])).toBe(
+    expect(correctionLines([{ field: "description", was: "<b>", now: "&" }], defaultWorkWord)).toBe(
       '<ul class="corrections"><li>Descrição: &lt;b&gt; → &amp;</li></ul>',
     );
-    expect(correctionLines([])).toBe("");
+    expect(correctionLines([], defaultWorkWord)).toBe("");
   });
 });

@@ -413,4 +413,16 @@ export const migrations: readonly string[] = [
     CHECK ((field IS NOT NULL) = (problem IS NOT NULL AND problem IN ('answer-of-another-shape', 'ask-refused')))
   ) STRICT;
   `,
+  // The business's profile, the words its screens use: for now what it calls a piece of work, the word for one, the
+  // word for many and its gender, in one row at most, the first. Whether a word is well formed is a
+  // rule of the core the store reads it back through, which refuses one that is not. No earlier version kept a
+  // profile, so a database brought forward has none, which reads as the default.
+  `
+  CREATE TABLE profile (
+    position      INTEGER PRIMARY KEY CHECK (position = 1),
+    work_singular TEXT NOT NULL,
+    work_plural   TEXT NOT NULL,
+    work_gender   TEXT NOT NULL CHECK (work_gender IN ('f', 'm'))
+  ) STRICT;
+  `,
 ];

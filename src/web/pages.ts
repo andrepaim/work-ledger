@@ -2,6 +2,7 @@ import type { ItemPayment, JobReceipt, JobReceipts } from "../core/job-receipts.
 import { type Ledger, ownSide } from "../core/ledger.ts";
 import type { Centavos } from "../core/money.ts";
 import type { Person } from "../core/people.ts";
+import { capitalised, type WorkWord, workSaid } from "../core/profile.ts";
 import { type Flow, type JobItems, type JobTotals, jobItems, jobs } from "../core/totals.ts";
 import { addressCode } from "./address-code.ts";
 import { documentPath, nearPlace } from "./document-bank.ts";
@@ -11,9 +12,10 @@ import { personPath } from "./people-query.ts";
 import { reviewAddress } from "./review-query.ts";
 import type { Page } from "./shell.ts";
 
-// The pages of the jobs, in Portuguese. Everything that comes from the data, a job, a supplier or a description, goes
-// through `escapeHtml` before it enters a page, and is only ever the content of an element; a job's address holds the
-// code of its name, never the name.
+// The pages of the jobs, in Portuguese, each naming a job by what the business calls a piece of work, in the form its
+// sentence needs (`workSaid`): a word of letters, spaces and hyphens only. Everything that comes from the data, a job, a
+// supplier or a description, goes through `escapeHtml` before it enters a page, and is only ever the content of an
+// element; a job's address holds the code of its name, never the name, and is the same whatever the word.
 
 /** The address of a job's page: `/obras/` and the code of its name. */
 export function jobPath(job: string): string {
@@ -21,16 +23,28 @@ export function jobPath(job: string): string {
 }
 
 /**
- * The list of the jobs the ledger knows, at `/obras`, in the order `jobs` gives: each a row that opens its page, with,
- * when it has items, how many and what they add up to.
+ * The list of the jobs the ledger knows, at `/obras`, titled with many of `work`, `Obras`, in the order `jobs` gives:
+ * each a row that opens its page, with, when it has items, how many and what they add up to; with none, that there is
+ * none, `Nenhuma obra ainda.`
  */
-export function jobsPage(ledger: Ledger): Page {
+export function jobsPage(ledger: Ledger, work: WorkWord): Page {
   const rows = jobs(ledger).map((job) => jobRow(job, jobItems(ledger, job)));
   const listed =
     rows.length === 0
-      ? '<p class="sheet empty">Nenhuma obra ainda.</p>'
+      ? `<p class="sheet empty">${noJobsWords(work)}</p>`
       : `<ul class="sheet rows">${rows.join("")}</ul>`;
-  return { title: "Obras", screen: "jobs", content: `<h1>Obras</h1>${listed}` };
+  const title = capitalised(work.plural);
+  return { title, screen: "jobs", content: `<h1>${title}</h1>${listed}` };
+}
+
+/** That the ledger knows no job, of `work`: `Nenhuma obra ainda.`, `Nenhum serviço ainda.` */
+export function noJobsWords(work: WorkWord): string {
+  return `${capitalised(workSaid(work, "none"))} ainda.`;
+}
+
+/** The words of a link to a job's page, of `work`: `Ver na obra`, `Ver no serviço`. */
+export function seeInJobWords(work: WorkWord): string {
+  return `Ver ${workSaid(work, "in-the")}`;
 }
 
 function jobRow(job: string, { items, total }: JobItems): string {
@@ -48,8 +62,8 @@ function receipts(count: number): string {
 /**
  * What a job's page shows besides its name: what the business received and paid, as the business named sees it or its
  * own side, when anything of the job is recorded for that side; the items recorded for it, with who paid them; the people recorded, by whom a payer is named; how many
- * proposals of an item of it wait for a decision; and its section of what was agreed for it, drawn as a person's is, or
- * nothing.
+ * proposals of an item of it wait for a decision; its section of what was agreed for it, drawn as a person's is, or
+ * nothing; and what the business calls a piece of work.
  */
 export type JobView = {
   readonly totals: JobTotals | undefined;
@@ -57,6 +71,7 @@ export type JobView = {
   readonly people: readonly Person[];
   readonly waiting: number;
   readonly agreements: string;
+  readonly work: WorkWord;
 };
 
 /**
@@ -64,13 +79,13 @@ export type JobView = {
  * there are totals to show; then what was agreed for it, when anything was; then the receipts recorded for the job, with who paid them and what waits counted apart
  * and never in them.
  */
-export function jobPage(job: string, { totals, receipts, people, waiting, agreements }: JobView): Page {
+export function jobPage(job: string, { totals, receipts, people, waiting, agreements, work }: JobView): Page {
   return {
     title: job,
     screen: "jobs",
     content:
-      `<a class="back" href="/obras">${icon("left")}Obras</a><h1>${escapeHtml(job)}</h1>` +
-      `${totals === undefined ? "" : summary(totals)}${agreements}${receiptsSection(receipts, people, waiting)}`,
+      `<a class="back" href="/obras">${icon("left")}${capitalised(work.plural)}</a><h1>${escapeHtml(job)}</h1>` +
+      `${totals === undefined ? "" : summary(totals)}${agreements}${receiptsSection(receipts, people, waiting, work)}`,
   };
 }
 
@@ -93,7 +108,7 @@ function summary(totals: JobTotals): string {
  * they show, then the line of what waits, when any does, then the table; or, with none, a line that says so, then the
  * line of what waits.
  */
-function receiptsSection(found: JobReceipts, people: readonly Person[], waiting: number): string {
+function receiptsSection(found: JobReceipts, people: readonly Person[], waiting: number, work: WorkWord): string {
   const { receipts: listed, total, paidByOwnSide } = found;
   const paidLine =
     paidByOwnSide.count === 0
@@ -101,10 +116,11 @@ function receiptsSection(found: JobReceipts, people: readonly Person[], waiting:
       : `<p class="paid-count">${amount(paidByOwnSide.total)} pagos por você, em ${receipts(paidByOwnSide.count)}</p>`;
   const shown =
     listed.length === 0
-      ? `<p class="sheet empty">Nenhum recibo registrado nesta obra ainda.</p>${waitingLine(waiting)}`
+      ? `<p class="sheet empty">Nenhum recibo registrado ${workSaid(work, "in-this")} ainda.</p>` +
+        waitingLine(waiting, work)
       : `<div class="figures"><div class="sheet figure-sheet"><p class="figure">${amount(total)}</p>` +
-        `<p class="count">${receipts(listed.length)}</p>${paidLine}<p class="note">${whoPaidWords(listed)}</p></div>` +
-        `</div>${waitingLine(waiting)}${table(listed, total, people)}`;
+        `<p class="count">${receipts(listed.length)}</p>${paidLine}<p class="note">${whoPaidWords(listed, work)}</p>` +
+        `</div></div>${waitingLine(waiting, work)}${table(listed, total, people)}`;
   return `<section class="job-items"><h2 class="section-title">Recibos registrados</h2>${shown}</section>`;
 }
 
@@ -112,8 +128,8 @@ function receiptsSection(found: JobReceipts, people: readonly Person[], waiting:
  * What the receipts show, and what they do not: who paid them, while none has a payment; that those with none do not,
  * when some have and some have not; nothing of it once all have.
  */
-function whoPaidWords(listed: readonly JobReceipt[]): string {
-  const shows = "O que os recibos confirmados mostram que foi comprado para esta obra.";
+function whoPaidWords(listed: readonly JobReceipt[], work: WorkWord): string {
+  const shows = `O que os recibos confirmados mostram que foi comprado para ${workSaid(work, "this")}.`;
   const unpaid = listed.filter(({ paid }) => paid === undefined).length;
   if (unpaid === 0) {
     return shows;
@@ -124,15 +140,25 @@ function whoPaidWords(listed: readonly JobReceipt[]): string {
 }
 
 /** How many proposals of an item of the job wait for a decision, linking to the items in A conferir; none at zero. */
-function waitingLine(waiting: number): string {
+function waitingLine(waiting: number, work: WorkWord): string {
   if (waiting === 0) {
     return "";
   }
-  const said =
-    waiting === 1
-      ? "1 recibo lido desta obra espera sua decisão."
-      : `${waiting} recibos lidos desta obra esperam sua decisão.`;
-  return `<p class="line warn">${icon("clock")}${said} <a href="${reviewAddress("items")}">Ver em A conferir</a></p>`;
+  return (
+    `<p class="line warn">${icon("clock")}${waitingWords(waiting, work)} ` +
+    `<a href="${reviewAddress("items")}">Ver em A conferir</a></p>`
+  );
+}
+
+/**
+ * How many receipts read for a job wait for a decision, in words, of `work`: `1 recibo lido desta obra espera sua
+ * decisão.`, `3 recibos lidos deste serviço esperam sua decisão.`
+ */
+export function waitingWords(waiting: number, work: WorkWord): string {
+  const of = workSaid(work, "of-this");
+  return waiting === 1
+    ? `1 recibo lido ${of} espera sua decisão.`
+    : `${waiting} recibos lidos ${of} esperam sua decisão.`;
 }
 
 /**

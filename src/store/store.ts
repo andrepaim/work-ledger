@@ -35,7 +35,8 @@ type Columns = {
 /**
  * Each table with its columns, in the order rows must be written for a row to exist before another refers to it. The
  * identifiers of people are written whole: one given by mistake is taken away, and one taken from a person and given to
- * another, or to the same one again, comes after the identifiers that person had. An item with its evidence, a payment
+ * another, or to the same one again, comes after the identifiers that person had; so is the profile, its one row
+ * written again with every change. An item with its evidence, a payment
  * with its documents, a payment's bank evidence, an obligation, an allocation and a person may go, as undoing the
  * decision that recorded them takes them out. A payment whose job an undo takes back keeps its row, its `job` written
  * again as null, as any column that is not a key is.
@@ -153,6 +154,7 @@ function tables(): Readonly<Record<keyof Rows, Columns>> {
     },
     people: { key: ["id"], rest: ["name"], removable: true },
     person_identifiers: { key: ["kind", "value"], rest: ["person", "source"], whole: true },
+    profile: { key: [], rest: ["work_singular", "work_plural", "work_gender"], whole: true },
   };
 }
 
@@ -225,6 +227,7 @@ function read(connection: Connection): Records {
     day_readings: select("day_readings"),
     people: select("people"),
     person_identifiers: select("person_identifiers"),
+    profile: select("profile"),
   });
 }
 

@@ -12,6 +12,8 @@ import type { Fonts } from "./fonts.ts";
 import { bodyLimit, refusedUnread, tooLarge } from "./own-form.ts";
 import { owned, owningAnswer } from "./owning.ts";
 import { paid, payingOf, paymentAnswer, paymentAt } from "./payment.ts";
+import { profilePath } from "./profile-page.ts";
+import { profilingAnswer, profilingOf, saved } from "./profiling.ts";
 import { registered, registeringOf, registrationAnswer, registrationAt } from "./registration.ts";
 import { reimbursed, reimbursingAnswer, reimbursingAt, reimbursingOf } from "./reimbursing.ts";
 import { renamed, renamingAnswer } from "./renaming.ts";
@@ -47,8 +49,8 @@ const plain = "text/plain; charset=utf-8";
  * Serves the records of `store` as `options.business` sees them, and the kept files `options.file` reads, on the
  * loopback address only, and takes the decisions of A conferir, the answers to the reimbursements asked, to the
  * payments told and to the agreements told, the people registered and renamed from Pessoas, what
- * was agreed with them and the payments said of their agreements, and the payments of documents said from their pages,
- * sent from its own pages. A `port` of 0 takes any free port; `url` says which.
+ * was agreed with them and the payments said of their agreements, the payments of documents said from their pages, and
+ * the business's profile, sent from its own pages. A `port` of 0 takes any free port; `url` says which.
  */
 export function serve(store: Store, options: ServeOptions): Promise<Running> {
   const secret = options.secret ?? randomBytes(32).toString("hex");
@@ -106,7 +108,8 @@ function headersOf(answer: Response): Readonly<Record<string, string>> {
  * Answers only a request addressed to this application by its own name. A page of another site that points a name
  * of its own at this machine is refused before anything is read. A POST to the address of a reimbursement asked or of a
  * payment told is its answer, one to a proposal's address is a decision, one to
- * an entry's address of Pessoas a registration or a rename, and one to a document's address a payment; every other request is
+ * an entry's address of Pessoas a registration or a rename, one to a document's address a payment, and one to `/perfil`
+ * the profile; every other request is
  * answered by `respond`, which refuses all but a GET.
  */
 async function answerTo(
@@ -146,8 +149,8 @@ async function answerTo(
  * follows
  * `/conferir/`, the registration of the entry whose code follows `/pessoas/`, that it
  * is the business's own, the rename of the person it is, what was agreed with them or that a payment is of one of their agreements, as the form's
- * `acao` says, or the payment of the document whose hash follows
- * `/documentos/`. Each reads its form, refused when it is not this page's or is malformed, and only then is taken, in
+ * `acao` says, the payment of the document whose hash follows
+ * `/documentos/`, or the business's profile, at `/perfil`. Each reads its form, refused when it is not this page's or is malformed, and only then is taken, in
  * one transaction of the store that reads, takes and writes.
  */
 function takenAt(
@@ -157,6 +160,17 @@ function takenAt(
   store: Store,
   view: View,
 ): ((body: Uint8Array) => Response | Promise<Response>) | undefined {
+  if (path === profilePath) {
+    return (body) => {
+      const form = profilingOf(body, view.keys.secret);
+      return form.ok
+        ? profilingAnswer(
+            store.change((records) => saved(records, form.value)),
+            view,
+          )
+        : form.refusal;
+    };
+  }
   const reimbursement = reimbursingAt(path);
   if (reimbursement !== undefined) {
     return (body) => {

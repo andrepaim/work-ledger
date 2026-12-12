@@ -1,3 +1,4 @@
+import { capitalised, type WorkWord } from "../core/profile.ts";
 import { escapeHtml, type Icon, icon } from "./markup.ts";
 
 // The frame every page sits in: a rail with the product's name, the business, the navigation and the promise that
@@ -7,19 +8,23 @@ import { escapeHtml, type Icon, icon } from "./markup.ts";
 type Item = { readonly screen: string; readonly label: string; readonly path: string; readonly icon: Icon };
 
 /**
- * The screens there are, in the order of the navigation: the main group, then the group at the bottom. A later slice
- * adds a screen here, and nowhere else in the shell.
+ * The screens there are, in the order of the navigation: the main group, then the group at the bottom. The jobs are
+ * named by what the business calls a piece of work, `work`, many of it, as a title writes it: `Obras`, `Encomendas`. A
+ * later slice adds a screen here, and nowhere else in the shell.
  */
-function navigation() {
+function navigation(work: WorkWord) {
   return {
     main: [
       { screen: "home", label: "Hoje", path: "/", icon: "home" },
       { screen: "review", label: "A conferir", path: "/conferir", icon: "review" },
       { screen: "people", label: "Pessoas", path: "/pessoas", icon: "people" },
-      { screen: "jobs", label: "Obras", path: "/obras", icon: "jobs" },
+      { screen: "jobs", label: capitalised(work.plural), path: "/obras", icon: "jobs" },
       { screen: "money", label: "Dinheiro", path: "/dinheiro", icon: "money" },
     ],
-    bottom: [{ screen: "documents", label: "Documentos", path: "/documentos", icon: "documents" }],
+    bottom: [
+      { screen: "documents", label: "Documentos", path: "/documentos", icon: "documents" },
+      { screen: "profile", label: "Perfil do negócio", path: "/perfil", icon: "person" },
+    ],
   } as const satisfies Readonly<Record<"main" | "bottom", readonly Item[]>>;
 }
 
@@ -32,16 +37,17 @@ export type Screen = Navigation[keyof Navigation][number]["screen"];
 export type Page = { readonly title: string; readonly screen: Screen | undefined; readonly content: string };
 
 /**
- * What the shell shows around every page: the business, when one is named, and how many decisions wait for the owner.
+ * What the shell shows around every page: the business, when one is named, how many decisions wait for the owner, and
+ * what the business calls a piece of work.
  */
-export type Frame = { readonly business: string | undefined; readonly waiting: number };
+export type Frame = { readonly business: string | undefined; readonly waiting: number; readonly work: WorkWord };
 
 /**
  * `page` as a whole document, inside the shell: the navigation marks the screen it belongs to and gives A conferir the
  * count of what waits, when anything does, and the rail names the business, when one is named, as text.
  */
-export function shell(page: Page, { business, waiting }: Frame): string {
-  const { main, bottom } = navigation();
+export function shell(page: Page, { business, waiting, work }: Frame): string {
+  const { main, bottom } = navigation(work);
   const items = (group: readonly Item[]) => group.reduce((list, item) => list + itemOf(item, page.screen, waiting), "");
   return (
     `<!doctype html>\n<html lang="pt-BR"><head><meta charset="utf-8">` +

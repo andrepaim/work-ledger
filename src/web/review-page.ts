@@ -30,7 +30,7 @@ import { formatInstant, writtenAtUtc } from "./format.ts";
 import { icon } from "./markup.ts";
 import { toldDetail, toldLineOf, toldQuestionOf } from "./notice-pane.ts";
 import { toldCode, toldOf } from "./notices.ts";
-import { jobPath } from "./pages.ts";
+import { jobPath, seeInJobWords } from "./pages.ts";
 import { pairDetail } from "./pair-pane.ts";
 import { pairCode, pairsOf } from "./pairs.ts";
 import { askedLine, askedQuestion, reimbursementDetail } from "./reimbursement-pane.ts";
@@ -532,7 +532,7 @@ function detail(
         `${question.as === "item" ? itemAskedLine(records, question.file) : ""}` +
         `${detailWords(question, documentsOf(records), records)}` +
         `${correction(records, proposal, question, review, keys)}${bar(records, proposal, question, review.filter, keys)}`
-      : `<p class="decided-line">Já decidida: ${howDecided(decision)}</p>${correctionLines(itemChanges(proposal))}` +
+      : `<p class="decided-line">Já decidida: ${howDecided(decision)}</p>${correctionLines(itemChanges(proposal), records.profile.work)}` +
         `${ownedQuestion(question, proposal.state === "confirmed") ? ownedList(question) : ""}` +
         `${question.as === "told" ? toldList(question, records.ledger) : ""}` +
         `${seenInJob(records, proposal, question, (link) => `<p class="to-job-line">${link}</p>`)}` +
@@ -661,7 +661,8 @@ function correction(records: Records, proposal: Proposal, question: Question, re
     return "";
   }
   const { correcting } = review;
-  const inside = correctionInside(question.item, correcting, knownJobs(records.ledger, records.proposals));
+  const known = knownJobs(records.ledger, records.proposals);
+  const inside = correctionInside(question.item, correcting, known, records.profile.work);
   return (
     `<details class="disclosure correct"${correcting === undefined ? "" : " open"}><summary>${icon("right")}Corrigir ` +
     `antes de confirmar</summary>${form("disclosed correct-form", proposal, review.filter, keys, inside)}</details>`
@@ -841,14 +842,16 @@ function correctedDone(question: Question): string | undefined {
 
 /**
  * The link to the page of the job of the item a confirmed or corrected proposal recorded, as `placed` puts it, when the
- * ledger holds that item now, its job as the ledger keeps it; nothing for any other proposal.
+ * ledger holds that item now, its job as the ledger keeps it, `Ver na obra` as the profile names a piece of work
+ * (`seeInJobWords`); nothing for any other proposal.
  */
 function seenInJob(records: Records, proposal: Proposal, question: Question, placed: (link: string) => string): string {
   const item =
     (proposal.state === "confirmed" || proposal.state === "corrected") && question.as === "item"
       ? records.ledger.items.find(({ id }) => id === question.item.id)
       : undefined;
-  return item === undefined ? "" : placed(`<a class="to-job" href="${jobPath(item.job)}">Ver na obra</a>`);
+  const words = seeInJobWords(records.profile.work);
+  return item === undefined ? "" : placed(`<a class="to-job" href="${jobPath(item.job)}">${words}</a>`);
 }
 
 /**

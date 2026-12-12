@@ -396,6 +396,7 @@ describe("accept-store-round-trip: what is written to the database is read back 
       readings: [],
       days: [],
       people: [],
+      profile: { work: { singular: "obra", plural: "obras", gender: "f" } },
     });
     store.close();
   });
@@ -3048,7 +3049,7 @@ describe("accept-store-migrates: a database made by an earlier version opens int
     reopened.close();
     const database = new Database(file);
 
-    expect(database.pragma("user_version", { simple: true })).toBe(13);
+    expect(database.pragma("user_version", { simple: true })).toBe(14);
     database.close();
   });
 
@@ -3101,7 +3102,7 @@ describe("accept-store-migrates: a database made by an earlier version opens int
     reopened.close();
     const database = new Database(file);
 
-    expect(database.pragma("user_version", { simple: true })).toBe(13);
+    expect(database.pragma("user_version", { simple: true })).toBe(14);
     database.close();
   });
 
@@ -3150,7 +3151,7 @@ describe("accept-store-migrates: a database made by an earlier version opens int
     reopened.close();
     const database = new Database(file);
 
-    expect(database.pragma("user_version", { simple: true })).toBe(13);
+    expect(database.pragma("user_version", { simple: true })).toBe(14);
     database.close();
   });
 
@@ -3200,7 +3201,7 @@ describe("accept-store-migrates: a database made by an earlier version opens int
     reopened.close();
     const database = new Database(file);
 
-    expect(database.pragma("user_version", { simple: true })).toBe(13);
+    expect(database.pragma("user_version", { simple: true })).toBe(14);
     database.close();
   });
 
@@ -3233,7 +3234,7 @@ describe("accept-store-migrates: a database made by an earlier version opens int
     reopened.close();
     const database = new Database(file);
 
-    expect(database.pragma("user_version", { simple: true })).toBe(13);
+    expect(database.pragma("user_version", { simple: true })).toBe(14);
     database.close();
   });
 
@@ -3280,7 +3281,7 @@ describe("accept-store-migrates: a database made by an earlier version opens int
     reopened.close();
     const database = new Database(file);
 
-    expect(database.pragma("user_version", { simple: true })).toBe(13);
+    expect(database.pragma("user_version", { simple: true })).toBe(14);
     database.close();
   });
 
@@ -3372,7 +3373,7 @@ describe("accept-store-migrates: a database made by an earlier version opens int
     reopened.close();
     const database = new Database(file);
 
-    expect(database.pragma("user_version", { simple: true })).toBe(13);
+    expect(database.pragma("user_version", { simple: true })).toBe(14);
     database.close();
   });
 
@@ -3413,7 +3414,7 @@ describe("accept-store-migrates: a database made by an earlier version opens int
     reopened.close();
     const database = new Database(file);
 
-    expect(database.pragma("user_version", { simple: true })).toBe(13);
+    expect(database.pragma("user_version", { simple: true })).toBe(14);
     database.close();
   });
 
@@ -3562,7 +3563,7 @@ describe("accept-store-migrates: a database made by an earlier version opens int
     reopened.close();
     const migrated = new Database(file);
 
-    expect(migrated.pragma("user_version", { simple: true })).toBe(13);
+    expect(migrated.pragma("user_version", { simple: true })).toBe(14);
     migrated.close();
   });
 
@@ -3659,7 +3660,7 @@ describe("accept-store-migrates: a database made by an earlier version opens int
     expect(database.prepare("SELECT changes FROM proposals WHERE id = 'job'").pluck().get()).toBe(
       '[ {"kind": "assign-job", "payment": "p", "job": "x"} ]',
     );
-    expect(database.pragma("user_version", { simple: true })).toBe(13);
+    expect(database.pragma("user_version", { simple: true })).toBe(14);
     database.close();
   });
 
@@ -3745,7 +3746,7 @@ describe("opening a database", () => {
     database.pragma("user_version = 99");
     database.close();
 
-    expect(() => openStore(file)).toThrow("the database is at schema version 99; this program knows up to version 13");
+    expect(() => openStore(file)).toThrow("the database is at schema version 99; this program knows up to version 14");
   });
 
   it("cannot be used once it is closed", () => {

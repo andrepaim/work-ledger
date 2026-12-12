@@ -190,7 +190,8 @@ folder `WORK_LEDGER_DATA` names. Only the owner can run it for real: it is not o
 your decisions on what waits for them: it opens the database of the data folder, refusing it as `npm run import` does,
 and serves it at <http://127.0.0.1:4320/>, or on the port named, printing the address. Every page sits in the same
 frame: a rail, a bar at the top on a narrow screen, with the navigation, *Hoje*, *A conferir*, with how many decisions
-wait for you, *Pessoas*, *Obras*, *Dinheiro* and *Documentos*, the business when one is named, and the promise that nothing is sent
+wait for you, *Pessoas*, *Obras*, or what the business calls a piece of work (below), *Dinheiro*, *Documentos* and
+*Perfil do negócio*, the business when one is named, and the promise that nothing is sent
 or paid from there and that your decisions stay on this computer. The first page, *Hoje*, at `/`, says today's date, what came
 in and what went out in the period chosen in it, as *Dinheiro* says it and each a link to it, how many decisions wait
 for you and of what kind, how far the bank, the conversations and the documents were imported or read, and the five
@@ -232,7 +233,7 @@ recorded. Such a decision can be undone
 from the line that says what was just decided or from the proposal's page, found under the chip *Decididas*, which
 lists what was decided, the latest first: *Desfazer* takes back what the decision recorded and puts the question back
 in the queue, unless something recorded since rests on it, which the page then says. A decision, an undo among them, a
-registration, a rename, an entry said to be the business's own, an agreement or a payment said of one from *Pessoas*, a payment said from a document's page or from *Pagamentos* and an answer to what the chat asked or told from *Pedidos* are the only things the application writes: a decision is written to the database with its history, in one transaction, against the version of the
+registration, a rename, an entry said to be the business's own, an agreement or a payment said of one from *Pessoas*, a payment said from a document's page or from *Pagamentos*, an answer to what the chat asked or told from *Pedidos* and the profile saved from *Perfil do negócio* are the only things the application writes: a decision is written to the database with its history, in one transaction, against the version of the
 proposal the page showed, the same form sent twice counting once, and a decision made meanwhile in another window is
 refused with the proposal shown again. All of them are taken only from the application's own page, as the browser tells it and as
 a secret made each time the server starts, carried by the page's form, shows; any other request that is not a GET is
@@ -305,7 +306,14 @@ the business paid, who paid each when a payment names its document, and a link t
 read for it still wait in *A conferir*. Confirming an item in *A conferir*, corrected or not, puts it in its job, linked from there as *Ver na obra*, and undoing it takes it
 out. A payment said from a document's page counts for the job of the item that has the document in its evidence, whether
 the item was confirmed before or after it, and for none once that item is undone; a payment confirmed to a job counts
-for that job. No address holds a name, a job's name, an identifier or an id, since addresses end up in the browser's history: a
+for that job. The page *Perfil do negócio*, at `/perfil`, says how the business appears, the name of its own record
+linking to its page, and asks what it calls a piece of work: one of seven words offered, *Obras e reformas*,
+*Encomendas*, *Atendimentos*, *Serviços*, *Projetos*, *Turmas e aulas* and *Pedidos de clientes*, or *Outro*, a word of
+its own for one and for many, of letters, spaces and hyphens, with its gender; under them three sentences of the screens
+show the word saved. *Salvar* keeps it in the database, with no history and no undo, since it is a preference about the
+screens and not a decision, saving another word being the undo, and from the next page on every screen names a job by
+it: *Encomendas* in the navigation, `Nenhuma encomenda ainda.`, `Ver no serviço`, `Diga o serviço.`; a database that
+kept none says *obra*, as before. The addresses do not change: the jobs stay at `/obras`. No address holds a name, a job's name, an identifier or an id, since addresses end up in the browser's history: a
 proposal, an entry of *Pessoas* and a job are named in their address by a code, the first 32 hexadecimal characters of
 the SHA-256 of its id, its key or its name, worked out each time and kept nowhere; an address that held a name before
 is not found. The stylesheet and its fonts, IBM Plex Sans and IBM Plex

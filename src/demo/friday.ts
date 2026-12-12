@@ -1,6 +1,7 @@
 import { emptyBank } from "../core/bank.ts";
 import { emptyConversations } from "../core/conversation.ts";
 import { centavos } from "../core/money.ts";
+import { defaultProfile } from "../core/profile.ts";
 import type { Records } from "../store/rows.ts";
 
 // Invented data for the demonstration: the Friday of the design document, seen by the contractor, plus one receipt
@@ -105,4 +106,5 @@ export const friday: Records = {
   readings: [],
   days: [],
   people: [],
+  profile: defaultProfile,
 };

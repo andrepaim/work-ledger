@@ -345,6 +345,14 @@ propostas feitas, resultado. A primary **Importar agora** (shows a short progres
 
 This screen is where "generic" becomes visible. It is also the prototype's profile switcher.
 
+*As built so far (slice 28a, 12 December 2026).* The page is `/perfil`, in the navigation's foot group. It shows how
+the business appears (the own record's name, edited on its own page) and lets the owner choose **what the business
+calls a piece of work**: seven presets (*Obras e reformas*, *Encomendas*, *Atendimentos*, *Serviços*, *Projetos*,
+*Turmas e aulas*, *Pedidos de clientes*) or a word of its own, singular, plural and gender. Every screen that names a
+piece of work uses it, with the agreement Portuguese asks of its gender; addresses do not change. The change takes
+effect on saving, the pages having no script. What follows in this section (the client's word, the closing, the
+shapes, the modules, the rhythm) is still the design, not built.
+
 - **Tipo de negócio**: cards for presets: "Obras e reformas", "Encomendas", "Mensalidades", "Atendimentos com hora
   marcada", "Vendas na conta", "Personalizado". The three presets with data (section 9) switch the whole prototype; the
   others are shown as cards marked "sem dados neste protótipo".

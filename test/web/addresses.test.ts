@@ -9,6 +9,7 @@ import { everyone } from "../../src/core/everyone.ts";
 import { ownSide } from "../../src/core/ledger.ts";
 import { centavos } from "../../src/core/money.ts";
 import { type Identifier, nameKey } from "../../src/core/people.ts";
+import { defaultWorkWord } from "../../src/core/profile.ts";
 import type { Change, Proposal } from "../../src/core/proposals.ts";
 import { jobs } from "../../src/core/totals.ts";
 import { dayHash } from "../../src/store/day-hash.ts";
@@ -18,6 +19,7 @@ import { askedOf, decided, decisionAnswer } from "../../src/web/decision.ts";
 import { owned, owningAnswer } from "../../src/web/owning.ts";
 import { pairCode, pairsOf } from "../../src/web/pairs.ts";
 import { paid, payingOf, paymentAnswer } from "../../src/web/payment.ts";
+import { profilingAnswer, saved } from "../../src/web/profiling.ts";
 import { registered, registeringOf, registrationAnswer } from "../../src/web/registration.ts";
 import { reimbursementCode, reimbursementsOf } from "../../src/web/reimbursements.ts";
 import { reimbursed, reimbursingAnswer, reimbursingOf } from "../../src/web/reimbursing.ts";
@@ -236,7 +238,7 @@ const addressesIn = (page: string) =>
 
 /** Whether an address is a page of the application, to be followed. */
 const followed = (address: string) =>
-  /^\/(\?|$)|^\/(conferir|pessoas|obras|documentos|dinheiro)(\/|\?|$)/.test(address);
+  /^\/(\?|$)|^\/(conferir|pessoas|obras|documentos|dinheiro|perfil)(\/|\?|$)/.test(address);
 
 /**
  * A form sent with POST: its address, its version, the value of each of its buttons, the movement it names, if it
@@ -628,6 +630,7 @@ const paths = [
   "/obras",
   "/dinheiro",
   "/documentos",
+  "/perfil",
   `/conferir/${hex32}`,
   `/conferir/par/${hex32}`,
   `/conferir/pedido/${hex32}`,
@@ -650,7 +653,7 @@ const parameters = [
 ].join("|");
 
 const shape = new RegExp(
-  `^(?:#conteudo|/estilo\\.css|/documentos/[0-9a-f]{64}\\?feito=pago#no-banco|(?:${paths.join("|")})(?:\\?(?:${parameters})(?:&(?:${parameters}))*)?)$`,
+  `^(?:#conteudo|/estilo\\.css|/documentos/[0-9a-f]{64}\\?feito=pago#no-banco|/perfil\\?feito=salvo|(?:${paths.join("|")})(?:\\?(?:${parameters})(?:&(?:${parameters}))*)?)$`,
 );
 
 /** The codes `records` give: of each proposal's id, of each entry's key, and of each job's name. */
@@ -824,6 +827,25 @@ describe("accept-addresses-hold-no-names: every address the application writes i
     },
     walkTimeout,
   );
+
+  it("writes on Perfil do negócio, and after saving it, only the fixed shapes, the same whatever the word kept", async () => {
+    const records = {
+      ...recordsHolding(plainTexts()),
+      profile: { work: { singular: "aula", plural: "aulas", gender: "f" } },
+    } as const;
+    const view = viewOf(plainTexts());
+    const page = String((await get(records, view, "/perfil")).body);
+    const written = [
+      ...addressesIn(page),
+      String(profilingAnswer(saved(records, { ok: true, value: defaultWorkWord }), view).location),
+    ];
+
+    expect(written).toContain("/perfil");
+    expect(written).toContain("/perfil?feito=salvo");
+    for (const address of written) {
+      expect(address).toMatch(shape);
+    }
+  });
 
   it("writes in a link, a form's action and a redirect only the fixed shapes, each code the one of what it names, and no name, job, identifier or id, for any texts", async () => {
     await fc.assert(

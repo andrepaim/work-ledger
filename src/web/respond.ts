@@ -26,6 +26,7 @@ import { pairCoded, pairsOf, waitingOf } from "./pairs.ts";
 import { entryPage, peoplePage } from "./people-pages.ts";
 import { entryDoneOf, ownedDoneOf, peopleFilterOf } from "./people-query.ts";
 import { periodQueryOf } from "./period-query.ts";
+import { profilePage, profilePath, savedOf } from "./profile-page.ts";
 import { reimbursementCoded, reimbursementsOf } from "./reimbursements.ts";
 import { reviewPage } from "./review-page.ts";
 import {
@@ -111,12 +112,18 @@ export async function respond(records: Records, view: View, request: Request): P
     return reviewedAnswer(records, view, frame, reviewed, request.query);
   }
   if (path === "/obras") {
-    return page(frame, jobsPage(records.ledger));
+    return page(frame, jobsPage(records.ledger, records.profile.work));
   }
   if (path === "/dinheiro") {
     const query = moneyQueryOf(request.query, view.today);
     const said = ownerSaid(records.people, records.bank);
     return page(frame, moneyPage(records.bank, said, query, movementLine(records)));
+  }
+  if (path === profilePath) {
+    return page(
+      frame,
+      profilePage(records, { secret: view.keys.secret, saved: savedOf(request.query), typed: undefined }),
+    );
   }
   if (path === "/documentos") {
     return page(frame, documentsPage(documentsOf(records), sendersOf(records)));
@@ -134,11 +141,11 @@ export async function respond(records: Records, view: View, request: Request): P
 }
 
 /**
- * What the shell of every page shows of `records` and `view`: the business, and how many decisions wait, the pairs
- * among them (`waitingOf`).
+ * What the shell of every page shows of `records` and `view`: the business, how many decisions wait, the pairs among
+ * them (`waitingOf`), and what the profile kept calls a piece of work.
  */
 export function frameOf(records: Records, view: View): Frame {
-  return { business: view.business, waiting: waitingOf(records).total };
+  return { business: view.business, waiting: waitingOf(records).total, work: records.profile.work };
 }
 
 /** `content` as a page of the application, in its shell, with `status`, by default 200. */
@@ -283,7 +290,8 @@ export async function documentAnswer(
   const file = await shownFile(view.file, document.record.hash);
   const bank = bankSection(records, document.record, shown);
   const asked = documentAskedLine(records, document.record.hash);
-  return page(frame, documentPage(document, file, neighbours, sendersOf(records), bank, asked), status);
+  const parts = { bank, asked, work: records.profile.work };
+  return page(frame, documentPage(document, file, neighbours, sendersOf(records), parts), status);
 }
 
 /**
@@ -349,6 +357,7 @@ function jobAnswer(records: Records, view: View, frame: Frame, path: string): Re
       people: records.people,
       waiting: waitingItemsFor(records.proposals, job),
       agreements: jobAgreementsPart(records, job),
+      work: records.profile.work,
     }),
   );
 }

@@ -3,6 +3,7 @@ import type { Appearance } from "../../src/core/appearances.ts";
 import { emptyBank } from "../../src/core/bank.ts";
 import { emptyLedger } from "../../src/core/ledger.ts";
 import { centavos } from "../../src/core/money.ts";
+import { defaultProfile } from "../../src/core/profile.ts";
 import type { Question } from "../../src/core/review.ts";
 import {
   detailWords,
@@ -17,7 +18,7 @@ import { failedFile, readFile } from "../core/reading-support.ts";
 import { readingOf, readKind } from "./support.ts";
 
 /** Nothing kept: no reading and an empty bank, which the words of who is who do not read. */
-const kept = { readings: [], bank: emptyBank, ledger: emptyLedger, people: [] };
+const kept = { readings: [], bank: emptyBank, ledger: emptyLedger, people: [], profile: defaultProfile };
 
 // The words of who is who for appearances the invented Friday does not have: someone in the chat with no name who
 // wrote once over several days, a counterparty of the bank written two ways that moved once, and parties of documents
