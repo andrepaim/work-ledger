@@ -16,6 +16,7 @@ import { reimbursed, reimbursingAnswer, reimbursingAt, reimbursingOf } from "./r
 import { renamed, renamingAnswer } from "./renaming.ts";
 import { type FileReader, type Response, respond, type View } from "./respond.ts";
 import { settled, settlementAnswer } from "./settling.ts";
+import { tellingAnswer, tellingAt, tellingOf, told } from "./telling.ts";
 
 /** The application while it is serving. */
 export type Running = {
@@ -43,7 +44,8 @@ const plain = "text/plain; charset=utf-8";
 
 /**
  * Serves the records of `store` as `options.business` sees them, and the kept files `options.file` reads, on the
- * loopback address only, and takes the decisions of A conferir, the answers to the reimbursements asked, the people registered and renamed from Pessoas, what
+ * loopback address only, and takes the decisions of A conferir, the answers to the reimbursements asked and to the
+ * payments told, the people registered and renamed from Pessoas, what
  * was agreed with them and the payments said of their agreements, and the payments of documents said from their pages,
  * sent from its own pages. A `port` of 0 takes any free port; `url` says which.
  */
@@ -101,8 +103,8 @@ function headersOf(answer: Response): Readonly<Record<string, string>> {
 
 /**
  * Answers only a request addressed to this application by its own name. A page of another site that points a name
- * of its own at this machine is refused before anything is read. A POST to the address of a reimbursement asked is its
- * answer, one to a proposal's address is a decision, one to
+ * of its own at this machine is refused before anything is read. A POST to the address of a reimbursement asked or of a
+ * payment told is its answer, one to a proposal's address is a decision, one to
  * an entry's address of Pessoas a registration or a rename, and one to a document's address a payment; every other request is
  * answered by `respond`, which refuses all but a GET.
  */
@@ -138,7 +140,8 @@ async function answerTo(
 
 /**
  * What takes the form of a POST to `path`, with the query `query`, at the instant `at`, if anything does: the answer to
- * the reimbursement asked whose code follows `/conferir/pedido/`, a decision on the proposal whose code follows
+ * the reimbursement asked whose code follows `/conferir/pedido/`, the payment told whose code follows
+ * `/conferir/aviso/`, a decision on the proposal whose code follows
  * `/conferir/`, the registration of the entry whose code follows `/pessoas/`, that it
  * is the business's own, the rename of the person it is, what was agreed with them or that a payment is of one of their agreements, as the form's
  * `acao` says, or the payment of the document whose hash follows
@@ -159,6 +162,19 @@ function takenAt(
       return form.ok
         ? reimbursingAnswer(
             store.change((records) => reimbursed(records, form.value)),
+            form.value,
+            view,
+          )
+        : form.refusal;
+    };
+  }
+  const telling = tellingAt(path);
+  if (telling !== undefined) {
+    return (body) => {
+      const form = tellingOf({ code: telling, body }, view.keys.secret, at);
+      return form.ok
+        ? tellingAnswer(
+            store.change((records) => told(records, form.value)),
             form.value,
             view,
           )

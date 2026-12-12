@@ -19,6 +19,7 @@ import type { Fonts } from "../../src/web/fonts.ts";
 import { bodyOf, type Running, serve } from "../../src/web/server.ts";
 import { fridayMessages } from "../connectors/wacli-support.ts";
 import { chatReading, fetchedFile } from "../core/conversation-support.ts";
+import { noticeBooks } from "../core/notice-support.ts";
 import { readFile } from "../core/reading-support.ts";
 import { booksOf, gravelItem } from "../core/reimbursement-support.ts";
 import { accepted, ledgerOf, owed, paid as paidBy, reais } from "../core/support.ts";
@@ -2538,4 +2539,139 @@ describe("accept-decide-only-from-own-page: an answer to a reimbursement asked i
     }
     expect(keptIn(store)).not.toContain(secret);
   });
+});
+
+/** The application serving the contractor's conversation, the transfer of the 25th told to cover three things. */
+async function tellingServer() {
+  const store = openStore(":memory:");
+  store.change(() => ({ ok: true, value: { ...emptyRecords, ...noticeBooks() } }));
+  const running = await serving(store, { secret, now: () => new Date(clock) });
+  return { store, own: `http://127.0.0.1:${new URL(running.url).port}` };
+}
+
+/** The address of the question of the transfer told. */
+const toldAt = `/conferir/aviso/${codeOf(JSON.stringify(["bank-payment:told", "2026-10-25", "m-8"]))}`;
+
+/** A POST of the question's form, by `acao`, with `fields`, `headers` or `body`, to the application at `own`. */
+const answerTold = (
+  own: string,
+  acao: string,
+  options: {
+    readonly fields?: Readonly<Record<string, string>>;
+    readonly headers?: Readonly<Record<string, string | undefined>>;
+    readonly body?: readonly (string | Buffer)[];
+  } = {},
+) =>
+  ask(`${own}${toldAt}`, {
+    method: "POST",
+    headers: fromPage(own, options.headers),
+    body: options.body ?? [
+      new URLSearchParams({ pedido: "pedido-1", chave: secret, acao, ...options.fields }).toString(),
+    ],
+  });
+
+describe("accept-payment-told-answered: a payment told is answered from its pane, written whole, once", () => {
+  it.each([
+    ["confirmar", "confirmed", 3],
+    ["recusar", "rejected", 0],
+  ])("takes the pane's %s at the server's clock, once, and goes back to Pedidos", async (acao, state, allocations) => {
+    const { store, own } = await tellingServer();
+    const page = (await ask(`${own}${toldAt}?tipo=pedidos`)).body;
+    const fields = { pedido: String(fieldIn(page, "pedido")), chave: String(fieldIn(page, "chave")) };
+
+    const answer = await answerTold(own, acao, { fields });
+    const kept = keptIn(store);
+    const again = await answerTold(own, acao, { fields });
+
+    expect([answer.status, answer.headers.location]).toEqual([
+      303,
+      `/conferir?tipo=pedidos&feito=${codeOf(`told:${fields.pedido}`)}`,
+    ]);
+    expect(store.read().proposals.map((each) => [each.state, each.decisions.map(({ at }) => at)])).toEqual([
+      [state, [clock]],
+    ]);
+    expect(store.read().ledger.allocations).toHaveLength(allocations);
+    expect([again.status, keptIn(store)]).toEqual([303, kept]);
+    expect((await ask(`${own}${toldAt}`)).status).toBe(404);
+  });
+
+  it("answers an answer to one no longer asked with 409, writing nothing", async () => {
+    const { store, own } = await tellingServer();
+    await answerTold(own, "confirmar");
+    const kept = keptIn(store);
+
+    const answer = await answerTold(own, "recusar", { fields: { pedido: "pedido-2" } });
+
+    expect([answer.status, keptIn(store)]).toEqual([409, kept]);
+    expect(answer.body).toContain(
+      '<p class="alert" role="alert">Isto mudou enquanto você olhava. Confira de novo.</p>',
+    );
+  });
+});
+
+describe("accept-decide-only-from-own-page: an answer to a payment told is refused as a decision is, from anywhere but the application's own page", () => {
+  it.each(elsewhere)("refuses an answer with %s, reading and writing nothing", async (_what, headers) => {
+    const { store, own } = await tellingServer();
+    store.close();
+
+    await refusedUnread(answerTold(own, "confirmar", { headers: headers(own) }));
+  });
+
+  it.each(otherChaves)("refuses an answer with %s, reading and writing nothing", async (_what, fields) => {
+    const { store, own } = await tellingServer();
+    store.close();
+
+    await refusedUnread(answerTold(own, "confirmar", { fields }));
+  });
+
+  it.each(notForms)("refuses an answer of %s with 415, reading and writing nothing", async (_what, type) => {
+    const { store, own } = await tellingServer();
+    store.close();
+
+    expect(await answerTold(own, "confirmar", { headers: { "content-type": type } })).toMatchObject({ status: 415 });
+  });
+
+  it.each([
+    ["an answer of no button", { acao: "depois" }],
+    ["no request", { pedido: "" }],
+  ])("refuses an answer with %s with 400, reading and writing nothing", async (_what, fields) => {
+    const { store, own } = await tellingServer();
+    store.close();
+
+    expect(await answerTold(own, "confirmar", { fields })).toMatchObject({
+      status: 400,
+      body: "Pedido malformado.",
+    });
+  });
+
+  it("writes the secret only in the hidden field of the pane's form, never in an answer, or in the records", async () => {
+    const { store, own } = await tellingServer();
+    const page = (await ask(`${own}${toldAt}`)).body;
+
+    expect(page.split(secret).length - 1).toBe(1);
+    for (const [answer, status] of [
+      [await answerTold(own, "recusar"), 303],
+      [await answerTold(own, "confirmar", { fields: { pedido: "pedido-2" } }), 409],
+    ] as const) {
+      expect([answer.status, JSON.stringify(answer.headers).includes(secret)]).toEqual([status, false]);
+    }
+    expect(keptIn(store)).not.toContain(secret);
+  });
+});
+
+describe("accept-decide-nothing-else-writes: a payment told's address takes only a POST of its form", () => {
+  it.each(["PUT", "PATCH", "DELETE", "OPTIONS"])(
+    "refuses its form sent by %s with 405, and a GET carrying it writes nothing",
+    async (method) => {
+      const { store, own } = await tellingServer();
+      const before = keptIn(store);
+      const form = new URLSearchParams({ pedido: "pedido-1", chave: secret, acao: "confirmar" }).toString();
+
+      expect(await ask(`${own}${toldAt}`, { method, headers: fromPage(own), body: [form] })).toMatchObject({
+        status: 405,
+      });
+      expect((await ask(`${own}${toldAt}?${form}`, { headers: fromPage(own), body: [form] })).status).toBe(200);
+      expect(keptIn(store)).toBe(before);
+    },
+  );
 });

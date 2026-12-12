@@ -631,6 +631,7 @@ const paths = [
   `/conferir/${hex32}`,
   `/conferir/par/${hex32}`,
   `/conferir/pedido/${hex32}`,
+  `/conferir/aviso/${hex32}`,
   `/pessoas/${hex32}`,
   `/obras/${hex32}`,
   "/documentos/[0-9a-f]{64}(?:#no-banco)?",
@@ -846,7 +847,7 @@ describe("accept-addresses-hold-no-names: an address that is no code of what the
       ...entryKeys.map((key) => `/pessoas/${encodeURIComponent(key)}`),
       ...[texts.job, texts.otherJob].map((job) => `/obras/${encodeURIComponent(job)}`),
     ];
-    const nobodys = ["/conferir", "/conferir/par", "/conferir/pedido", "/pessoas", "/obras"].map(
+    const nobodys = ["/conferir", "/conferir/par", "/conferir/pedido", "/conferir/aviso", "/pessoas", "/obras"].map(
       (list) => `${list}/${codeOf("ninguém")}`,
     );
 

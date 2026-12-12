@@ -12,7 +12,7 @@ import { nameOf, ownerSaid } from "../core/entries.ts";
 import type { Key } from "../core/evidence.ts";
 import type { ReadingRecord } from "../core/kept-readings.ts";
 import { ownSide } from "../core/ledger.ts";
-import { moneyMoved } from "../core/money-moved.ts";
+import { type MoneyRow, moneyMoved } from "../core/money-moved.ts";
 import { type Candidate, type NearMovements, nearMovements } from "../core/near-movements.ts";
 import type { Outcome } from "../core/outcome.ts";
 import { type MovementRefusal, type OtherSide, payees } from "../core/pay.ts";
@@ -89,6 +89,18 @@ export function bankSection(records: Records, record: ReadingRecord, shown: Bank
 }
 
 /**
+ * The row of the money page's table of the movement `evidence` names, as `records` keep it, in São Paulo, with what the
+ * owner said of the bank (`ownerSaid`); none when there is no evidence or the bank does not keep that movement.
+ */
+export function movementRow(records: Records, evidence: Key | undefined): MoneyRow | undefined {
+  return evidence === undefined
+    ? undefined
+    : moneyMoved(records.bank, undefined, jobTimeZone, ownerSaid(records.people, records.bank)).rows.find(
+        ({ movement }) => movement.source === evidence.source && movement.transaction === evidence.transaction,
+      );
+}
+
+/**
  * A payment of the document: that it was paid, `Pago`, when the business paid, else received, `Recebido`, on the day in
  * São Paulo of its movement when the bank brings it, to or from the person recorded as the other side, linked to their
  * page, when one is; the movement in the money page's table, with what the owner said of the bank (`ownerSaid`); and a
@@ -97,12 +109,7 @@ export function bankSection(records: Records, record: ReadingRecord, shown: Bank
 function paidView(records: Records, { payment, evidence }: DocumentPayment, place: string): string {
   const out = payment.payer === ownSide;
   const other = records.people.find(({ id }) => id === otherSideOf(payment));
-  const row =
-    evidence === undefined
-      ? undefined
-      : moneyMoved(records.bank, undefined, jobTimeZone, ownerSaid(records.people, records.bank)).rows.find(
-          ({ movement }) => movement.source === evidence.source && movement.transaction === evidence.transaction,
-        );
+  const row = movementRow(records, evidence);
   const when = row === undefined ? "" : ` em ${formatDay(row.day)}`;
   const whom =
     other === undefined ? "" : `, ${out ? "a" : "de"} <a href="${personPath(other)}">${escapeHtml(other.name)}</a>`;

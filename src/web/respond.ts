@@ -19,6 +19,7 @@ import type { FormKeys } from "./form-fields.ts";
 import { homePage } from "./home-page.ts";
 import { moneyPage } from "./money-page.ts";
 import { moneyQueryOf } from "./money-query.ts";
+import { toldCoded, toldOf } from "./notices.ts";
 import { jobPage, jobsPage, notFoundPage } from "./pages.ts";
 import { pairCoded, pairsOf, waitingOf } from "./pairs.ts";
 import { entryPage, peoplePage } from "./people-pages.ts";
@@ -26,7 +27,14 @@ import { entryDoneOf, ownedDoneOf, peopleFilterOf } from "./people-query.ts";
 import { periodQueryOf } from "./period-query.ts";
 import { reimbursementCoded, reimbursementsOf } from "./reimbursements.ts";
 import { reviewPage } from "./review-page.ts";
-import { pairPlace, proposalCoded, reimbursementPlace, reviewDoneOf, reviewFilterOf } from "./review-query.ts";
+import {
+  pairPlace,
+  proposalCoded,
+  reimbursementPlace,
+  reviewDoneOf,
+  reviewFilterOf,
+  toldPlace,
+} from "./review-query.ts";
 import { type Frame, type Page, shell } from "./shell.ts";
 import { stylesheet } from "./stylesheet.ts";
 
@@ -96,17 +104,9 @@ export async function respond(records: Records, view: View, request: Request): P
   if (path === "/conferir") {
     return page(frame, reviewPage(records, reviewOf(request.query, undefined), view.keys));
   }
-  const paired = after(path, `/conferir/${pairPlace}`);
-  if (paired !== undefined) {
-    return pairAnswer(records, view, frame, paired, request.query);
-  }
-  const asked = after(path, `/conferir/${reimbursementPlace}`);
-  if (asked !== undefined) {
-    return reimbursementAnswer(records, view, frame, asked, request.query);
-  }
   const reviewed = after(path, "/conferir/");
   if (reviewed !== undefined) {
-    return reviewAnswer(records, view, frame, reviewed, request.query);
+    return reviewedAnswer(records, view, frame, reviewed, request.query);
   }
   if (path === "/obras") {
     return page(frame, jobsPage(records.ledger));
@@ -156,6 +156,7 @@ function reviewOf(search: string, shown: Proposal | undefined) {
     shown,
     pair: undefined,
     reimbursement: undefined,
+    told: undefined,
     done: reviewDoneOf(search),
     alert: undefined,
     correcting: undefined,
@@ -170,6 +171,26 @@ function fontAnswer(view: View, frame: Frame, name: FontName): Response {
 /** What follows `prefix` in `path`, if the path starts with it. */
 export function after(path: string, prefix: string): string | undefined {
   return path.startsWith(prefix) ? path.slice(prefix.length) : undefined;
+}
+
+/**
+ * A conferir showing what follows `/conferir/` in the address, `place`: a pair after `par/` (`pairAnswer`), a
+ * reimbursement asked after `pedido/` (`reimbursementAnswer`), a payment told after `aviso/` (`toldAnswer`), and else a
+ * proposal (`reviewAnswer`), each by its code, listing what `query` asks.
+ */
+function reviewedAnswer(records: Records, view: View, frame: Frame, place: string, query: string): Response {
+  const paired = after(place, pairPlace);
+  if (paired !== undefined) {
+    return pairAnswer(records, view, frame, paired, query);
+  }
+  const asked = after(place, reimbursementPlace);
+  if (asked !== undefined) {
+    return reimbursementAnswer(records, view, frame, asked, query);
+  }
+  const told = after(place, toldPlace);
+  return told === undefined
+    ? reviewAnswer(records, view, frame, place, query)
+    : toldAnswer(records, view, frame, told, query);
 }
 
 /**
@@ -203,6 +224,17 @@ function reimbursementAnswer(records: Records, view: View, frame: Frame, code: s
   return reimbursement === undefined
     ? notFound(frame)
     : page(frame, reviewPage(records, { ...reviewOf(query, undefined), reimbursement }, view.keys));
+}
+
+/**
+ * A conferir showing the first payment told (`toldOf`) whose code is `code`, listing what `query` asks; not found when
+ * none has that code now, as when it was answered or is no payment told any more.
+ */
+function toldAnswer(records: Records, view: View, frame: Frame, code: string, query: string): Response {
+  const told = toldCoded(toldOf(records), code);
+  return told === undefined
+    ? notFound(frame)
+    : page(frame, reviewPage(records, { ...reviewOf(query, undefined), told }, view.keys));
 }
 
 /**

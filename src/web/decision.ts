@@ -251,6 +251,7 @@ export function decisionAnswer(outcome: Outcome<Records, NotDecided>, asked: Ask
     shown: why.proposal,
     pair: undefined,
     reimbursement: undefined,
+    told: undefined,
     done: undefined,
     alert,
     correcting,

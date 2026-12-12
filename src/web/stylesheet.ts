@@ -587,6 +587,20 @@ a.ev-card:hover { border-color: var(--rule-strong); background: var(--sheet-2); 
 .asked-line .ic { flex: none; width: 16px; height: 16px; margin-top: 2px; }
 .asked-line a { font-weight: 500; }
 .sheet .asked-line { margin-top: 12px; }
+.told-list {
+  margin: 0; padding: 0; list-style: none; background: var(--sheet); border: 1px solid var(--rule);
+  border-radius: var(--r-ctl);
+}
+.told-list > li {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 16px; padding: 10px 14px; font-size: 14px;
+  line-height: 1.45;
+}
+.told-list > li + li { border-top: 1px solid var(--rule); }
+.told-main { min-width: 0; overflow-wrap: anywhere; }
+.told-amount { white-space: nowrap; text-align: right; }
+.told-what { grid-column: 1 / -1; min-width: 0; font-size: 13px; overflow-wrap: anywhere; }
+.told-what.none, .told-job { color: var(--ink-2); }
+.told-total { margin: 0; font-size: 14px; color: var(--ink-2); }
 .pair-move table.money, .pair-move table.money tbody { display: block; min-width: 0; }
 .pair-move table.money thead {
   position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;

@@ -3,7 +3,8 @@ import { type WaitingKind, waitingKinds } from "../core/waiting.ts";
 import { addressCode, coded } from "./address-code.ts";
 
 // The address of A conferir, read and written: the queue at `/conferir`, one proposal of it at `/conferir/` and the code
-// of its id, one pair at `/conferir/par/` and its code, one reimbursement asked at `/conferir/pedido/` and its code, what it lists in `tipo` and the code of the proposal just decided
+// of its id, one pair at `/conferir/par/` and its code, one reimbursement asked at `/conferir/pedido/` and its code, one
+// payment told at `/conferir/aviso/` and its code, what it lists in `tipo` and the code of the proposal just decided
 // in `feito`, each read by its first value. Nothing else in the address is read. An id holds names and identifiers, so
 // no address holds one.
 
@@ -76,4 +77,15 @@ export const reimbursementPlace = "pedido/";
  */
 export function reimbursementAddress(filter: ReviewFilter | undefined, code: string): string {
   return reviewAddress(filter, `${reimbursementPlace}${code}`);
+}
+
+/** The place of A conferir's addresses where a payment told in the chat is shown, before its code. */
+export const toldPlace = "aviso/";
+
+/**
+ * The address of A conferir listing `filter`, every kind that waits when it is none, showing the payment told whose code
+ * is `code`.
+ */
+export function toldAddress(filter: ReviewFilter | undefined, code: string): string {
+  return reviewAddress(filter, `${toldPlace}${code}`);
 }

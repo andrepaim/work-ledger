@@ -2,12 +2,19 @@ import { agreedParty } from "../core/agreements.ts";
 import type { Appearance } from "../core/appearances.ts";
 import type { Bank } from "../core/bank.ts";
 import { dayIn, jobTimeZone } from "../core/days.ts";
-import { type DocumentPayment, documentPayment, movementDay, paymentDay } from "../core/document-payments.ts";
+import {
+  type DocumentPayment,
+  documentPayment,
+  movementDay,
+  otherSideOf,
+  paymentDay,
+} from "../core/document-payments.ts";
 import { ownerSaid } from "../core/entries.ts";
 import type { ReadingRecord } from "../core/kept-readings.ts";
-import { type Item, type Ledger, type Obligation, ownSide } from "../core/ledger.ts";
+import { type Item, type Ledger, type Obligation, ownSide, type Refusal } from "../core/ledger.ts";
 import type { Centavos } from "../core/money.ts";
 import { nearMovements } from "../core/near-movements.ts";
+import { tellAgainRefusal } from "../core/notices.ts";
 import type { Identifier, People } from "../core/people.ts";
 import type { Change } from "../core/proposals.ts";
 import type { DocumentKind } from "../core/reading.ts";
@@ -98,6 +105,8 @@ export function questionWords(question: Question, kept: Kept): string {
       return `Este pagamento é deste combinado? ${settledWords(question, kept)}`;
     case "reimbursement":
       return reimbursementQuestion(question.obligation.amount, question.other?.name, owesIt(question.obligation));
+    case "told":
+      return toldQuestion(toldPaymentOf(question, kept)?.amount, question.allocations.length);
     case "changes":
       return question.kind === "relinks" ? "Religar um pagamento ao banco?" : `Uma proposta com ${changes(question)}`;
   }
@@ -338,8 +347,9 @@ export type Answers = { readonly confirm: string | undefined; readonly reject: s
  * The answers of a question that can be decided on this screen: an item, a new person, said as the same person when it
  * appears more than once, identifiers for someone, named as the question names them, or, when that someone is no
  * longer recorded, only dismissing it, since the people would refuse to confirm it, a rename by hand, a payment of a
- * document, an agreement by hand, only dismissing it when the person it is with is no longer recorded, and a payment
- * said of an agreement; none for any other proposal, which has no screen of its own.
+ * document, an agreement by hand, only dismissing it when the person it is with is no longer recorded, a payment said
+ * of an agreement, a reimbursement asked, only dismissing it when its other side is no longer recorded, and a payment
+ * told (`toldAnswers`); none for any other proposal, which has no screen of its own.
  */
 export function answerWords(question: Question): Answers | undefined {
   switch (question.as) {
@@ -370,6 +380,8 @@ export function answerWords(question: Question): Answers | undefined {
       return { confirm: "Sim, é deste combinado", reject: "Não é" };
     case "reimbursement":
       return question.other === undefined ? { confirm: undefined, reject: "Dispensar" } : reimbursementAnswers;
+    case "told":
+      return toldAnswers(question.allocations.length);
     case "changes":
       return undefined;
   }
@@ -379,7 +391,8 @@ export function answerWords(question: Question): Answers | undefined {
  * The muted line under a question in the list: for an item, its supplier and its day, each when known, or else what it
  * is; for who is who, where the appearances are; for a rename, that it is one; for a payment of a document, its other
  * side, when a person is it, its amount and the day of its movement as the bank `kept` keeps it (`paymentLine`); for an
- * agreement, that it is one; for a payment said of an agreement, that it is one; for the rest, how many changes.
+ * agreement, that it is one; for a payment said of an agreement, that it is one; for a reimbursement asked, its
+ * item; for a payment told, its other side and its day (`toldLine`), each when known; for the rest, how many changes.
  */
 export function mutedWords(question: Question, kept: Kept): string {
   switch (question.as) {
@@ -408,6 +421,10 @@ export function mutedWords(question: Question, kept: Kept): string {
       return "pagamento de um combinado";
     case "reimbursement":
       return reimbursedItem(question, kept.ledger);
+    case "told": {
+      const payment = toldPaymentOf(question, kept);
+      return toldLine(payment?.person?.name, payment?.day, 0);
+    }
     case "changes":
       return changes(question);
   }
@@ -507,6 +524,14 @@ export function detailWords(question: Question, documents: readonly KeptDocument
         )
       );
     }
+    case "told":
+      return (
+        section("Por que estou perguntando", `<p>${toldWhy(question, kept.ledger)}</p>`) +
+        section(
+          "A proposta",
+          `<div class="to-line"><span>${toldRecordedWords(question, kept)}</span></div>${toldList(question, kept.ledger)}`,
+        )
+      );
     case "changes": {
       const listed = question.changes.map((change) => `<li>${changeWords[change.kind]}</li>`);
       return (
@@ -538,6 +563,128 @@ function reimbursedWhy(question: ReimbursementQuestion): string {
     return why.reimbursedGone;
   }
   return question.declined ? why.reimbursementDeclined : why.reimbursed;
+}
+
+/** A question of a payment told in the chat. */
+type ToldQuestion = Extract<Question, { readonly as: "told" }>;
+
+/** How many things, in words: `1 item`, `3 itens`. */
+export function itemsWords(count: number): string {
+  return counted(count, "item", "itens");
+}
+
+/**
+ * The question of a payment told in the chat, the one asked of it before any answer and the one it asks once undone:
+ * `Este pagamento de R$ 400,00 cobriu estes 3 itens?`, `este item` for one; with no amount when it is not known.
+ */
+export function toldQuestion(value: Centavos | undefined, count: number): string {
+  const what = count === 1 ? "este item" : `estes ${count} itens`;
+  return `Este pagamento${value === undefined ? "" : ` de ${reais(value)}`} cobriu ${what}?`;
+}
+
+/** What the buttons of a payment told say, yes and no, by how many things it puts the payment towards. */
+export function toldAnswers(count: number): Answers {
+  return { confirm: count === 1 ? "Sim, ligar" : `Sim, ligar aos ${count}`, reject: "Não foi isso" };
+}
+
+/**
+ * The muted line under a payment told in the list: the other side's name, the payment's day and, when some parts are
+ * matched to nothing, how many, `2 sem registro`, in that order, each left out when it is not known or there is none.
+ */
+export function toldLine(name: string | undefined, day: string | undefined, unmatched: number): string {
+  const known = [
+    name === undefined ? undefined : escapeHtml(name),
+    day === undefined ? undefined : formatDay(day),
+    unmatched === 0 ? undefined : `${unmatched} sem registro`,
+  ];
+  return known.filter((each) => each !== undefined).join(" · ");
+}
+
+/**
+ * The payment a stored payment told is of, as `kept` keeps it: its amount, the day in São Paulo of its movement
+ * (`paymentDay`), if any, and the person recorded as its other side, if any; nothing once the ledger keeps it no more.
+ */
+function toldPaymentOf(question: ToldQuestion, kept: Kept) {
+  const payment = kept.ledger.payments.find(({ id }) => id === question.payment);
+  return payment === undefined
+    ? undefined
+    : {
+        amount: payment.amount,
+        day: paymentDay(kept.ledger, kept.bank, payment.id, jobTimeZone),
+        person: kept.people.find(({ id }) => id === otherSideOf(payment)),
+      };
+}
+
+/**
+ * What a payment told recorded, as text, a sentence: `Pagamento ligado a 3 itens: R$ 400,00 de 25/10/2026, com Joana.`,
+ * the payment's amount, its day and its other side each as `kept` keeps them, left out when not known; once the ledger
+ * keeps the payment no more, `Pagamento ligado a 3 itens.`.
+ */
+export function toldRecordedWords(question: ToldQuestion, kept: Kept): string {
+  const payment = toldPaymentOf(question, kept);
+  const said =
+    payment === undefined
+      ? ""
+      : `: ${reais(payment.amount)}${payment.day === undefined ? "" : ` de ${formatDay(payment.day)}`}` +
+        `${payment.person === undefined ? "" : `, com ${escapeHtml(payment.person.name)}`}`;
+  return `Pagamento ligado a ${itemsWords(question.allocations.length)}${said}.`;
+}
+
+/**
+ * What an obligation a payment is put towards is, in words: `Reembolso de` and its item's description as `ledger`
+ * keeps it, for a reimbursement; `Combinado` for any other.
+ */
+export function coveredWords(obligation: Obligation, ledger: Ledger): string {
+  const { purpose } = obligation;
+  const item = purpose.kind === "reimbursement" ? ledger.items.find(({ id }) => id === purpose.item) : undefined;
+  return item === undefined ? "Combinado" : `Reembolso de ${escapeHtml(item.description)}`;
+}
+
+/**
+ * What a stored payment told puts the payment towards, a ruled list in the order of its allocations: what each
+ * obligation is (`coveredWords`) and its job, as `ledger` keeps it, or that it is no longer registered, then the amount
+ * put towards it.
+ */
+export function toldList(question: ToldQuestion, ledger: Ledger): string {
+  const lines = question.allocations.map((allocation) => {
+    const obligation = ledger.obligations.find(({ id }) => id === allocation.obligation);
+    const what =
+      obligation === undefined
+        ? "Algo que não está mais registrado"
+        : `${coveredWords(obligation, ledger)} <span class="told-job">· ${escapeHtml(obligation.job)}</span>`;
+    return `<li><span class="told-main">${what}</span><span class="told-amount">${amount(allocation.amount)}</span></li>`;
+  });
+  return `<ul class="told-list">${lines.join("")}</ul>`;
+}
+
+/**
+ * Why a payment told waits again: when confirming it again would be refused on `ledger` now (`tellAgainRefusal`), what
+ * changed and that it should be dismissed; else, once confirmed and undone, that it was; once said not to be what the
+ * payment covered and undone, that it was.
+ */
+function toldWhy(question: ToldQuestion, ledger: Ledger): string {
+  const again = tellAgainRefusal(ledger, question);
+  if (again !== undefined) {
+    return `${changedWords(again)} Dispense a pergunta.`;
+  }
+  return question.declined ? why.toldDeclined : why.told;
+}
+
+/** What changed since a payment told was answered, as the ledger's refusal to put the payment towards it again says. */
+function changedWords(refusal: Refusal): string {
+  switch (refusal.reason) {
+    case "exceeds-open-balance":
+      return "Desde então, um destes itens foi pago por outro pagamento.";
+    case "exceeds-available":
+      return "Desde então, parte deste pagamento foi ligada a outra coisa.";
+    default:
+      return "Desde então, o pagamento ou um destes itens mudou.";
+  }
+}
+
+/** Whether confirming again the stored payment told `question` would be refused on `ledger` now (`tellAgainRefusal`). */
+export function toldStale(question: Question, ledger: Ledger): boolean {
+  return question.as === "told" && tellAgainRefusal(ledger, question) !== undefined;
 }
 
 /**
@@ -603,6 +750,8 @@ const why = {
     "Você registrou este reembolso pedido na conversa e depois desfez. Confirme para registrar de novo, ou recuse.",
   reimbursementDeclined:
     "Você disse que isto não é um reembolso e depois desfez. Confirme para registrar o reembolso, ou recuse de novo.",
+  told: "Você disse que este pagamento cobriu estes itens e depois desfez. Confirme para ligar de novo, ou recuse.",
+  toldDeclined: "Você disse que não foi isso e depois desfez. Confirme para ligar o pagamento, ou recuse de novo.",
   reimbursedGone:
     "Este reembolso era com uma pessoa que foi retirada. Dispense a pergunta; se a pessoa voltar a ser registrada, ela " +
     "pode ser respondida.",

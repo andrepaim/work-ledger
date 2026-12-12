@@ -4,6 +4,7 @@ import { otherSideOf, type PaymentAsked, paymentAsked } from "./document-payment
 import { correctedItem } from "./item-corrections.ts";
 import { itemProposalId } from "./item-proposals.ts";
 import type { Item, Obligation } from "./ledger.ts";
+import { type ToldAsked, toldAsked } from "./notices.ts";
 import { type Identifier, type People, type Person, sameIdentifier } from "./people.ts";
 import type { Change, Proposal } from "./proposals.ts";
 import { type ReimbursementAsked, reimbursementAsked } from "./reimbursements.ts";
@@ -37,6 +38,8 @@ import { givesOwn, isMine, isRegistration, isRenaming } from "./who-is-who.ts";
  * - a reimbursement asked in the chat (`reimbursementAsked`), of the kind of what is asked in the chat: what it
  *   records, the other side, the person recorded under their id, as recorded now, else the person it records, or none
  *   when there is neither, and whether the owner's first answer to it was that it is no reimbursement;
+ * - a payment told in the chat (`toldAsked`), of the kind of what is asked in the chat: what it records, and whether
+ *   the owner's first answer to it was that it is not what the payment covered;
  * - and for every other proposal, of whatever kind, its changes, in order.
  *
  * The appearances of who is who are those, in the order of the list given, that carry any identifier proposed.
@@ -85,6 +88,12 @@ export type Question =
       /** Whether the owner first said it is no reimbursement (`declineReimbursement`). */
       readonly declined: boolean;
     } & ReimbursementAsked)
+  | ({
+      readonly kind: "asks";
+      readonly as: "told";
+      /** Whether the owner first said it is not what the payment covered (`declineTold`). */
+      readonly declined: boolean;
+    } & ToldAsked)
   | {
       readonly kind: "others";
       readonly as: "agreement";
@@ -183,8 +192,8 @@ function mineQuestion(
 
 /**
  * What `proposal` asks when it is about money the owner said by hand: a payment of a document, a payment said of an
- * agreement, a reimbursement asked in the chat or an agreement, as `questionOf` tells them; nothing for any other
- * proposal.
+ * agreement, a reimbursement asked in the chat, a payment told in the chat or an agreement, as `questionOf` tells them;
+ * nothing for any other proposal.
  */
 function moneyQuestion(proposal: Proposal, people: People): Question | undefined {
   const paid = paymentAsked(proposal);
@@ -212,6 +221,10 @@ function moneyQuestion(proposal: Proposal, people: People): Question | undefined
       other: people.find(({ id }) => id === party) ?? reimbursing.registers,
       declined: proposal.decisions[0]?.action === "reject",
     };
+  }
+  const told = toldAsked(proposal);
+  if (told !== undefined) {
+    return { kind: "asks", as: "told", ...told, declined: proposal.decisions[0]?.action === "reject" };
   }
   const obligation = agreementAsked(proposal);
   if (obligation === undefined) {

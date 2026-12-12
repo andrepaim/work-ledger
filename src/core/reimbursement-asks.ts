@@ -1,5 +1,5 @@
 import type { Appearance } from "./appearances.ts";
-import type { Ask } from "./asks.ts";
+import type { Ask, AskKind } from "./asks.ts";
 import { attachmentRecordOf, type Conversations, type Message } from "./conversation.ts";
 import { type Day, type DayMessage, dayOf } from "./conversation-day.ts";
 import { entryHolding } from "./entries.ts";
@@ -191,20 +191,33 @@ type Found = { readonly about: AskAbout; readonly day: Day };
 
 /** The reimbursement asks about documents of the days of `books` (`reimbursementAsksIn`), each with its day. */
 function foundIn(books: AskedBooks, told: DaysTold): readonly Found[] {
-  return books.days
-    .toSorted((left, right) => right.day.localeCompare(left.day))
-    .flatMap((record) => (record.state === "read" ? foundOnDay(books, told, record) : []));
+  return currentAsks(books, told, "reimbursement").flatMap(({ of, day, ask }) =>
+    asksOfDay(books, of, day, ask).map((about) => ({ about, day })),
+  );
 }
 
+/** An ask of a day read and current: the conversation, the day as `dayOf` made it, and the ask. */
+export type DayAsk = { readonly of: DayOf; readonly day: Day; readonly ask: Ask };
+
 /**
- * The reimbursement asks about documents of the day `record` read, when that day is current: for each ask of the kind
- * `reimbursement`, in the day's order, those `asksOfDay` gives.
+ * The asks of the kind `kind` of the days of `books`: for each day record read whose day, as `dayOf` makes it from the
+ * conversations kept with what was read of their files in the zone `told` names, is current (`dayStatusOf`, under the
+ * hash `told` gives), each of its asks of that kind. The newest day first, the days of a day in the order the records
+ * are kept, then the asks in the day's order.
  */
-function foundOnDay(
+export function currentAsks(books: AskedBooks, told: DaysTold, kind: AskKind): readonly DayAsk[] {
+  return books.days
+    .toSorted((left, right) => right.day.localeCompare(left.day))
+    .flatMap((record) => (record.state === "read" ? currentDayAsks(books, told, record, kind) : []));
+}
+
+/** The asks of the kind `kind` of the day `record` read, in the day's order, when that day is current. */
+function currentDayAsks(
   books: AskedBooks,
   told: DaysTold,
   record: Extract<DayRecord, { readonly state: "read" }>,
-): readonly Found[] {
+  kind: AskKind,
+): readonly DayAsk[] {
   const day = dayOf(books.conversations, books.readings, { ...record, zone: told.zone });
   if (day === undefined) {
     return [];
@@ -214,9 +227,7 @@ function foundOnDay(
     return [];
   }
   const of = { source: record.source, conversation: record.conversation };
-  return record.reading.asks
-    .filter(({ kind }) => kind === "reimbursement")
-    .flatMap((ask) => asksOfDay(books, of, day, ask).map((about) => ({ about, day })));
+  return record.reading.asks.filter((ask) => ask.kind === kind).map((ask) => ({ of, day, ask }));
 }
 
 /**
@@ -225,7 +236,7 @@ function foundOnDay(
  * who asked, and the item of the document.
  */
 function asksOfDay(books: AskedBooks, of: DayOf, day: Day, ask: Ask): readonly AskAbout[] {
-  const cited = messagesOf(books, of, day, [...ask.saidIn, ...ask.about]);
+  const cited = askMessages(books, of, day, [...ask.saidIn, ...ask.about]);
   const asker = askerOf(cited.filter(({ said }) => ask.saidIn.includes(said.number)));
   return cited.flatMap(({ said, message, document }) =>
     document === undefined || !ask.about.includes(said.number)
@@ -249,7 +260,7 @@ function asksOfDay(books: AskedBooks, of: DayOf, day: Day, ask: Ask): readonly A
  * The messages of `day` of the conversation `of` whose numbers are among `numbers`, in the day's order, each with the
  * message kept under its id and the document its attachment's file was read as, if any.
  */
-function messagesOf(books: AskedBooks, of: DayOf, day: Day, numbers: readonly number[]): readonly AskMessage[] {
+export function askMessages(books: AskedBooks, of: DayOf, day: Day, numbers: readonly number[]): readonly AskMessage[] {
   return day.messages
     .filter(({ number }) => numbers.includes(number))
     .flatMap((said) =>
@@ -279,7 +290,7 @@ function documentOf(books: AskedBooks, message: Message): ReadDocument | undefin
 }
 
 /** Who asked, by `said`, the messages that say the ask (`Asker`). */
-function askerOf(said: readonly AskMessage[]): Asker {
+export function askerOf(said: readonly AskMessage[]): Asker {
   const other = said.find(({ message }) => !message.fromOwner);
   if (other === undefined) {
     return { side: "owner" };
@@ -308,12 +319,7 @@ function readyOf(
   ) {
     return [];
   }
-  const [only, ...more] = asker.side === "other" ? [asker.message.sender] : otherSenders(books, of, day);
-  const entry =
-    only === undefined || more.length > 0
-      ? undefined
-      : entryHolding(entries, { kind: "chat-sender", source: of.source, value: only });
-  const side = sideHeldBy(entry, waiting);
+  const side = sideTold(books, { entries, waiting }, { of, day, asker });
   if (!side.ok) {
     return [];
   }
@@ -331,6 +337,28 @@ function readyOf(
       said: stated === item.amount ? undefined : stated,
     },
   ];
+}
+
+/** Everyone (`everyone`) and the questions that wait (`waitingQuestions`), as the other side of a chat is told from. */
+export type Sides = { readonly entries: readonly Someone[]; readonly waiting: readonly Waiting[] };
+
+/**
+ * The other side of the conversation `of` on `day`, for what `asker` said, as the owner may say it without asking
+ * (`sideHeldBy`), among `sides`: when the other side said it, its sender; when the owner did, the one sender of the
+ * other side among the day's messages; by the id the chat gives them. Refused as no other side when the day has more
+ * than one such sender, or one with no id.
+ */
+export function sideTold(
+  books: AskedBooks,
+  { entries, waiting }: Sides,
+  { of, day, asker }: { readonly of: DayOf; readonly day: Day; readonly asker: Exclude<Asker, undefined> },
+): ReturnType<typeof sideHeldBy> {
+  const [only, ...more] = asker.side === "other" ? [asker.message.sender] : otherSenders(books, of, day);
+  const entry =
+    only === undefined || more.length > 0
+      ? undefined
+      : entryHolding(entries, { kind: "chat-sender", source: of.source, value: only });
+  return sideHeldBy(entry, waiting);
 }
 
 /**
