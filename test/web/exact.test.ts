@@ -7,6 +7,8 @@ import { serve } from "../../src/web/server.ts";
 import { allocation, ledgerOf, owed, paid } from "../core/support.ts";
 import { bankOf, invented } from "./money-support.ts";
 
+import { contents, itemProposal, mainOf, proposedItem } from "./support.ts";
+
 const a = { id: "a", name: "Loja & Cia", identifiers: [] };
 function example() {
   const incoming = paid("in", 100, { payer: "a", receiver: ownSide, origin: "statement", statedDay: "2026-02-02" });
@@ -22,7 +24,11 @@ function example() {
     outgoing,
     one,
     two,
-    records: { ...emptyRecords, people: [a], ledger: ledgerOf([incoming, outgoing], [one, two]) },
+    records: {
+      ...emptyRecords,
+      people: [{ ...a, id: "other", name: "Outra" }, a],
+      ledger: ledgerOf([incoming, outgoing], [one, two]),
+    },
   };
 }
 describe("accept-exact-payments: only unique matches in the same job can be confirmed together", () => {
@@ -71,6 +77,18 @@ describe("accept-exact-payments: only unique matches in the same job can be conf
       refusal: "conflict",
     });
   });
+  it("keeps the other pending questions visible below the group", async () => {
+    const { records } = example();
+    const store = openStore(":memory:");
+    const other = itemProposal(proposedItem(contents.gravel));
+    store.change(() => ({ ok: true, value: { ...records, proposals: [other] } }));
+    const server = await serve(store, { port: 0, secret: "local" });
+    onTestFinished(() => server.close());
+    const both = mainOf(await (await fetch(server.url + "conferir")).text());
+    expect(both).toContain("Confirmar os 2");
+    expect(both).toContain('<div class="queue">');
+    expect(both).toContain("Brita");
+  });
   it("offers the same review on Hoje, confirms only the reviewed set, and keeps separate undo decisions", async () => {
     const { records, incoming } = example();
     const store = openStore(":memory:");
@@ -88,6 +106,7 @@ describe("accept-exact-payments: only unique matches in the same job can be conf
       });
     const home = await read("");
     expect(home).toContain("2 pagamentos batem exatamente");
+    expect(home).toContain("2 decisões esperam por você.");
     expect(home).toContain('href="/conferir?tipo=pagamentos"');
     const page = await read("conferir");
     expect(page).toContain('class="exact sheet"');
@@ -99,7 +118,9 @@ describe("accept-exact-payments: only unique matches in the same job can be conf
     expect(page).toContain("Em etapas · 1/2 · vencimento 28/02/2026");
     expect(page).toContain("02/02/2026");
     expect(page).toContain('href="/combinados/' + addressCode("one") + '"');
-    expect(page).toContain("</li><li>");
+    expect(page).toContain('em dinheiro</li><li><a href="/combinados/' + addressCode("two") + '">');
+    expect(mainOf(page)).toContain('A conferir<span class="n">2</span>');
+    expect(mainOf(page)).toMatch(/Confirmar os 2<\/button><\/form><\/section><\/main>$/);
     expect(page).not.toContain("Nada a conferir");
     expect(await read("conferir?tipo=pagamentos")).toContain("Confirmar os 2");
     expect(await read("conferir?tipo=itens")).not.toContain("Confirmar os 2");

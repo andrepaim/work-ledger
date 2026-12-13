@@ -146,6 +146,7 @@ describe("accept-answer-money: computed answers use the same bank movements and 
     const records = example();
     const both = { ...records, people: [...records.people, { id: "extra", name: "Marina L.", identifiers: [] }] };
     const text = "Quanto a Marina pagou?";
+    expect(answer(text, records)).toContain(`<option value="${codeOf("p:lia")}">Lia</option>`);
     const page = answer(text, both);
     expect(page).toContain('<option value="" selected disabled>Qual Marina?</option>');
     expect(page).toContain("Marina L.");
