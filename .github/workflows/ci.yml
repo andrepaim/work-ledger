@@ -104,8 +104,10 @@ jobs:
             files: "src/extraction/chatgpt/**/*.ts"
           - part: extraction
             files: "src/extraction/*.ts,!src/extraction/question-reader.ts"
-          - part: store
-            files: "src/store/**/*.ts"
+          - part: store transactions
+            files: "src/store/store.ts"
+          - part: store rows and schema
+            files: "src/store/**/*.ts,!src/store/store.ts"
           - part: web requests
             files: "src/web/server.ts,src/web/respond.ts,src/web/decision.ts"
           - part: web review
