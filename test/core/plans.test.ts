@@ -96,6 +96,12 @@ describe("accept-agreement-plans: the parts of a plan are real, individually pay
       false,
     );
   });
+  it("reports invalid shares before attempting to record them, and checks every selected person", () => {
+    expect(planAgreement(records, { ...input, amount: centavos(2) })).toEqual({ ok: false, refusal: "terms" });
+    expect(planAgreement(records, { ...input, shape: "pool", count: 2, people: [a, b, a] }).ok).toBe(false);
+    const large = accepted(planAgreement(records, { ...input, count: 2, amount: centavos(Number.MAX_SAFE_INTEGER) }));
+    expect(large.ledger.obligations.map((p) => p.amount)).toEqual([4503599627370496, 4503599627370495]);
+  });
   it("accepts the full range and a one-cent share", () => {
     expect(
       accepted(planAgreement(records, { ...input, count: 60, amount: centavos(60) })).ledger.obligations,

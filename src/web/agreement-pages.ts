@@ -130,6 +130,12 @@ function payments(records: Records, obligation: Obligation): string {
 }
 
 function maturity(due: string, today: string) {
-  if (due === today) return "Vence hoje";
-  return `${due < today ? "Vencido" : "Vence"} em ${formatDay(due)}`;
+  switch (Math.sign(due.localeCompare(today))) {
+    case 0:
+      return "Vence hoje";
+    case -1:
+      return `Vencido em ${formatDay(due)}`;
+    default:
+      return `Vence em ${formatDay(due)}`;
+  }
 }

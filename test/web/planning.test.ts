@@ -25,6 +25,7 @@ async function app(active = shapeKeys) {
       ...r,
       profile: { ...r.profile, settings: { ...defaults, shapes: active } },
       people: [
+        { id: "own-side", name: "Minha empresa", identifiers: [] },
         { id: "a", name: "A & B", identifiers: [] },
         { id: "b", name: "B", identifiers: [] },
       ],
@@ -58,6 +59,7 @@ describe("accept-planning-page: the owner chooses and records a payment schedule
     expect(page.match(/action="\/combinados"/g)).toHaveLength(6);
     expect(page.match(/name="chave" value="here"/g)).toHaveLength(6);
     expect(page).toContain("A &amp; B");
+    expect(page).not.toContain(`value="${addressCode("own-side")}"`);
     expect(page).toContain('name="data" value="2026-03-31" required');
     expect(page).toContain('name="obra" required');
     expect(page).toContain('name="valor" inputmode="decimal" required');
@@ -122,6 +124,7 @@ describe("accept-planning-page: the owner chooses and records a payment schedule
       { forma: "unknown" },
       { lado: "buy" },
       { pessoa: "x" },
+      { pessoa: addressCode("own-side") },
       { valor: "bad" },
       { obra: " " },
       { data: "bad" },
@@ -239,5 +242,70 @@ describe("accept-stage-costs: the job result beside a stage is distinct from mon
       expect(partial).not.toContain("3.800,00");
       expect(partial).not.toContain("Quanto ficou comigo");
     }
+  });
+});
+
+describe("accept-planning-page: every option explains what becomes due before submission", () => {
+  it("explains prices and presents only the controls for each kind of agreement", async () => {
+    const { get } = await app();
+    const html = await get("?novo=1");
+    expect(html).toContain('<a class="back" href="/combinados">Combinados</a><h1>Novo combinado</h1>');
+    expect(html).toContain(
+      'Para incluir uma pessoa, vá a <a href="/pessoas">Pessoas</a>.</p><div class="plan-options"><details class="sheet">',
+    );
+    const cards = html.split('<details class="sheet">').slice(1);
+    expect(cards).toHaveLength(6);
+    const choices = [
+      ["Único", "Um valor e um vencimento."],
+      ["Em etapas", "Dividir o total em etapas mensais. Os primeiros pagamentos recebem os centavos restantes."],
+      ["Mensal", "Repetir o mesmo valor em cada mês do período contratado."],
+      ["Conta", "Adicionar uma compra à conta da pessoa neste trabalho."],
+      ["Pacote", "Cobrar um preço pelo conjunto de unidades."],
+      ["Rateio", "Dividir o total em partes iguais entre as pessoas selecionadas."],
+    ];
+    expect(html).toContain("</form></details></div></main>");
+    expect(html.match(/<\/details><details/g)).toHaveLength(5);
+    for (const [i, card] of cards.entries()) {
+      const [label, description] = choices[i] as string[];
+      expect(card).toContain(
+        `<summary><strong>${label}</strong><span>${description}</span></summary><form class="import-form" method="post" action="/combinados">`,
+      );
+      expect(card).toContain(i === 2 ? "<label>Valor mensal (R$)" : "<label>Valor total (R$)");
+      expect(card).toContain([1, 2].includes(i) ? "<label>Vencimento inicial<input" : "<label>Vencimento<input");
+      expect(card).toContain(">A pagar</option></select></label><label>Obra");
+      expect(card).toContain('<button class="btn primary">Salvar combinado</button></form></details>');
+      if (i === 5) {
+        expect(card).toContain(
+          '<fieldset class="choices"><legend>Escolha pelo menos duas pessoas</legend><label class="choice"><input type="checkbox" name="pessoa" value="' +
+            addressCode("a") +
+            '">A &amp; B</label><label class="choice">',
+        );
+        expect(card).toContain(">B</label></fieldset><label>Direção");
+      } else {
+        expect(card).toContain(
+          '<label>Pessoa<select class="input" name="pessoa" required><option value="">Escolha</option><option value="' +
+            addressCode("a") +
+            '">A &amp; B</option><option value="' +
+            addressCode("b") +
+            '">B</option></select></label><label>Direção',
+        );
+      }
+      if ([1, 2, 4].includes(i))
+        expect(card).toContain(
+          `<label>${["", "Etapas", "Meses", "", "Unidades"][i]}<input class="input" type="number"`,
+        );
+      else expect(card).toContain('value="2026-03-31" required></label><button');
+    }
+  });
+  it("accepts an existing tab and displays the saved total only once", async () => {
+    const { get, send, store } = await app();
+    const response = await send({ ...fields, forma: "tab" });
+    expect(response.status).toBe(303);
+    expect(store.read().ledger.obligations).toHaveLength(1);
+    expect(store.read().proposals[0]?.decisions[0]?.author).toBe("owner");
+    expect(await get()).toContain('<span class="tag">Conta</span>');
+    const conflict = await send({ ...fields, forma: "tab", valor: "25,00" });
+    expect(conflict.headers.get("content-type")).toBe("text/plain; charset=utf-8");
+    expect(await conflict.text()).toBe("O combinado mudou. Confira os dados antes de tentar de novo.");
   });
 });

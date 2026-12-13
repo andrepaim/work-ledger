@@ -100,6 +100,7 @@ describe("accept-answer-money: computed answers use the same bank movements and 
     expect(page).toContain(`<h2>A receber · Total</h2><p class="figure">${amountOf("R$ 105,00")}</p>`);
     expect(page).toContain(`href="/pessoas/${codeOf("p:client")}">Marina &amp; Cia`);
     expect(page).toContain(amountOf("R$ 85,00"));
+    expect(page).toContain('</p></section><ul class="sheet rows">');
     expect(page).toContain('</a></li><li><a href="/pessoas/');
     expect(page).toContain(amountOf("R$ 20,00"));
     expect(page).not.toContain(amountOf("R$ 40,00"));
