@@ -6,7 +6,9 @@ import { paymentLine, terms } from "./agreements.ts";
 import { type FormKeys, hiddenField, requestFields } from "./form-fields.ts";
 import { escapeHtml } from "./markup.ts";
 
-export const exactPath = () => "/conferir/exatos";
+export function exactPath() {
+  return "/conferir/exatos";
+}
 
 export function stamp(matches: readonly Match[]): string {
   return addressCode(JSON.stringify(matches));

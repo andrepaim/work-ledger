@@ -3,6 +3,7 @@ import { exactMatches, settleMatches } from "../../src/core/exact.ts";
 import { ownSide } from "../../src/core/ledger.ts";
 import { emptyRecords, openStore } from "../../src/store/store.ts";
 import { addressCode } from "../../src/web/address-code.ts";
+import { exactPath } from "../../src/web/exact-page.ts";
 import { serve } from "../../src/web/server.ts";
 import { allocation, ledgerOf, owed, paid } from "../core/support.ts";
 import { bankOf, invented } from "./money-support.ts";
@@ -96,6 +97,7 @@ describe("accept-exact-payments: only unique matches in the same job can be conf
     const server = await serve(store, { port: 0, secret: "local" });
     onTestFinished(() => server.close());
     const url = new URL("conferir/exatos", server.url);
+    expect(exactPath()).toBe(url.pathname);
     const read = async (path: string) => (await fetch(server.url + path)).text();
     const send = (fields: Record<string, string>) =>
       fetch(url, {
