@@ -57,7 +57,7 @@ Open a receipt or payment proof to see bank transactions close to its date for t
 | **Dinheiro** | See what is overdue, what falls due next and what still needs confirmation. |
 | **Agenda** | Open a local calendar export and check which appointments have an outstanding balance. |
 | **Obras** | Check receipts, payments and outstanding reimbursements for one job. |
-| **Fontes** | Check the dates each import covers and refresh your records. |
+| **Fontes** | See which chats and accounts need a refresh and run an import. |
 | **Perfil do negócio** | Choose how you name your work, charge clients and close a period. |
 
 ## Try the demo

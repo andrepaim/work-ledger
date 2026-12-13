@@ -265,8 +265,18 @@ locally. This option is unavailable in the demo and dry runs.
 
 ### Fontes
 
-Under **Fontes**, compare source coverage with the history of completed imports. Each row shows the period read
-and the counts of new, changed, missing and returning records. The import timestamp refers to the read itself.
+Use **Fontes → Cobertura por conversa e conta** to see how far each import reached. Match the numbered
+conversations and accounts to **Importações recentes** on the same page. These labels keep the source IDs private.
+A read of **Todas as contas** covers every known account. The latest message, posting and pending card purchase
+reflect activity still present. A quiet account can have an up-to-date import.
+
+**Falta ler hoje** means no import run today included today’s date in São Paulo. Import the missing days through
+today. If the latest such read reports **Sincronização anterior a hoje**, refresh the source first and repeat the
+import. **Sincronização não informada** means the source supplied no usable sync time. The page uses saved reads
+and makes no live connection check.
+
+Each history row shows when the import ran, the period read and counts of new, changed, missing and returning
+records. When enabled, [Agenda](#agenda) also has setup instructions here. Only opening Agenda reads the file.
 
 When using `npm run serve`, **Fontes** also lets you run an import. Choose the dates and select **Importar extrato**
 for all Saldo accounts. For a conversation, enter the ID from `npm run conversations`, name the job and confirm
