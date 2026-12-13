@@ -166,7 +166,7 @@ function detailAnswer(records: Records, view: View, frame: Frame, request: Reque
   }
   const agreement = after(path, "/combinados/");
   if (agreement !== undefined) {
-    const content = agreementPage(records, agreement, view.today);
+    const content = agreementPage(records, agreement, view.today, view.keys);
     return content === undefined ? notFound(frame) : page(frame, content);
   }
   return supportingAnswer(records, view, frame, request);

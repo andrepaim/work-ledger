@@ -33,6 +33,13 @@ async function app(active = shapeKeys) {
   const url = new URL("combinados", server.url);
   return {
     store,
+    change: (path: string, values: Record<string, string>) =>
+      fetch(url.href + path, {
+        method: "POST",
+        headers: { origin: url.origin },
+        body: new URLSearchParams(values),
+        redirect: "manual",
+      }),
     get: async (path = "") => (await fetch(url.href + path)).text(),
     send: (values: Record<string, string>, other = false) => {
       const body = new URLSearchParams(values);
@@ -120,5 +127,72 @@ describe("accept-planning-page: the owner chooses and records a payment schedule
     ])
       expect((await send({ ...fields, ...change })).status).toBe(400);
     expect(store.read().ledger.obligations).toEqual([]);
+  });
+});
+
+describe("accept-pack-use: a use changes the remaining units, independently of payments", () => {
+  it("shows the number left, protects a stale action and preserves corrections in the history", async () => {
+    const { store, get, send, change } = await app();
+    await send({ ...fields, forma: "pack", quantidade: "2" });
+    const path = "/" + addressCode("agreement:plan:abc:1");
+    const original = store.read().ledger.obligations[0];
+    const first = await get(path);
+    expect(first).toContain("2 de 2 unidades disponíveis");
+    expect(first).toContain(`method="post" action="/combinados${path}"`);
+    expect(first).toContain('name="chave" value="here"');
+    expect(first).toContain('name="versao" value="0"');
+    expect(first).toContain('name="acao" value="usar">Registrar uso</button>');
+    expect(first).toContain(
+      '<section class="sheet deal-payments"><h2>Uso do pacote</h2><p>2 de 2 unidades disponíveis</p><ol></ol><form',
+    );
+    expect(first).toContain(">Registrar uso</button></form></section>");
+    expect(first).not.toContain("Desfazer último uso");
+    const form = { chave: "here", pedido: "use-one", versao: "0", acao: "usar" };
+    expect((await change(path, { ...form, chave: "wrong" })).status).toBe(403);
+    for (const values of [
+      { acao: "other" },
+      { pedido: "" },
+      { versao: "" },
+      { versao: "abc" },
+      { versao: "a1" },
+      { versao: "1z" },
+    ]) {
+      expect((await change(path, { ...form, ...values })).status).toBe(400);
+    }
+    expect((await change(path, { chave: "here", pedido: "p", acao: "usar" })).status).toBe(400);
+    const absent = await change("/nada", form);
+    expect(absent.status).toBe(404);
+    expect(absent.headers.get("content-type")).toBe("text/plain; charset=utf-8");
+    expect(await absent.text()).toBe("Pacote não encontrado.");
+    const stale = await change(path, { ...form, acao: "desfazer" });
+    expect(stale.status).toBe(409);
+    expect(stale.headers.get("content-type")).toBe("text/plain; charset=utf-8");
+    expect(await stale.text()).toBe("Confira o saldo do pacote e tente de novo.");
+    const result = await change(path, form);
+    expect(result.status).toBe(303);
+    expect(result.headers.get("location")).toBe(`/combinados${path}`);
+    expect((await change(path, form)).status).toBe(303);
+    expect((await change(path, { ...form, pedido: "another" })).status).toBe(409);
+    expect((await change(path, { ...form, acao: "desfazer", versao: "1" })).status).toBe(409);
+    expect(await get(path)).toContain("1 de 2 unidades disponíveis");
+    expect((await change(path, { ...form, versao: "1", pedido: "second" })).status).toBe(303);
+    const full = await get(path);
+    expect(full).toContain('name="versao" value="2"><button class="btn"');
+    expect(full).not.toContain("Registrar uso");
+    expect(full).toContain('name="acao" value="desfazer">Desfazer último uso</button>');
+    expect((await change(path, { ...form, versao: "2", pedido: "third" })).status).toBe(409);
+    expect((await change(path, { ...form, versao: "2", pedido: "back", acao: "desfazer" })).status).toBe(303);
+    const page = await get(path);
+    expect(page).toContain("1 de 2 unidades disponíveis");
+    expect(page).toContain(
+      "<li>31/03/2026 · Uso registrado</li><li>31/03/2026 · Uso registrado</li><li>31/03/2026 · Uso desfeito</li>",
+    );
+    const current = store.read().ledger.obligations[0];
+    expect(current?.amount).toBe(original?.amount);
+    expect(store.read().ledger.payments).toEqual([]);
+    await send({ ...fields, forma: "single", pedido: "other" });
+    const other = "/" + addressCode("agreement:plan:other:1");
+    expect((await change(other, form)).status).toBe(404);
+    expect(await get(other)).not.toContain("Registrar uso");
   });
 });

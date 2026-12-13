@@ -5,8 +5,10 @@ import { lastApplied } from "../core/proposals.ts";
 import type { Records } from "../store/rows.ts";
 import { addressCode, coded } from "./address-code.ts";
 import { allocatedPayments, jobLink, paymentLine, reimbursedItem, withWhom } from "./agreements.ts";
+import type { FormKeys } from "./form-fields.ts";
 import { formatDay } from "./format.ts";
 import { amount, escapeHtml, icon } from "./markup.ts";
+import { packSection } from "./pack.ts";
 import { proposalCode, reviewAddress } from "./review-query.ts";
 import { owedWords, reais } from "./review-questions.ts";
 import type { Page } from "./shell.ts";
@@ -78,7 +80,7 @@ function progress(records: Records, obligation: Obligation, today: string) {
 }
 
 /** One agreement of the business, reached by the code of its id. */
-export function agreementPage(records: Records, code: string, today: string): Page | undefined {
+export function agreementPage(records: Records, code: string, today: string, keys: FormKeys): Page | undefined {
   const obligation = coded(records.ledger.obligations, code, ({ id }) => id);
   if (obligation === undefined || (obligation.creditor !== ownSide && obligation.debtor !== ownSide)) {
     return undefined;
@@ -93,6 +95,7 @@ export function agreementPage(records: Records, code: string, today: string): Pa
       `<p class="lead deal-about">${shape(obligation)} ${owedWords({ obligation })} ${withWhom(records, obligation)}${reimbursedItem(records, obligation)}</p>` +
       `<div class="figures">${figure("Combinado", obligation.amount)}${figure(out ? "Pago" : "Recebido", paid)}` +
       `${figure("Em aberto", open)}</div><p class="deal-state">${status}${bar}</p>` +
+      packSection(obligation, keys) +
       `<section class="sheet deal-payments"><h2>Pagamentos</h2>${payments(records, obligation)}</section>` +
       `<p class="after">${capitalised(records.profile.work.singular)} · ${jobLink(obligation)}</p>`,
   };
