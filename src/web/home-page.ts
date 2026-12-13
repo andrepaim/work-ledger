@@ -1,6 +1,7 @@
 import { ownerSaid } from "../core/entries.ts";
 import type { Records } from "../store/rows.ts";
 import { formatDayInWords } from "./format.ts";
+import { homeBalances } from "./home-balances.ts";
 import { latestSheet, openSheet, sourcesSheet, waitingSheet } from "./home-sheets.ts";
 import { amount, escapeHtml, icon } from "./markup.ts";
 import { type Figure, periodMoney } from "./money-period.ts";
@@ -21,13 +22,17 @@ import type { Page } from "./shell.ts";
 export function homePage(records: Records, query: PeriodQuery, today: string): Page {
   const head = periodHead("Hoje", `<p class="date">${formatDayInWords(today)}</p>`, query, { path: "/", kept: [] });
   const said = ownerSaid(records.people, records.bank);
-  const money = periodMoney(records.bank, said, { ...query, filter: "tudo" }, (each) => figures(each, query));
+  const balances = homeBalances(records, today);
+  const money = periodMoney(records.bank, said, { ...query, filter: "tudo" }, (each) =>
+    figures(each, query, balances?.figures),
+  );
+  const separate = !money.moved && balances ? `<div class="figures two">${balances.figures}</div>` : "";
   return {
     title: "Hoje",
     screen: "home",
     content:
-      `${head}${notValidLine(query)}${money.shown}<div class="cols"><div class="stack">${waitingSheet(records)}` +
-      `${openSheet(records)}</div>` +
+      `${head}${notValidLine(query)}${money.shown}${separate}<div class="cols"><div class="stack">${waitingSheet(records)}` +
+      `${balances?.panel ?? openSheet(records)}</div>` +
       `<div class="stack">${sourcesSheet(records)}${latestSheet(records.bank, said)}</div></div>`,
   };
 }
@@ -36,11 +41,11 @@ export function homePage(records: Records, query: PeriodQuery, today: string): P
  * The two figures, each a sheet that is a link to the money page on the same period under its filter. Its name, read
  * aloud, is the label, the amount, the count and where it goes: "Entrou, R$ 5.800,00, 2 movimentos: ver em Dinheiro".
  */
-function figures(each: readonly Figure[], query: PeriodQuery): string {
+function figures(each: readonly Figure[], query: PeriodQuery, balances = ""): string {
   const figure = ({ label, value, count, filter }: Figure) =>
     `<a class="sheet figure-link" href="${escapeHtml(filterAddress(query, filter))}">` +
     `<span class="label">${label}${icon(filter === "entradas" ? "in" : "out")}</span><span class="sr-only">, </span>` +
     `<span class="figure">${amount(value)}</span><span class="sr-only">, </span><span class="count">${count}</span>` +
     '<span class="sr-only">: ver em Dinheiro</span></a>';
-  return `<div class="figures two">${each.map(figure).join("")}</div>`;
+  return `<div class="figures ${balances ? "four" : "two"}">${each.map(figure).join("")}${balances}</div>`;
 }

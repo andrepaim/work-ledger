@@ -474,7 +474,7 @@ h1:has(+ .deal-about) { overflow-wrap: anywhere; }
 }
 
 /**
- * Hoje: the day in words under the title; the two figures, each a sheet that is a link, with a hover and a focus; and
+ * Hoje: the day in words under the title; the figures, each a sheet that is a link, with a hover and a focus; and
  * two columns, one below 1100 px, of sheets with a head: what waits by kind, the sources and the latest movements.
  */
 function home(): string {
@@ -482,6 +482,7 @@ function home(): string {
 .head .date { margin-top: 4px; color: var(--ink-2); }
 .figure-link {
   display: flex; flex-direction: column; gap: 4px; padding: 16px 20px 18px; color: var(--ink); text-decoration: none;
+  container-type: inline-size; overflow-wrap: anywhere;
 }
 .figure-link:hover { border-color: var(--rule-strong); background: color-mix(in srgb, var(--sheet) 70%, var(--sheet-2)); }
 .figure-link:focus-visible { border-color: var(--accent); }
@@ -490,7 +491,27 @@ function home(): string {
   color: var(--ink-2);
 }
 .figure-link .label .ic { width: 16px; height: 16px; }
-.figures.two .figure-link .figure { display: block; margin: 6px 0 2px; }
+.figures.four { grid-template-columns: repeat(4, minmax(0, 1fr)); margin-bottom: 16px; align-items: stretch; }
+.figure-link .figure { display: block; margin: 6px 0 2px; }
+.figures.four .figure { font-size: clamp(17px, 12cqi, 28px); }
+@container (max-width: 136px) {
+  .figure-link .label { min-height: 3em; align-items: flex-start; }
+  .figure-link .cur { display: block; }
+}
+.figure-link .amt, .maturities .amt { white-space: normal; overflow-wrap: anywhere; }
+.figure-link.receber .amt, .maturities .receber > .amt { color: var(--receive); }
+.figure-link.pagar .amt, .maturities .pagar > .amt { color: var(--pay); }
+.maturities { margin: 0; padding: 0; list-style: none; }
+.maturities li + li { border-top: 1px solid var(--rule); }
+.maturities li {
+  display: grid; grid-template-columns: 118px minmax(0, 1fr) minmax(0, 35%); gap: 8px 16px;
+  padding: 14px 24px; font-size: 14px; overflow-wrap: anywhere;
+}
+.maturities div { display: flex; flex-direction: column; gap: 2px; }
+.maturities div > span:first-child, .maturities time + span { color: var(--ink-2); font-size: 13px; }
+.maturities div:last-child { text-align: right; }
+.maturities div:last-child a { font-size: 13px; }
+.maturities div:nth-child(2) a:first-child { font-weight: 600; color: var(--ink); }
 .cols { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 24px; align-items: start; margin-top: 24px; }
 /* the figures and the quiet lines keep 16 px under them already */
 .figures.two + .cols, .line + .cols { margin-top: 8px; }
@@ -1062,6 +1083,7 @@ function narrow(): string {
   .promise { position: static; width: auto; max-width: var(--col-max); margin: 0 auto; padding: 0 24px 24px; }
   main { padding: 24px; }
   .beside, .figures { grid-template-columns: minmax(0, 1fr); }
+  .figures.four { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 600px) {
   .rail { padding: 4px 8px; }
@@ -1139,6 +1161,9 @@ function narrow(): string {
   .rows a { padding: 8px 16px; }
   .agreement { padding: 12px 16px; }
   .figure-link { padding: 16px; }
+  .figures.four { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .maturities li { grid-template-columns: minmax(0, 1fr) minmax(0, 44%); padding: 12px 16px; gap: 8px; }
+  .maturities div:first-child { grid-column: 1 / -1; flex-direction: row; gap: 8px; flex-wrap: wrap; }
   .sheet-head, .lead-line { padding-left: 16px; padding-right: 16px; }
   .open-sides a { padding: 12px 16px; }
   .sheet .open-note { padding: 12px 16px 16px; }

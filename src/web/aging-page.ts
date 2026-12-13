@@ -50,10 +50,15 @@ export function agingPage(records: Records, search: string, query: PeriodQuery, 
   };
 }
 
-function balances(records: Records, side: Direction, end: string): string {
+/** Proposed allocations whose confirmation is still pending in A conferir. */
+export function proposedShares(records: Records) {
   const waiting = records.proposals.filter(waits).flatMap((each) => each.changes);
   const told = toldOf(records).flatMap((each) => toldChanges(each, each.payment.id));
-  const groups = aging(records.ledger, [...waiting, ...told], end, side);
+  return [...waiting, ...told];
+}
+
+function balances(records: Records, side: Direction, end: string): string {
+  const groups = aging(records.ledger, proposedShares(records), end, side);
   if (groups.length === 0) return `<p class="sheet empty">Nenhum combinado a ${side} em aberto.</p>`;
   const headers = columns.map((key) => `<th scope="col" class="num">${labels[key]}</th>`).join("");
   const rows = groups.map((group) => row(records, group)).join("");
@@ -71,18 +76,22 @@ function cells(lines: readonly Line[]): string {
   return columns.map((key) => `<td class="num" data-label="${labels[key]}">${amount(values[key])}</td>`).join("");
 }
 
+export function personLink(records: Records, id: string): string {
+  const person = records.people.find((each) => each.id === id);
+  return person === undefined
+    ? "Pessoa não registrada"
+    : `<a href="${personPath(person)}">${escapeHtml(person.name)}</a>`;
+}
+
 function row(records: Records, group: Group): string {
-  const person = records.people.find((each) => each.id === group.person);
-  const who =
-    person === undefined ? "Pessoa não registrada" : `<a href="${personPath(person)}">${escapeHtml(person.name)}</a>`;
+  const who = personLink(records, group.person);
   const agreements = new Set(group.lines.map(({ obligation }) => obligation.plan?.group ?? obligation)).size;
   const count = agreements === 1 ? "1 combinado" : `${agreements} combinados`;
   const details = group.lines.map(detail).join("");
   return `<tr><th scope="row">${who}<details><summary>${count}</summary><ul>${details}</ul></details></th>${cells(group.lines)}</tr>`;
 }
 
-function detail(line: Line): string {
-  const { obligation, waiting, open, age, due } = line;
+export function chargeLink({ obligation }: Line): string {
   const { plan } = obligation;
   const part =
     plan?.shape === "pack"
@@ -90,12 +99,14 @@ function detail(line: Line): string {
       : plan && plan.count > 1
         ? ` · parte ${plan.part} de ${plan.count}`
         : "";
+  return `<a href="/combinados/${addressCode(obligation.id)}">${escapeHtml(obligation.job)}${part}</a>`;
+}
+
+function detail(line: Line): string {
+  const { waiting, open, age, due } = line;
   const label = waiting === open ? "A conferir" : labels[age];
   const date = due === undefined ? "" : `${formatDay(due)} · `;
   const ask = waiting === 0 ? "" : `<a href="/conferir">${amount(waiting)} a conferir</a>`;
   const unpaid = waiting === open ? "" : amount(centavos(open - waiting));
-  return (
-    `<li><a href="/combinados/${addressCode(obligation.id)}">${escapeHtml(obligation.job)}${part}</a>` +
-    `<span>${date}${label}</span>${unpaid}${ask}</li>`
-  );
+  return `<li>${chargeLink(line)}<span>${date}${label}</span>${unpaid}${ask}</li>`;
 }

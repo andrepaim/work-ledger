@@ -194,6 +194,13 @@ Purpose: in ten seconds, where the business stands and what needs the owner.
     "Agenda: até hoje"), a warning style when a source is behind, and a link to Fontes. Then **Últimos movimentos**: the
     five latest, each with person, amount, what it was linked to and its truth badge.
 
+**As built.** The two balance cards show the current open amounts as soon as any open charge has a due date.
+They use the same seven-day window and proposed shares as *Dinheiro* on *Total*, with a separate amount for charges
+without a date. Selecting a past bank period changes *Entrou* and *Saiu* only. *Próximos vencimentos* includes today
+and the following fourteen days, plus all earlier open charges with a date. Suggested payments link to *A conferir*
+and only the uncovered remainder can be overdue. With no dated open charges, *Combinados em aberto* retains the two
+directions and the link to people with open balances when applicable.
+
 ### 6.2 A conferir (`#conferir`)
 
 Purpose: clear the queue fast and safely. This is the product.

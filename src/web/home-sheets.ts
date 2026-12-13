@@ -35,7 +35,7 @@ const kindRows: readonly (readonly [WaitingKind, string])[] = [
 const everything = () => periodAddress("total", "tudo");
 
 /** A sheet of Hoje: its head, named by `title` with the link `more` beside it when given, then its body. */
-function sheet(id: string, title: string, more: string, body: string): string {
+export function sheet(id: string, title: string, more: string, body: string): string {
   return (
     `<section class="sheet panel" aria-labelledby="${id}"><div class="sheet-head"><h2 id="${id}">${title}</h2>` +
     `${more}</div>${body}</section>`
