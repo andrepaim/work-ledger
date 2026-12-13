@@ -20,16 +20,6 @@ import type { Page } from "./shell.ts";
 /** The name of each source of the bank's movements, as the page says it. */
 const sourceNames: Readonly<Record<Movement["source"], string>> = { saldo: "Saldo" };
 
-const filterLabels: Readonly<Record<MoneyFilter, string>> = {
-  tudo: "Tudo",
-  "sem-explicacao": "Sem explicação",
-  sugeridos: "Sugeridos",
-  entradas: "Entradas",
-  saidas: "Saídas",
-  "suas-contas": "Entre suas contas",
-  cartao: "No cartão",
-};
-
 const whyWords: Readonly<Record<BankOwn["why"], string>> = {
   redemption: "resgate de aplicação",
   "card-bill": "fatura do cartão",
@@ -71,6 +61,16 @@ export function figures(each: readonly Figure[], heading: "h2" | "h3"): string {
 }
 
 function chips(query: MoneyQuery): string {
+  const filterLabels: Readonly<Record<MoneyFilter, string>> = {
+    tudo: "Tudo",
+    "sem-explicacao": "Sem explicação",
+    sugeridos: "Sugeridos",
+    entradas: "Entradas",
+    saidas: "Saídas",
+    "suas-contas": "Entre suas contas",
+    cartao: "No cartão",
+  };
+
   const links = moneyFilters.map(
     (each) =>
       `<a href="${escapeHtml(filterAddress(query, each))}"${each === query.filter ? ' aria-current="true"' : ""}>` +
