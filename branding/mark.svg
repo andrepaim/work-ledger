@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" role="img" aria-labelledby="title">
+  <title id="title">Work Ledger</title>
+  <rect width="96" height="96" rx="22" fill="#0b6b4f"/>
+  <path d="M22 25a8 8 0 0 1 8-8h43v54H30a8 8 0 0 0-8 8Z" fill="#fff"/>
+  <path d="M22 74a8 8 0 0 1 8-8h43v14H30a8 8 0 0 1-8-6Z" fill="#dcefe6"/>
+  <path d="M33 17v48" stroke="#b5d8c7" stroke-width="3"/>
+  <g fill="none" stroke="#0b6b4f" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M43 30h19M43 40h10M44 52l6 6 13-14"/>
+    <path d="M20 73a9 9 0 0 1 9-8h45M31 73h42"/>
+  </g>
+</svg>
