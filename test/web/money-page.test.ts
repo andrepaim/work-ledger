@@ -851,7 +851,7 @@ describe("accept-pending-cards-shown: Dinheiro shows provisional purchases separ
     const bank = bankOf(weekMovements(), { pendingCards: [older, latest] });
     const html = await pageAt("?de=2026-01-09&ate=2026-01-09&filtro=cartao", bank);
     expect(html).toContain(title);
-    expect(html).toContain("&lt;Mercado &amp; Cia&gt;");
+    expect(html).toContain('</li><li><span class="who">&lt;Mercado &amp; Cia&gt;</span>');
     expect(html).not.toContain("<Mercado");
     expect(html).toContain("Loja de Materiais Inventada");
     expect(html.indexOf("Loja de Materiais Inventada")).toBeLessThan(html.indexOf("&lt;Mercado"));
