@@ -182,7 +182,9 @@ describe("accept-serve-kept-database: npm run serve serves the database kept in 
     const run = await started(["--port", "4320x"], { WORK_LEDGER_DATA: folder, HOME: root });
 
     expect(run.child.exitCode).toBe(2);
-    expect(run.errors).toContain("usage: node bin/serve.ts [--business <name>] [--port <n>] [--dry-run]");
+    expect(run.errors).toContain(
+      "usage: node bin/serve.ts [--business <name>] [--port <n>] [--dry-run] [--question-model <slug>]",
+    );
     expect(existsSync(folder)).toBe(false);
   });
 });
@@ -224,4 +226,22 @@ it("accept-import-from-sources: the dry-run server imports the invented bank int
   });
   expect(result.url).toBe(endpoint.href + "?resultado=ok");
   expect(await result.text()).toContain("Novos: 7");
+});
+
+describe("accept-ask-here: the operator enables the optional question reader at startup", () => {
+  it.each([true, false])("offers explicit reading only outside a dry run, dry run %s", async (dryRun) => {
+    const run = await started(["--port", "0", "--question-model", "example", ...(dryRun ? ["--dry-run"] : [])], {
+      WORK_LEDGER_DATA: dataFolder(),
+      HOME: root,
+    });
+    const url = new URL("pergunta", run.url);
+    const local = await fetch(url, {
+      method: "POST",
+      headers: { Origin: url.origin },
+      body: new URLSearchParams({ termo: "Quanto entrou hoje?" }),
+    });
+    const page = await local.text();
+    expect(page).toContain("Entendi assim");
+    expect(page.includes("Ler com ChatGPT")).toBe(!dryRun);
+  });
 });

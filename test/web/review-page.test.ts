@@ -1424,7 +1424,7 @@ describe("accept-undo-from-screen: the line of what was decided, and a decided p
         `${undoFormOf(keptOf(records, proposals.pair.id), at(proposals.pair.id, "?tipo=decididas"))}</section>`,
     );
     expect(body.match(/<form/g)).toHaveLength(2);
-    expect(body.match(/<button/g)).toHaveLength(2);
+    expect(body.match(/<button/g)).toHaveLength(3);
     expect(body).toContain('<form role="search"');
   });
 

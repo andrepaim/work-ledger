@@ -4,6 +4,7 @@ import type { AddressInfo } from "node:net";
 import type { Readable } from "node:stream";
 import { dayIn, jobTimeZone } from "../core/days.ts";
 import { refused } from "../core/outcome.ts";
+import { type Question, readLocally } from "../core/questions.ts";
 import type { Store } from "../store/store.ts";
 import { agreed, agreementAnswer } from "./agreeing.ts";
 import { agreedTold, agreeingToldAnswer, agreeingToldAt, agreeingToldOf } from "./agreeing-told.ts";
@@ -11,17 +12,18 @@ import { askedOf, decided, decisionAnswer, decisionAt } from "./decision.ts";
 import { searchPage } from "./find.ts";
 import type { Fonts } from "./fonts.ts";
 import { type Importer, type TakeImport, takeImports } from "./import-form.ts";
-import { bodyLimit, malformed, refusedUnread, tooLarge } from "./own-form.ts";
+import { bodyLimit, formFrom, malformed, refusedUnread, tooLarge } from "./own-form.ts";
 import { owned, owningAnswer } from "./owning.ts";
 import { paid, payingOf, paymentAnswer, paymentAt } from "./payment.ts";
 import { profilePath } from "./profile-page.ts";
 import { profilingAnswer, profilingOf, saved } from "./profiling.ts";
+import { chosen, questionPage } from "./question-page.ts";
 import { registered, registeringOf, registrationAnswer, registrationAt } from "./registration.ts";
 import { reimbursed, reimbursingAnswer, reimbursingAt, reimbursingOf } from "./reimbursing.ts";
 import { renamed, renamingAnswer } from "./renaming.ts";
 import { type FileReader, frameOf, page, type Response, respond, type View } from "./respond.ts";
 import { settled, settlementAnswer } from "./settling.ts";
-import { searchPath } from "./shell.ts";
+import { questionPath, searchPath } from "./shell.ts";
 import { tellingAnswer, tellingAt, tellingOf, told } from "./telling.ts";
 
 /** The application while it is serving. */
@@ -45,6 +47,7 @@ export type ServeOptions = {
   readonly fonts?: Fonts;
   readonly now?: () => Date;
   readonly secret?: string;
+  readonly questionReader?: (text: string) => Promise<Question | undefined>;
 };
 
 const plain = "text/plain; charset=utf-8";
@@ -137,7 +140,8 @@ async function answerTo(
       today: dayIn(now, jobTimeZone),
       keys: { secret: options.secret, decisionId: randomBytes(16).toString("hex") },
     };
-    const taken = request.method === "POST" ? takenAt(pathname, search, now, store, view) : undefined;
+    const taken =
+      request.method === "POST" ? takenAt(pathname, search, now, store, view, options.questionReader) : undefined;
     if (taken !== undefined) {
       return await postAnswerTo(request, host, taken);
     }
@@ -165,17 +169,11 @@ function takenAt(
   at: string,
   store: Store,
   view: View,
+  reader: ServeOptions["questionReader"],
 ): ((body: Uint8Array) => Response | Promise<Response>) | undefined {
   if (path === "/fontes") return view.takeImport;
-  if (path === searchPath) {
-    return (body) => {
-      const term = new URLSearchParams(new TextDecoder().decode(body)).get("termo");
-      if (term === null) {
-        return malformed;
-      }
-      const records = store.read();
-      return page(frameOf(records, view), searchPage(records, term));
-    };
+  if (path === searchPath || path === questionPath) {
+    return (body) => answerField(body, path, store, view, reader);
   }
   if (path === profilePath) {
     return (body) => {
@@ -340,4 +338,46 @@ export function bodyOf(request: Readable): Promise<Uint8Array | undefined> {
     request.on("end", () => resolve(Buffer.concat(parts)));
     request.on("error", reject);
   });
+}
+
+/** Both reading and adjusting filters are read-only. Only the separate reader form with this run's key can send text. */
+async function answerField(
+  body: Uint8Array,
+  path: string,
+  store: Store,
+  view: View,
+  reader: ServeOptions["questionReader"],
+): Promise<Response> {
+  const form = new URLSearchParams(new TextDecoder().decode(body));
+  const term = form.get("termo")?.trim();
+  if (term === undefined) return malformed;
+  if (path === searchPath && !term.endsWith("?")) {
+    const records = store.read();
+    return page(frameOf(records, view), searchPage(records, term));
+  }
+  const mode = path === questionPath ? form.get("modo") : null;
+  let filters: Question | undefined;
+  if (mode === "ler") {
+    const sent = formFrom(body, view.keys.secret);
+    if (!sent.ok) return sent.refusal;
+    if (reader === undefined || term === "") return malformed;
+    filters = await reader(term);
+  } else if (mode === "filtrar") {
+    filters = chosen(form);
+    if (filters === undefined) return malformed;
+  } else {
+    filters = readLocally(term);
+  }
+  const records = store.read();
+  return page(
+    frameOf(records, view),
+    questionPage(
+      records,
+      term,
+      view.today,
+      filters,
+      mode === "filtrar",
+      reader === undefined ? undefined : view.keys.secret,
+    ),
+  );
 }

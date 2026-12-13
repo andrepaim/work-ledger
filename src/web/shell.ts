@@ -91,13 +91,15 @@ function itemOf(item: Item, current: Screen | undefined, waiting: number): strin
 }
 
 export const searchPath = "/buscar";
+export const questionPath = "/pergunta";
 
 /** A read-only POST to keep names and amounts out of addresses. */
 function searchForm(text: string): string {
   return (
     `<form role="search" method="post" action="${searchPath}" autocomplete="off">` +
-    `<input type="search" name="termo" value="${escapeHtml(text)}" aria-label="Buscar por nome ou valor" placeholder="Nome ou valor" maxlength="200">` +
+    `<input type="search" name="termo" value="${escapeHtml(text)}" aria-label="Buscar por nome ou valor, ou perguntar" placeholder="Buscar ou perguntar…" maxlength="200">` +
     '<button type="submit" aria-label="Buscar"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false">' +
-    '<circle cx="10" cy="10" r="6.5"/><path d="m15 15 5 5"/></svg></button></form>'
+    '<circle cx="10" cy="10" r="6.5"/><path d="m15 15 5 5"/></svg></button>' +
+    `<button type="submit" formaction="${questionPath}" aria-label="Perguntar" title="Perguntar">?</button></form>`
   );
 }

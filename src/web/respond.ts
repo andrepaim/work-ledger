@@ -29,6 +29,7 @@ import { entryPage, peoplePage } from "./people-pages.ts";
 import { entryDoneOf, ownedDoneOf, peopleFilterOf } from "./people-query.ts";
 import { periodQueryOf } from "./period-query.ts";
 import { profilePage, profilePath, savedOf } from "./profile-page.ts";
+import { questionPage } from "./question-page.ts";
 import { reimbursementCoded, reimbursementsOf } from "./reimbursements.ts";
 import { reviewPage } from "./review-page.ts";
 import {
@@ -40,7 +41,7 @@ import {
   reviewFilterOf,
   toldPlace,
 } from "./review-query.ts";
-import { type Frame, type Page, searchPath, shell } from "./shell.ts";
+import { type Frame, type Page, questionPath, searchPath, shell } from "./shell.ts";
 import { sourcesPage } from "./sources.ts";
 import { stylesheet } from "./stylesheet.ts";
 
@@ -97,11 +98,13 @@ export async function respond(records: Records, view: View, request: Request): P
   if (font !== undefined) {
     return fontAnswer(view, frame, font.name);
   }
-  if (path === "/") {
-    return page(frame, homePage(records, periodQueryOf(request.query, view.today), view.today));
-  }
-  if (path === searchPath) {
-    return page(frame, searchPage(records, ""));
+  switch (path) {
+    case "/":
+      return page(frame, homePage(records, periodQueryOf(request.query, view.today), view.today));
+    case questionPath:
+      return page(frame, questionPage(records, "", view.today, undefined, false, undefined));
+    case searchPath:
+      return page(frame, searchPage(records, ""));
   }
   if (path === "/pessoas") {
     const shown = { owned: ownedDoneOf(request.query), keys: view.keys };

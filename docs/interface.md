@@ -89,7 +89,7 @@ Agenda                       ← only when the profile has the Agenda module
 Fontes                       ← separated, at the bottom group
 Perfil do negócio
 
-"Nada é enviado nem pago por aqui. Suas decisões ficam neste computador."      ← small, muted, at the very bottom
+"Não enviamos mensagens nem fazemos pagamentos. Suas decisões ficam neste computador."      ← small, muted, at the very bottom
 ```
 
 In the prototype, routes are plain hashes (`#hoje`, `#conferir`, `#pessoas`, `#combinados`, `#dinheiro`, `#agenda`,
@@ -372,11 +372,14 @@ active shapes, modules and closing rhythm. Demo datasets remain separate from re
 
 ### 6.9 Buscar ou perguntar (the field in the rail, and `#pergunta`)
 
-**As built in slice 30b.** Enter a name or amount in *Nome ou valor* and press Enter or the magnifier.
-The application shows the results at `/buscar`, keeping the text in the field for corrections. Search runs on
-this machine. A name can match a previous name from a conversation, the bank or a document. An amount
-matches the exact total, including an owner's correction. The same field sits above navigation on a narrow
-screen. The live panel and asking questions below are still planned.
+**As built in slices 30b and 30c.** Type a name or amount and press Enter or the magnifier to find records
+at `/buscar`. Press *?* for questions at `/pergunta`, or end a question with a question mark and press Enter.
+With the field empty, *?* offers examples. The same field sits above navigation on a narrow screen.
+These forms work with scripts off. Native menus and *Atualizar* change the filters in a single submission.
+The local reader understands common phrases. Serving with `--question-model <slug>` enables a separate
+*Ler com ChatGPT* button to send only the typed question. Imported chats are numbered because names are
+unavailable. Questions on what fell due in a period explain when dates are missing. The live panel, automatic
+updates, due dates and evidence drawers below describe the intended interaction.
 
 A question bar, **not a chat**. The screens stay the product; asking is a faster way into them. Four rules:
 

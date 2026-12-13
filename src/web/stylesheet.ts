@@ -125,6 +125,24 @@ function shell(): string {
 }
 .rail button:hover { background: var(--accent-soft); }
 .results { overflow-wrap: anywhere; }
+.rail button[formaction] { font-size: 18px; font-weight: 600; }
+.answer { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
+.answer h1 { font-size: 18px; margin: 0; }
+.answer h2 { font-size: 16px; }
+.answer h3 { font-size: 14px; }
+.answer .figures { margin: 0; }
+.answer .filters, .answer .examples { display: flex; align-items: end; gap: 8px; flex-wrap: wrap; }
+.answer label { display: grid; gap: 4px; max-width: 100%; color: var(--ink-2); font-size: 13px; }
+.answer select, .answer input, .answer .examples button {
+  min-width: 0; padding: 9px 12px; font: inherit; font-size: 14px; color: var(--ink);
+  background: var(--sheet); border: 1px solid var(--rule-strong); border-radius: var(--r-ctl);
+}
+.answer select, .answer .examples button { cursor: pointer; }
+.answer .examples button:hover { background: var(--accent-soft); }
+.answer .note { margin-top: 0; }
+.answer .note + button { margin-top: 8px; }
+.answer .rows a { justify-content: space-between; }
+.answer .messages { margin-top: 8px; }
 nav[aria-label="Principal"] { flex: 1 1 auto; display: flex; flex-direction: column; }
 .nav { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
 .nav a {

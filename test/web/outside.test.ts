@@ -122,7 +122,7 @@ async function everyPage(fetched: Fetch = get): Promise<ReadonlyMap<string, stri
 
 /** Every address a page asks for, links to or sends a form to, its entities read back: each `href`, `src` and `action`. */
 function addressesIn(page: string): readonly string[] {
-  return [...page.matchAll(/ (?:href|src|action)="([^"]*)"/g)].map((match) =>
+  return [...page.matchAll(/ (?:href|src|action|formaction)="([^"]*)"/g)].map((match) =>
     String(match[1]).replaceAll("&amp;", "&"),
   );
 }

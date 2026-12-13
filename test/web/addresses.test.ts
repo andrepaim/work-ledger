@@ -234,7 +234,9 @@ const get = (records: Records, view: View, address: string) => {
 
 /** Every address a page links to, asks for or sends a form to, its entities read back: each `href`, `src` and `action`. */
 const addressesIn = (page: string) =>
-  [...page.matchAll(/ (?:href|src|action)="([^"]*)"/g)].map((match) => String(match[1]).replaceAll("&amp;", "&"));
+  [...page.matchAll(/ (?:href|src|action|formaction)="([^"]*)"/g)].map((match) =>
+    String(match[1]).replaceAll("&amp;", "&"),
+  );
 
 /** Whether an address is a page of the application, to be followed. */
 const followed = (address: string) =>
@@ -658,6 +660,7 @@ const paths = [
   "/fontes",
   "/perfil",
   "/buscar",
+  "/pergunta",
   `/conferir/${hex32}`,
   `/conferir/par/${hex32}`,
   `/conferir/pedido/${hex32}`,
