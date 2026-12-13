@@ -46,7 +46,7 @@ export function bankRunLines(
  * less those left out, and those kept already are the movements read less the new. Then what the movements now kept in
  * the period are, in counts.
  */
-function reportLines({ imported, recordedBefore, kept }: BankRunReport): readonly string[] {
+function reportLines({ imported, recordedBefore, kept, pendingCards }: BankRunReport): readonly string[] {
   const { rows, leftOut, result, availableUpTo, at } = imported;
   const read = rows - leftOut.pending - leftOut.otherCurrency - leftOut.forecast;
   return [
@@ -58,7 +58,8 @@ function reportLines({ imported, recordedBefore, kept }: BankRunReport): readonl
     `Imported ${rows} rows of the period from Saldo, whose ${availableUpTo === undefined ? "latest synchronisation with the bank did not complete: up to when the bank's data is available is not known" : `bank data is available up to ${availableUpTo}`}.`,
     `  Movements: ${read} read: ${result.added} new, ${read - result.added} kept already (${result.changed} changed, ${result.returned} back again).`,
     `  Kept before and missing since this read: ${result.missing}.`,
-    `  Left out, not being posted movements in reais: pending ${leftOut.pending}, in another currency ${leftOut.otherCurrency}, forecasts ${leftOut.forecast}.`,
+    `  Outside posted BRL movements: pending ${leftOut.pending}, in another currency ${leftOut.otherCurrency}, forecasts ${leftOut.forecast}.`,
+    `  Pending card purchases now kept separately in this period: ${pendingCards}.`,
     keptLine(kept),
   ];
 }

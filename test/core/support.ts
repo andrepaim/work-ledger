@@ -255,10 +255,25 @@ export const saturdayMovements = perTest((): readonly [Movement, Movement, Movem
   },
 ]);
 
-/**
- * Every movement the bank connector makes of the recorded answer of the invented Friday's week, in its order: the
- * Friday's, then the Saturday morning's.
- */
+/** The pending purchase in the invented Saldo response, kept apart from the posted movements. */
+export const pendingCard = perTest(
+  (): Movement => ({
+    source: "saldo",
+    transaction: "00000000-0000-4000-8000-000000000101",
+    account: "00000000-0000-4000-8000-0000000000a2",
+    date: "2026-01-06T14:22:10.318Z",
+    amount: centavos(152_90),
+    direction: "out",
+    description: "Loja de Materiais Inventada",
+    bankDescription: "LOJA DE MATERIAIS INVENTADA",
+    counterparty: undefined,
+    accountKind: "card",
+    rail: undefined,
+    classification: "expense",
+  }),
+);
+
+/** The posted movements in the recorded answer, in their original order. */
 export const weekMovements = perTest((): readonly Movement[] => [...fridayMovements(), ...saturdayMovements()]);
 
 /**
@@ -281,6 +296,7 @@ export function reading(
     rows: movements.length,
     leftOut: { forecast: 0, pending: 0, otherCurrency: 0 },
     movements,
+    pendingCards: [],
     ...fields,
   };
 }

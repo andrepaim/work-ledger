@@ -49,8 +49,10 @@ console.log(`pages read: ${pages}`);
 console.log(`rows read: ${rows}`);
 console.log(`movements kept: ${movements.length}`);
 console.log(
-  `left out: ${rows - movements.length} (pending ${leftOut.pending}, another currency ${leftOut.otherCurrency}, forecast ${leftOut.forecast})`,
+  `outside posted BRL movements: ${rows - movements.length} (pending ${leftOut.pending}, another currency ${leftOut.otherCurrency}, forecast ${leftOut.forecast})`,
 );
+
+console.log(`pending card purchases read separately: ${reading.value.pendingCards.length}`);
 
 const store = openStore(":memory:");
 const importBank = bankImporter(store, run);

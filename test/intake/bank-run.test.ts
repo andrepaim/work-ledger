@@ -178,7 +178,7 @@ describe("accept-bank-import-command: the bank's period is imported after Saldo 
 
     expect(await runOn(store, saldo.run)(request("saturday"))).toEqual({
       ok: true,
-      value: { imported: saturday, recordedBefore: false, kept: weekKept, whoIsWho: clientAlone },
+      value: { imported: saturday, recordedBefore: false, pendingCards: 1, kept: weekKept, whoIsWho: clientAlone },
     });
     expect(saldo.calls).toEqual([asksStatus, asksStatus, listing(0), asksStatus]);
     expect(store.read().bank.imports).toEqual([saturday]);
@@ -203,7 +203,7 @@ describe("accept-bank-import-command: the bank's period is imported after Saldo 
 
     expect(await runOn(store, saldo.run)(request("saturday", { at: "2026-01-11T12:00:00.000Z" }))).toEqual({
       ok: true,
-      value: { imported: saturday, recordedBefore: true, kept: weekKept, whoIsWho: clientAlone },
+      value: { imported: saturday, recordedBefore: true, pendingCards: 1, kept: weekKept, whoIsWho: clientAlone },
     });
     expect(saldo.calls).toEqual([]);
     expect(store.read()).toEqual(before);
@@ -230,7 +230,7 @@ describe("accept-bank-import-dry-run: the scripted Saldo of a dry run answers wi
 
     expect(await runOn(store, dryRunSaldo())(request("saturday"))).toEqual({
       ok: true,
-      value: { imported: saturday, recordedBefore: false, kept: weekKept, whoIsWho: clientAlone },
+      value: { imported: saturday, recordedBefore: false, pendingCards: 1, kept: weekKept, whoIsWho: clientAlone },
     });
     expect(store.read().bank.observations.map((each) => each.movement.transaction)).toEqual([
       ...Object.values(fridayTransactions),
@@ -261,11 +261,11 @@ describe("accept-bank-facts-told: a bank run counts the movements now kept in it
 
     expect(await run(request("friday", { from: "2026-01-09", to: "2026-01-09" }))).toMatchObject({
       ok: true,
-      value: { kept: { bank: 3, card: 0, kindNotKnown: 0, notIncomeOrExpense: 0 } },
+      value: { pendingCards: 0, kept: { bank: 3, card: 0, kindNotKnown: 0, notIncomeOrExpense: 0 } },
     });
     expect(await run(request("card", { accounts: [card] }))).toMatchObject({
       ok: true,
-      value: { kept: { bank: 0, card: 1, kindNotKnown: 0, notIncomeOrExpense: 0 } },
+      value: { pendingCards: 1, kept: { bank: 0, card: 1, kindNotKnown: 0, notIncomeOrExpense: 0 } },
     });
     const withoutCardBill = (args: readonly string[]) =>
       args[2] === "status"
@@ -307,7 +307,7 @@ describe("accept-who-after-imports: a bank run that made or found its import pro
 
     expect(await runOn(store, scripted(holdingRows(supplierPaidRows())).run)(request("saturday"))).toEqual({
       ok: true,
-      value: { imported: saturday, recordedBefore: false, kept: weekKept, whoIsWho: supplierFound },
+      value: { imported: saturday, recordedBefore: false, pendingCards: 1, kept: weekKept, whoIsWho: supplierFound },
     });
     expect(store.read().proposals).toEqual([supplierProposal]);
   });
@@ -320,7 +320,7 @@ describe("accept-who-after-imports: a bank run that made or found its import pro
 
     expect(await runOn(store, saldo.run)(request("saturday"))).toEqual({
       ok: true,
-      value: { imported: saturday, recordedBefore: true, kept: weekKept, whoIsWho: supplierFound },
+      value: { imported: saturday, recordedBefore: true, pendingCards: 1, kept: weekKept, whoIsWho: supplierFound },
     });
     expect(saldo.calls).toEqual([]);
     expect(store.read().proposals).toEqual([supplierProposal]);

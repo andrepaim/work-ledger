@@ -18,6 +18,7 @@ import {
   beforeFacts,
   fridayMovements,
   fridayTransactions,
+  pendingCard,
   reading,
   someReading,
 } from "./support.ts";
@@ -76,7 +77,7 @@ const elsewhere = "elsewhere" as string as Movement["source"];
 
 describe("keeping a bank read", () => {
   it("starts with no import and no observation", () => {
-    expect(emptyBank).toEqual({ imports: [], observations: [] });
+    expect(emptyBank).toEqual({ imports: [], observations: [], pendingCards: [] });
   });
 
   it("keeps each of the Friday's movements as an observation, in the order read, first brought by the import", () => {
@@ -439,11 +440,13 @@ describe("accept-bank-facts-told: the movements kept of a range, counted by kind
     const fromElsewhere = { ...transfer(), source: elsewhere, transaction: "elsewhere" };
     const bank = run([reading("other", [fromElsewhere], { source: elsewhere }), mondayRead()], saturday());
 
-    expect(keptIn(bank, mondayRead())).toEqual([stage(), bill()]);
-    expect(keptIn(bank, { ...mondayRead(), from: "2026-01-10" })).toEqual([]);
-    expect(keptIn(bank, { ...mondayRead(), accounts: ["00000000-0000-4000-8000-0000000000a2"] })).toEqual([]);
-    expect(keptIn(bank, { ...mondayRead(), source: elsewhere })).toEqual([fromElsewhere]);
-    expect(keptIn(tuesday(), tuesdayRead())).toEqual(fridayMovements());
+    expect(keptIn(bank.observations, mondayRead())).toEqual([stage(), bill()]);
+    expect(keptIn(bank.observations, { ...mondayRead(), from: "2026-01-10" })).toEqual([]);
+    expect(keptIn(bank.observations, { ...mondayRead(), accounts: ["00000000-0000-4000-8000-0000000000a2"] })).toEqual(
+      [],
+    );
+    expect(keptIn(bank.observations, { ...mondayRead(), source: elsewhere })).toEqual([fromElsewhere]);
+    expect(keptIn(tuesday().observations, tuesdayRead())).toEqual(fridayMovements());
   });
 
   it("takes exactly the movements the latest import of a range brought, in the order kept", () => {
@@ -453,7 +456,7 @@ describe("accept-bank-facts-told: the movements kept of a range, counted by kind
         const after = imported(before, { ...request, id: "last" });
         const brought = new Set(request.movements.map((movement) => movement.transaction));
 
-        expect(keptIn(after, request).map((movement) => movement.transaction)).toEqual(
+        expect(keptIn(after.observations, request).map((movement) => movement.transaction)).toEqual(
           after.observations.map((each) => each.movement.transaction).filter((each) => brought.has(each)),
         );
       }),
@@ -582,5 +585,75 @@ describe("accept-bank-import-consistent: an import that does not hold together i
         });
       }),
     );
+  });
+});
+
+describe("accept-pending-cards: pending purchases have their own observation history", () => {
+  const pending = (id: string, ...pendingCards: Movement[]) => reading(id, [], { pendingCards });
+  it("keeps reimports idempotent and records corrections, disappearance and reappearance only in scope", () => {
+    const card = pendingCard();
+    const changed = { ...card, description: "Materials", amount: centavos(254_90) };
+    const first = imported(emptyBank, pending("saturday", card));
+    expect(first.pendingCards).toEqual([kept(card)]);
+    expect(first.observations).toEqual([]);
+    expect(resultOf(first)).toEqual(counts({}));
+    expect(imported(first, pending("saturday", changed))).toEqual(first);
+    const same = run(
+      [
+        pending("again", card),
+        reading("other-account", [], { accounts: ["other"] }),
+        reading("other-day", [], { from: "2026-01-07" }),
+      ],
+      first,
+    );
+    expect(same.pendingCards).toEqual(first.pendingCards);
+    const next = imported(same, pending("monday", changed));
+    expect(next.pendingCards).toEqual([kept(changed, { previous: [card] })]);
+    const gone = run([pending("tuesday"), pending("wednesday")], next);
+    expect(gone.pendingCards).toEqual([kept(changed, { previous: [card], missingSince: "tuesday" })]);
+    expect(imported(gone, pending("returned", changed)).pendingCards).toEqual(next.pendingCards);
+  });
+
+  it("tracks a posting under a new id, keeping the absent authorization as history", () => {
+    const card = pendingCard();
+    const posted = { ...card, transaction: "new-id" };
+    const bank = run([pending("saturday", card), reading("posted", [posted])]);
+    expect(bank.pendingCards).toEqual([kept(card, { missingSince: "posted" })]);
+    expect(bank.observations).toEqual([kept(posted, { firstImport: "posted" })]);
+    expect(resultOf(bank)).toEqual(counts({ added: 1 }));
+  });
+
+  it("changes state exactly once when an id moves to another day outside the scope, in either direction", () => {
+    const card = pendingCard();
+    const later = { ...card, date: "2026-01-09T20:00:00.000Z", amount: centavos(151_00) };
+    const other = { ...card, transaction: "unrelated" };
+    const posted = run([pending("saturday", card, other), reading("posted", [later], { from: "2026-01-09" })]);
+    expect(posted.pendingCards).toEqual([kept(card, { missingSince: "posted" }), kept(other)]);
+    expect(posted.observations).toEqual([kept(later, { firstImport: "posted" })]);
+    const reverted = imported(posted, { ...pending("unposted", card), to: "2026-01-06" });
+    expect(reverted.observations).toEqual([kept(later, { firstImport: "posted", missingSince: "unposted" })]);
+    expect(reverted.pendingCards).toEqual([kept(card), kept(other, { missingSince: "unposted" })]);
+  });
+
+  it("refuses an id appearing both posted and pending", () => {
+    const row = pendingCard();
+    expect(recordImport(emptyBank, reading("both", [row], { pendingCards: [row] }))).toEqual({
+      ok: false,
+      refusal: { reason: "repeated-transaction", transaction: row.transaction },
+    });
+  });
+
+  it.each<[Partial<Movement>, string]>([
+    [{ accountKind: "bank" }, "not-card-purchase"],
+    [{ direction: "in" }, "not-card-purchase"],
+    [{ accountKind: undefined }, "not-card-purchase"],
+    [{ date: "2026-01-01T12:00:00.000Z" }, "outside-range"],
+    [{ date: "Jan 9" }, "malformed-date"],
+  ])("refuses an invalid pending row %j", (fields, reason) => {
+    const row = { ...pendingCard(), ...fields };
+    expect(recordImport(emptyBank, pending("bad", row))).toEqual({
+      ok: false,
+      refusal: { reason, transaction: row.transaction },
+    });
   });
 });

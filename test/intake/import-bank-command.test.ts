@@ -62,7 +62,8 @@ const run = (fields: { readonly first: string; readonly kept: string; readonly w
     "Imported 9 rows of the period from Saldo, whose bank data is available up to 2026-01-10T11:58:41.507112+00:00.",
     `  Movements: 7 read: ${fields.first}.`,
     `  Kept before and missing since this read: ${fields.kept}.`,
-    "  Left out, not being posted movements in reais: pending 1, in another currency 1, forecasts 0.",
+    "  Outside posted BRL movements: pending 1, in another currency 1, forecasts 0.",
+    "  Pending card purchases now kept separately in this period: 1.",
     "  Of the 7 movements now kept in the period, 6 are on bank accounts and 1 on cards; 2 are not income or expense for the source.",
     `Looked for who is who among the ${entries} entries of everyone the business deals with: ${made} suggestions made now (shown-together 0, name-inside ${made}), and ${before} were proposed already.`,
     "  Left out, their name fitting more than one entry: 0.",
@@ -170,7 +171,7 @@ describe("accept-bank-import-command: npm run import:bank imports the bank's per
       "Imported 3 rows of the period from Saldo, whose bank data is available up to 2026-01-10T11:58:41.507112+00:00.",
       "  Movements: 1 read: 1 new, 0 kept already (0 changed, 0 back again).",
     ]);
-    expect(ended.lines[7]).toBe(
+    expect(ended.lines[8]).toBe(
       "  Of the 1 movements now kept in the period, 0 are on bank accounts and 1 on cards; 0 are not income or expense for the source.",
     );
     expect(ended.lines.join("\n")).not.toContain(card);

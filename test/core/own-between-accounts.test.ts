@@ -258,6 +258,7 @@ describe("accept-own-record-between-accounts: properties of what the owner said"
     )
     .map((drawn) => ({
       imports: [],
+      pendingCards: [],
       observations: drawn.map(({ time, missing, ...fields }, index) => ({
         movement: moved(`t${index}`, { date: new Date(time).toISOString(), ...fields }),
         firstImport: "first",

@@ -302,6 +302,7 @@ export type Rows = {
   readonly closed_revisions: readonly ClosedRevisionRow[];
   readonly bank_imports: readonly BankImportRow[];
   readonly bank_observations: readonly BankObservationRow[];
+  readonly pending_card_purchases: readonly BankObservationRow[];
   readonly bank_evidence: readonly BankEvidenceRow[];
   readonly conversation_imports: readonly ConversationImportRow[];
   readonly message_observations: readonly MessageObservationRow[];
@@ -355,6 +356,7 @@ export function toRows(records: Records): Rows {
     ),
     bank_imports: bank.imports.map(importRow),
     bank_observations: bank.observations.map(observationRow),
+    pending_card_purchases: bank.pendingCards.map(observationRow),
     bank_evidence: ledger.bankEvidence.map(({ transaction, ...evidence }) => ({
       ...evidence,
       transaction_id: transaction,
@@ -428,6 +430,7 @@ export function fromRows(rows: Rows): Records {
     bank: {
       imports: rows.bank_imports.map(bankImport),
       observations: rows.bank_observations.map(observation),
+      pendingCards: rows.pending_card_purchases.map(observation),
     },
     conversations: {
       imports: rows.conversation_imports.map(conversationImport),

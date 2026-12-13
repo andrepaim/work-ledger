@@ -16,6 +16,7 @@ export type BankRunReport = {
   readonly imported: BankImport;
   readonly recordedBefore: boolean;
   readonly kept: MovementKinds;
+  readonly pendingCards: number;
   readonly whoIsWho: WhoIsWhoReport;
 };
 
@@ -63,7 +64,9 @@ export function bankRun(
     if (!imported.ok) {
       return refused({ step: "import", refusal: imported.refusal });
     }
-    const kept = kindsOf(keptIn(store.read().bank, imported.value));
-    return accepted({ imported: imported.value, recordedBefore, kept, whoIsWho: proposeWhoIsWho() });
+    const bank = store.read().bank;
+    const kept = kindsOf(keptIn(bank.observations, imported.value));
+    const pendingCards = keptIn(bank.pendingCards, imported.value).length;
+    return accepted({ imported: imported.value, recordedBefore, kept, pendingCards, whoIsWho: proposeWhoIsWho() });
   };
 }

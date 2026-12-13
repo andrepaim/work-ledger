@@ -1,6 +1,7 @@
 import type { Bank, Movement } from "../core/bank.ts";
+import { jobTimeZone } from "../core/days.ts";
 import { type Centavos, centavos, sum } from "../core/money.ts";
-import type { BankOwn, MoneyRow, Own, OwnerSaid } from "../core/money-moved.ts";
+import { type BankOwn, currentRows, type MoneyRow, type Own, type OwnerSaid } from "../core/money-moved.ts";
 import { formatDay, formatTime } from "./format.ts";
 import { amount, bankBadge, escapeHtml, signedAmount } from "./markup.ts";
 import { counts, type Figure, listedBy, movements, periodMoney } from "./money-period.ts";
@@ -41,7 +42,10 @@ export type Aside = (row: MoneyRow) => string;
 export function moneyPage(bank: Bank, said: OwnerSaid, query: MoneyQuery, aside: Aside): Page {
   const head = periodHead("Dinheiro", undefined, query, { path: "/dinheiro", kept: filterPairs(query.filter) });
   const money = periodMoney(bank, said, query, (each) => figures(each, "h2"));
-  const listed = money.moved === undefined ? "" : `${chips(query)}${listing(money.moved.rows, query.filter, aside)}`;
+  const listed =
+    money.moved === undefined
+      ? ""
+      : `${chips(query)}${listing(money.moved.rows, query.filter, aside, pendingSection(bank, query))}`;
   return { title: "Dinheiro", screen: "money", content: `${head}${notValidLine(query)}${money.shown}${listed}` };
 }
 
@@ -66,14 +70,33 @@ function chips(query: MoneyQuery): string {
 }
 
 /** The rows `filter` lists, in the engine's order, as `movementsTable` draws them; or that there are none. */
-function listing(rows: readonly MoneyRow[], filter: MoneyFilter, aside: Aside): string {
-  if (rows.length === 0) {
-    return noMovement;
-  }
+function listing(rows: readonly MoneyRow[], filter: MoneyFilter, aside: Aside, pending: string): string {
   const listed = rows.filter(listedBy[filter]);
-  return listed.length === 0
-    ? '<p class="sheet empty">Nenhum movimento com este filtro.</p>'
-    : movementsTable(listed, filter, aside);
+  if (listed.length !== 0) {
+    return movementsTable(listed, filter, aside) + pending;
+  }
+  return pending || (rows.length === 0 ? noMovement : '<p class="sheet empty">Nenhum movimento com este filtro.</p>');
+}
+
+/** A provisional purchase has no posted proof, matching links or share in either figure. */
+function pendingSection(bank: Bank, { filter, shown }: MoneyQuery): string {
+  if (filter !== "tudo" && filter !== "cartao") {
+    return "";
+  }
+  const rows = currentRows(bank.pendingCards, shown.kind === "days" ? shown.period : undefined, jobTimeZone);
+  if (rows.length === 0) {
+    return "";
+  }
+  const purchases = rows.map(
+    ({ movement, day }) =>
+      `<li><span class="who">${escapeHtml(movement.description)}</span><span class="amount">${amount(movement.amount)}</span>` +
+      `<span class="date">${formatDay(day)}</span><span class="badge-cell"><span class="badge ask">Pendente</span></span></li>`,
+  );
+  return (
+    '<section class="sheet panel pending-cards"><div class="sheet-head"><h2>Compras pendentes no cartão</h2></div>' +
+    '<p class="lead-line">Estas compras ficam fora dos totais até a confirmação do banco.</p>' +
+    `<ul class="latest">${purchases.join("")}</ul></section>`
+  );
 }
 
 /** What a page says in the place of the table when the period holds no movement. */

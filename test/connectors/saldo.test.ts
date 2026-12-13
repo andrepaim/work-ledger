@@ -1,7 +1,7 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { preflight, readPeriod, readSettled } from "../../src/connectors/saldo.ts";
-import { fridayMovements, weekMovements } from "../core/support.ts";
+import { fridayMovements, pendingCard, weekMovements } from "../core/support.ts";
 import {
   failed,
   friday,
@@ -202,11 +202,33 @@ describe("accept-bank-preflight: the preflight says when Saldo last synchronised
 });
 
 describe("accept-bank-read-posted-brl: only posted movements in reais are kept, in centavos, with their direction and what the bank says of them", () => {
+  it("accept-pending-cards: captures only current BRL card debits apart from the posted movements", async () => {
+    const rows = [
+      fridayRow(0),
+      fridayRow(0, { id: "forecast", isForecast: 1 }),
+      fridayRow(0, { id: "other currency", currency: "USD" }),
+      fridayRow(0, { id: "bank", accountType: "BANK" }),
+      fridayRow(0, { id: "refund", transactionType: "CREDIT" }),
+      fridayRow(0, { id: "posted", status: "POSTED" }),
+    ];
+    expect(await read(rows)).toEqual({
+      ok: true,
+      value: {
+        pendingCards: [pendingCard()],
+        movements: [{ ...pendingCard(), transaction: "posted" }],
+        leftOut: { pending: 4, otherCurrency: 0, forecast: 1 },
+        rows: 6,
+        pages: 1,
+      },
+    });
+  });
+
   it("keeps the Friday's two transfers received and the bill paid, and the Saturday's four movements, and counts the rest as left out", async () => {
     expect(await readPeriod(scripted(fridayOnly).run, fridayWeek)).toEqual({
       ok: true,
       value: {
         movements: weekMovements(),
+        pendingCards: [pendingCard()],
         leftOut: { pending: 1, otherCurrency: 1, forecast: 0 },
         pages: 1,
         rows: 9,
@@ -363,6 +385,18 @@ describe("accept-bank-read-posted-brl: only posted movements in reais are kept, 
               classification: row["classification"] ?? undefined,
             })),
           );
+          expect(outcome.value.pendingCards.map((each) => each.transaction)).toEqual(
+            rows
+              .filter(
+                (row) =>
+                  row["status"] === "PENDING" &&
+                  row["currency"] === "BRL" &&
+                  !row["isForecast"] &&
+                  row["accountType"] === "CREDIT" &&
+                  row["transactionType"] === "DEBIT",
+              )
+              .map((row) => row["id"]),
+          );
           expect(leftOut.pending + leftOut.otherCurrency + leftOut.forecast).toBe(size - kept.length);
           expect(leftOut.forecast).toBe(rows.filter((row) => row["isForecast"] === 1).length);
         }
@@ -494,6 +528,7 @@ describe("accept-bank-read-complete: a read is kept only if Saldo stood still wh
       ok: true,
       value: {
         movements: weekMovements(),
+        pendingCards: [pendingCard()],
         leftOut: { forecast: 0, pending: 1, otherCurrency: 1 },
         pages: 1,
         rows: 9,

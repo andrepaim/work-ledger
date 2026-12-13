@@ -89,6 +89,12 @@ const near = (bank: Bank, record: ReadingRecord = document(), ledger: Ledger = e
   nearMovements(bank, ledger, record, jobTimeZone, nothingSaid);
 
 describe("accept-near-movements: a receipt or a proof read with a total and a date has the bank's movements near it", () => {
+  it("reserves receipt matching for posted movements", () => {
+    const card = moved("card", 21, { accountKind: "card", rail: undefined });
+    expect(transactionsOf(near(bankOf([], { pendingCards: [card] }))?.candidates)).toEqual([]);
+    expect(transactionsOf(near(bankOf([card]))?.candidates)).toEqual(["card"]);
+  });
+
   it("looks at receipts and proofs of payment read with their total and their date", () => {
     const bank = bankOf([moved("t", 21)]);
 

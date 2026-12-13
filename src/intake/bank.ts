@@ -50,10 +50,22 @@ async function importOnce(store: Store, run: Run, request: IntakeRequest): Promi
   if (!reading.ok) {
     return refused({ step: "read", problem: reading.refusal });
   }
-  const { movements, rows, leftOut, latestSync } = reading.value;
+  const { movements, pendingCards, rows, leftOut, latestSync } = reading.value;
   const { id, from, to, accounts, at } = request;
   const availableUpTo = latestSync.status === "completed" ? latestSync.completedAt : undefined;
-  const made: ImportRequest = { id, source: "saldo", from, to, accounts, at, availableUpTo, rows, leftOut, movements };
+  const made: ImportRequest = {
+    id,
+    source: "saldo",
+    from,
+    to,
+    accounts,
+    at,
+    availableUpTo,
+    rows,
+    leftOut,
+    movements,
+    pendingCards,
+  };
   const changed = store.change((records) => {
     const bank = recordImport(records.bank, made);
     return bank.ok ? accepted({ ...records, ...proposeRelinks({ ...records, bank: bank.value }) }) : bank;

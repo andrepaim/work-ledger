@@ -1,4 +1,4 @@
-import type { Bank, Movement } from "./bank.ts";
+import type { Bank, Movement, Observation } from "./bank.ts";
 import { compareTimes, dayIn, isDay, type Period, timeOf } from "./days.ts";
 import { type Centavos, sum } from "./money.ts";
 
@@ -83,12 +83,18 @@ export function ownOf(movement: Movement, ownerSaid: OwnerSaid): Own | undefined
  * their order in time.
  */
 export function moneyMoved(bank: Bank, period: Period | undefined, zone: string, ownerSaid: OwnerSaid): MoneyMoved {
-  const rows = bank.observations
+  return moneyOf(
+    currentRows(bank.observations, period, zone).map((row) => ({ ...row, own: ownOf(row.movement, ownerSaid) })),
+  );
+}
+
+/** Both posted and pending rows use the business's day and stable instant order. Only posted rows go to moneyOf. */
+export function currentRows(observations: readonly Observation[], period: Period | undefined, zone: string) {
+  return observations
     .filter((each) => each.missingSince === undefined)
-    .map(({ movement }) => ({ movement, day: dayIn(movement.date, zone), own: ownOf(movement, ownerSaid) }))
+    .map(({ movement }) => ({ movement, day: dayIn(movement.date, zone) }))
     .filter((row) => within(period, row.day))
     .toSorted((left, right) => right.movement.date.localeCompare(left.movement.date));
-  return moneyOf(rows);
 }
 
 /**

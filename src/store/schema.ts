@@ -425,4 +425,27 @@ export const migrations: readonly string[] = [
     work_gender   TEXT NOT NULL CHECK (work_gender IN ('f', 'm'))
   ) STRICT;
   `,
+  // Pending purchases have their own history and cannot be referenced by the bank_evidence foreign key.
+  `
+  CREATE TABLE pending_card_purchases (
+    position         INTEGER PRIMARY KEY,
+    source           TEXT NOT NULL,
+    transaction_id   TEXT NOT NULL,
+    account          TEXT NOT NULL,
+    date             TEXT NOT NULL
+                     CHECK (date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9]Z'),
+    amount           INTEGER NOT NULL CHECK (amount > 0),
+    direction        TEXT NOT NULL CHECK (direction = 'out'),
+    description      TEXT NOT NULL,
+    bank_description TEXT NOT NULL,
+    counterparty     TEXT,
+    account_kind     TEXT NOT NULL CHECK (account_kind = 'card'),
+    rail             TEXT,
+    classification   TEXT,
+    first_import     TEXT NOT NULL REFERENCES bank_imports (id),
+    missing_since    TEXT REFERENCES bank_imports (id),
+    previous         TEXT NOT NULL CHECK (json_valid(previous)),
+    UNIQUE (source, transaction_id)
+  ) STRICT;
+  `,
 ];

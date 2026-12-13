@@ -32,6 +32,7 @@ import {
   gravelReceipt,
   owed,
   paid,
+  pendingCard,
   reading,
   sandReceipt,
   weekMovements,
@@ -132,8 +133,32 @@ describe("accept-bank-intake-whole: an import reads the range and records it who
     const reopened = openStore(file);
     expect(reopened.read().bank).toEqual({
       imports: [saturday],
+      pendingCards: [kept(pendingCard())],
       observations: weekMovements().map((each) => kept(each)),
     });
+    reopened.close();
+  });
+
+  it("keeps a corrected authorization through reopening and retires it once the purchase posts", async () => {
+    const file = newFile();
+    const { store } = await afterSaturday(file);
+    const changed = { description: "Loja corrigida" };
+    for (const [id, status] of [
+      ["sunday", "PENDING"],
+      ["monday", "POSTED"],
+    ] as const) {
+      const saldo = scripted(holdingRows([fridayRow(0, { ...changed, status }), ...fridayRows.slice(1)]));
+      expect((await bankImporter(store, saldo.run)(request(id))).ok).toBe(true);
+    }
+    store.close();
+    const reopened = openStore(file);
+    const { bank } = reopened.read();
+    const purchase = { ...pendingCard(), ...changed };
+    expect(bank.pendingCards).toEqual([kept(purchase, { previous: [pendingCard()], missingSince: "monday" })]);
+    expect(bank.observations).toEqual([
+      ...weekMovements().map((each) => kept(each)),
+      kept(purchase, { firstImport: "monday" }),
+    ]);
     reopened.close();
   });
 
@@ -240,16 +265,21 @@ describe("accept-bank-intake-whole: an import reads the range and records it who
     },
   );
 
-  it("writes neither the import nor any observation when the database fails part way, and passes the error on", async () => {
-    const file = newFile();
-    const { store, before } = await afterSaturday(file);
-    const allowObservations = refusingRows(file, "bank_observations");
+  it.each(["bank_observations", "pending_card_purchases"])(
+    "rolls back the whole import if %s fails and passes the error on",
+    async (table) => {
+      const file = newFile();
+      const { store, before } = await afterSaturday(file);
+      const allowObservations = refusingRows(file, table);
 
-    await expect(bankImporter(store, scripted(fridaySaldo).run)(request("sunday"))).rejects.toThrow("the disk is full");
-    expect(store.read()).toEqual(before);
-    allowObservations();
-    store.close();
-  });
+      await expect(bankImporter(store, scripted(fridaySaldo).run)(request("sunday"))).rejects.toThrow(
+        "the disk is full",
+      );
+      expect(store.read()).toEqual(before);
+      allowObservations();
+      store.close();
+    },
+  );
 });
 
 describe("accept-bank-intake-repeatable: an import is made once, and the same reading again changes nothing", () => {
@@ -270,7 +300,7 @@ describe("accept-bank-intake-repeatable: an import is made once, and the same re
     expect(
       await bankImporter(store, scripted(fridaySaldo).run)(request("sunday", { at: "2026-01-11T12:00:00.000Z" })),
     ).toEqual({ ok: true, value: sunday });
-    expect(store.read().bank).toEqual({ imports: [saturday, sunday], observations: before.bank.observations });
+    expect(store.read().bank).toEqual({ ...before.bank, imports: [saturday, sunday] });
   });
 
   it("marks as missing in the database a transaction that a later read of the range no longer brings", async () => {

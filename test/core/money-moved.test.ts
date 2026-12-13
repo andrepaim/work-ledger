@@ -229,9 +229,9 @@ describe("accept-money-moved-in-period: the money that moved in a period", () =>
       own: undefined,
     });
     expect(transactionsOf(bank, { from: "2026-01-10", to: "2026-01-10" })).not.toContain(late);
-    expect(keptIn(bank, { source: "saldo", from: "2026-01-10", to: "2026-01-10", accounts: [] })).toContainEqual(
-      lateFriday(),
-    );
+    expect(
+      keptIn(bank.observations, { source: "saldo", from: "2026-01-10", to: "2026-01-10", accounts: [] }),
+    ).toContainEqual(lateFriday());
   });
 
   it("reads the day of the bank's instants, which carry milliseconds, in the zone given", () => {
@@ -346,6 +346,7 @@ describe("accept-money-moved-in-period: the money that moved in a period", () =>
     )
     .map((drawn) => ({
       imports: [],
+      pendingCards: [],
       observations: drawn.map(({ time, missing, ...fields }, index) => ({
         movement: invented(`t${index}`, { date: new Date(time).toISOString(), ...fields }),
         firstImport: "first",

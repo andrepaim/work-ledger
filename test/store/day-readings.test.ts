@@ -285,7 +285,7 @@ describe("accept-day-records-kept: a database of the last version is brought for
     expect(schemaOf(created).map((each) => (each as { readonly name: string }).name)).toContain("day_readings");
     const database = new Database(file);
 
-    expect(database.pragma("user_version", { simple: true })).toBe(14);
+    expect(database.pragma("user_version", { simple: true })).toBe(15);
     database.close();
   });
 });

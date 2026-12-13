@@ -143,6 +143,20 @@ describe("accept-bank-link-needs-evidence: a payment is linked only to a kept, p
       () => [linked(), monday(), evidence("again", reissued()), { reason: "already-has-evidence", current: "first" }],
     ],
     [
+      "a purchase the bank only marks as pending",
+      () => [
+        friday(),
+        accepted(
+          recordImport(
+            emptyBank,
+            reading("saturday", [], { pendingCards: [{ ...transfer(), direction: "out", accountKind: "card" }] }),
+          ),
+        ),
+        first(),
+        { reason: "unknown-transaction", source: "saldo", transaction: transfer().transaction },
+      ],
+    ],
+    [
       "a transaction that is not kept",
       () => [
         friday(),

@@ -18,6 +18,7 @@ import type { Run, Unanswered } from "./run.ts";
 /** The movements of a whole period, and how the read went. */
 export type Reading = {
   readonly movements: readonly Movement[];
+  readonly pendingCards: readonly Movement[];
   readonly leftOut: LeftOut;
   readonly pages: number;
   readonly rows: number;
@@ -159,7 +160,7 @@ function preflightIn(status: unknown): Outcome<Preflight, Problem> {
 }
 
 /**
- * Reads every transaction of the period, a page at a time, and keeps the posted ones in reais as movements. The read
+ * Reads every transaction of the period, a page at a time, and keeps BRL card authorizations apart from posted movements. The read
  * is refused, with no movements, unless every page agrees it brought each transaction of the period exactly once. It
  * cannot tell whether Saldo changed between two pages: `readSettled` can, and is the one to use for what is kept.
  */
@@ -263,11 +264,20 @@ function incompletenessOf(total: number, pages: readonly Page[], rows: readonly 
   return undefined;
 }
 
-function movementsOf(rows: readonly Row[]): Pick<Reading, "movements" | "leftOut"> {
+function movementsOf(rows: readonly Row[]): Pick<Reading, "movements" | "pendingCards" | "leftOut"> {
   const reasons = rows.map(reasonLeftOut);
   const count = (reason: keyof LeftOut) => reasons.filter((each) => each === reason).length;
   return {
     movements: rows.filter((_, index) => reasons[index] === undefined).map(movementOf),
+    pendingCards: rows
+      .filter(
+        (row, index) =>
+          reasons[index] === "pending" &&
+          row.accountType === "CREDIT" &&
+          row.transactionType === "DEBIT" &&
+          row.currency === "BRL",
+      )
+      .map(movementOf),
     leftOut: { forecast: count("forecast"), pending: count("pending"), otherCurrency: count("otherCurrency") },
   };
 }

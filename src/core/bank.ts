@@ -1,7 +1,7 @@
 import type { Centavos } from "./money.ts";
 import { accepted, type Outcome, refused } from "./outcome.ts";
 
-/** A posted movement in reais on one bank account, as its source reported it. */
+/** Details shared by a posting and a pending card purchase in reais on one bank account, as its source reported it. */
 export type Movement = {
   readonly source: "saldo";
   /** The source's identifier for the transaction. Banks reissue transactions, so it is the key of an observation only. */
@@ -43,7 +43,7 @@ export type MovementKinds = {
   readonly notIncomeOrExpense: number;
 };
 
-/** How many rows of a read were not made movements, by reason. A row is counted under the first that applies. */
+/** Rows outside the posted movements, by first applicable reason. Pending includes purchases kept separately. */
 export type LeftOut = { readonly forecast: number; readonly pending: number; readonly otherCurrency: number };
 
 /** What an import did to the observations in its range: of bank transactions here, of messages for a conversation. */
@@ -91,11 +91,17 @@ export type Observation = {
 /** Every import made and every bank transaction they brought. Nothing is ever removed from either. */
 export type Bank = {
   readonly imports: readonly BankImport[];
+  /** Posted BRL movements, the only observations eligible for totals and payment evidence. */
   readonly observations: readonly Observation[];
+  /** Authorizations and their history, including those later posted or withdrawn. */
+  readonly pendingCards: readonly Observation[];
 };
 
 /** A completed read to import: the import without its result, and the movements read. */
-export type ImportRequest = Omit<BankImport, "result"> & { readonly movements: readonly Movement[] };
+export type ImportRequest = Omit<BankImport, "result"> & {
+  readonly movements: readonly Movement[];
+  readonly pendingCards: readonly Movement[];
+};
 
 /** What makes a movement of a request inconsistent with the request. */
 export type MovementFault =
@@ -104,14 +110,15 @@ export type MovementFault =
   | "outside-range"
   | "outside-accounts"
   | "repeated-transaction"
-  | "amount-not-positive";
+  | "amount-not-positive"
+  | "not-card-purchase";
 
 export type ImportRefusal =
   | { readonly reason: "malformed-day"; readonly field: "from" | "to" }
   | { readonly reason: "range-reversed" }
   | { readonly reason: MovementFault; readonly transaction: string };
 
-export const emptyBank: Bank = { imports: [], observations: [] };
+export const emptyBank: Bank = { imports: [], observations: [], pendingCards: [] };
 
 /** What a read of the bank covers: a source, a range of days and some accounts, all when none. An import is one. */
 export type Scope = Pick<BankImport, "source" | "from" | "to" | "accounts">;
@@ -138,40 +145,53 @@ const conditions: readonly (readonly [MovementFault, Condition])[] = [
 /**
  * Keeps what a read of a range brought. A transaction not seen before becomes an observation; one already kept takes
  * the content read, keeping the earlier content if it differs, and is no longer missing. One in the range that the read
- * did not bring is marked missing since this import, never removed; everything outside the range stays as it was. An
- * import already recorded changes nothing, and a request that does not hold together is refused.
+ * did not bring is marked missing since this import, never removed. Outside that range only the same id
+ * changing state can retire a row. Repeating an import changes nothing. An inconsistent request is refused.
  */
 export function recordImport(bank: Bank, request: ImportRequest): Outcome<Bank, ImportRefusal> {
   if (bank.imports.some((each) => each.id === request.id)) {
     return accepted(bank);
   }
-  const refusal = refusalOf(request);
+  const refusal = refusalOf({ ...request, movements: [...request.movements, ...request.pendingCards] });
   if (refusal !== undefined) {
     return refused(refusal);
   }
-  const pairs = bank.observations.map((was) => ({ was, now: observed(was, request) }));
-  const added = request.movements
-    .filter((movement) => !bank.observations.some((each) => sameTransaction(each.movement, movement)))
-    .map((movement) => ({ movement, firstImport: request.id, missingSince: undefined, previous: [] }));
+  const { movements, pendingCards, ...made } = request;
+  const posted = updated(bank.observations, made, movements, pendingCards);
+  const pending = updated(bank.pendingCards, made, pendingCards, movements);
+  return accepted({
+    imports: [...bank.imports, { ...made, result: posted.result }],
+    observations: posted.observations,
+    pendingCards: pending.observations,
+  });
+}
+
+/** Keep independent histories while a source id changes state, even if its posting date changes too. */
+function updated(
+  kept: readonly Observation[],
+  scope: Omit<BankImport, "result">,
+  current: readonly Movement[],
+  other: readonly Movement[],
+) {
+  const pairs = kept.map((was) => ({ was, now: observed(was, scope, current, other) }));
+  const added = current
+    .filter((movement) => !kept.some((each) => sameTransaction(each.movement, movement)))
+    .map((movement) => ({ movement, firstImport: scope.id, missingSince: undefined, previous: [] }));
   const result: ImportResult = {
     added: added.length,
     changed: pairs.filter(({ was, now }) => now.previous.length > was.previous.length).length,
     missing: pairs.filter(({ was, now }) => was.missingSince === undefined && now.missingSince !== undefined).length,
     returned: pairs.filter(({ was, now }) => was.missingSince !== undefined && now.missingSince === undefined).length,
   };
-  const { movements: _, ...made } = request;
-  return accepted({
-    imports: [...bank.imports, { ...made, result }],
-    observations: [...pairs.map(({ now }) => now), ...added],
-  });
+  return { observations: [...pairs.map(({ now }) => now), ...added], result };
 }
 
 /**
  * The movements kept of a range: those from its source, on its days and accounts, that the bank still brings, in the
  * order they are kept.
  */
-export function keptIn(bank: Bank, scope: Scope): readonly Movement[] {
-  return bank.observations
+export function keptIn(observations: readonly Observation[], scope: Scope): readonly Movement[] {
+  return observations
     .filter((each) => each.missingSince === undefined && inScope(scope, each.movement))
     .map((each) => each.movement);
 }
@@ -204,14 +224,21 @@ function refusalOf(request: ImportRequest): ImportRefusal | undefined {
       return { reason: fault[0], transaction: movement.transaction };
     }
   }
-  return undefined;
+  const invalid = request.pendingCards.find((card) => card.accountKind !== "card" || card.direction !== "out");
+  return invalid === undefined ? undefined : { reason: "not-card-purchase", transaction: invalid.transaction };
 }
 
-/** The observation after the import of `request`. */
-function observed(observation: Observation, request: ImportRequest): Observation {
-  const movement = request.movements.find((each) => sameTransaction(each, observation.movement));
+/** The observation after a read of this state, and of the same ids in the other state. */
+function observed(
+  observation: Observation,
+  request: Omit<BankImport, "result">,
+  current: readonly Movement[],
+  other: readonly Movement[],
+): Observation {
+  const matches = (each: Movement) => sameTransaction(each, observation.movement);
+  const movement = current.find(matches);
   if (movement === undefined) {
-    return inScope(request, observation.movement)
+    return inScope(request, observation.movement) || other.some(matches)
       ? { ...observation, missingSince: observation.missingSince ?? request.id }
       : observation;
   }

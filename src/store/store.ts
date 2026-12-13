@@ -42,6 +42,24 @@ type Columns = {
  * again as null, as any column that is not a key is.
  */
 function tables(): Readonly<Record<keyof Rows, Columns>> {
+  const observationColumns = {
+    key: ["source", "transaction_id"],
+    rest: [
+      "account",
+      "date",
+      "amount",
+      "direction",
+      "description",
+      "bank_description",
+      "counterparty",
+      "account_kind",
+      "rail",
+      "classification",
+      "first_import",
+      "missing_since",
+      "previous",
+    ],
+  };
   return {
     payments: { key: ["id"], rest: ["payer", "receiver", "amount", "job", "origin"], removable: true },
     payment_documents: { key: ["payment", "hash"], rest: [], removable: true },
@@ -82,24 +100,8 @@ function tables(): Readonly<Record<keyof Rows, Columns>> {
         "returned",
       ],
     },
-    bank_observations: {
-      key: ["source", "transaction_id"],
-      rest: [
-        "account",
-        "date",
-        "amount",
-        "direction",
-        "description",
-        "bank_description",
-        "counterparty",
-        "account_kind",
-        "rail",
-        "classification",
-        "first_import",
-        "missing_since",
-        "previous",
-      ],
-    },
+    bank_observations: observationColumns,
+    pending_card_purchases: observationColumns,
     bank_evidence: { key: ["id"], rest: ["payment", "source", "transaction_id"], removable: true },
     conversation_imports: {
       key: ["id"],
@@ -219,6 +221,7 @@ function read(connection: Connection): Records {
     closed_revisions: select("closed_revisions"),
     bank_imports: select("bank_imports"),
     bank_observations: select("bank_observations"),
+    pending_card_purchases: select("pending_card_purchases"),
     bank_evidence: select("bank_evidence"),
     conversation_imports: select("conversation_imports"),
     message_observations: select("message_observations"),

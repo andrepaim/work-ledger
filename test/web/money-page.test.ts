@@ -9,7 +9,7 @@ import { amount, signedAmount } from "../../src/web/markup.ts";
 import { type MoneyFilter, moneyQueryOf } from "../../src/web/money-query.ts";
 import { respond } from "../../src/web/respond.ts";
 import { readFile } from "../core/reading-support.ts";
-import { accepted, nothingSaid, reading, saturdayMovements, weekMovements } from "../core/support.ts";
+import { accepted, nothingSaid, pendingCard, reading, saturdayMovements, weekMovements } from "../core/support.ts";
 import {
   bankOf,
   cardSide,
@@ -819,5 +819,53 @@ describe("accept-movement-near-documents: a movement in the money page's table s
 
     expect(bodyOf(page)).toContain(sundayRow(`<span class="near">Parece com: ${proofLink}, ${gravelLink}</span>`));
     expect(page).not.toMatch(/Pago|Comprovado|Confirmado|é o pagamento/);
+  });
+});
+
+describe("accept-pending-cards-shown: Dinheiro shows provisional purchases separately from bank totals", () => {
+  const title = "Compras pendentes no cartão";
+  const withCard = () => bankOf([], { pendingCards: [pendingCard()] });
+  it("shows a pending purchase without claiming any money moved or offering a match", async () => {
+    const html = await pageAt("?periodo=total", withCard());
+    expect(html).toContain(title);
+    expect(html).toContain("Estas compras ficam fora dos totais até a confirmação do banco.");
+    expect(html).toContain(
+      '<section class="sheet panel pending-cards"><div class="sheet-head"><h2>Compras pendentes no cartão</h2></div>' +
+        '<p class="lead-line">Estas compras ficam fora dos totais até a confirmação do banco.</p>' +
+        '<ul class="latest"><li><span class="who">Loja de Materiais Inventada</span>' +
+        `<span class="amount">${amount(centavos(152_90))}</span>` +
+        '<span class="date">06/01/2026</span><span class="badge-cell"><span class="badge ask">Pendente</span></span></li></ul></section>',
+    );
+    expect(html.match(/0,00/g)).toHaveLength(2);
+    expect(html).not.toMatch(/Parece com|No banco|Pagamento|Nenhum movimento neste período/);
+  });
+
+  it("shows the card view and respects the selected São Paulo days, bank status and filters", async () => {
+    const older = {
+      ...pendingCard(),
+      transaction: "older",
+      date: "2026-01-09T03:00:00.000Z",
+      description: "<Mercado & Cia>",
+    };
+    const latest = { ...pendingCard(), date: "2026-01-10T02:59:59.999Z" };
+    const bank = bankOf(weekMovements(), { pendingCards: [older, latest] });
+    const html = await pageAt("?de=2026-01-09&ate=2026-01-09&filtro=cartao", bank);
+    expect(html).toContain(title);
+    expect(html).toContain("&lt;Mercado &amp; Cia&gt;");
+    expect(html).not.toContain("<Mercado");
+    expect(html).toContain("Loja de Materiais Inventada");
+    expect(html.indexOf("Loja de Materiais Inventada")).toBeLessThan(html.indexOf("&lt;Mercado"));
+    expect(html).not.toContain("Nenhum movimento com este filtro");
+    expect(await pageAt("?periodo=dia", bank)).not.toContain(title);
+    expect(await pageAt("?periodo=outro", bank)).not.toContain(title);
+    for (const filter of ["entradas", "saidas", "suas-contas"]) {
+      expect(await pageAt("?periodo=total&filtro=" + filter, bank)).not.toContain(title);
+    }
+    const after = accepted(recordImport(bank, reading("later", [latest])));
+    expect(await pageAt("?periodo=total", after)).not.toContain(title);
+    const both = await pageAt("?periodo=total", bank);
+    expect(both).toContain("Loja de Materiais Inventada");
+    expect(both).toContain("Posto Inventado");
+    expect(both).toContain("134,90");
   });
 });

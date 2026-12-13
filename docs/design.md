@@ -338,7 +338,8 @@ Confirmed by running Saldo's current line against a migrated copy of a real data
 - `amount` is always positive. Direction comes from `transactionType` (`CREDIT` or `DEBIT`); the sign of `rawAmount` does
   not reliably agree with it and is not used.
 - `status` is `PENDING` or `POSTED`, `isForecast` flags forecasts, `currency` names the currency, and `counterparty` may be
-  absent. The connector reads only posted movements in BRL and converts to centavos with explicit rounding.
+  absent. The connector keeps posted movements in BRL and, separately, pending BRL card purchases. Both use
+  whole centavos and the connector refuses fractions of a centavo.
 - `description` is the text Saldo shows, which its owner or Saldo's enrichment can rename; `importedDescription` is the
   bank's own text. They differ in a small share of rows. The connector keeps both, and rule 7 compares the bank's.
 - `--from` and `--to` are both inclusive and are compared with the UTC date of each transaction's instant, so a
@@ -856,7 +857,7 @@ unchanged.
   7 of them joining the same party seen in more than one place. The 204 rows left out are all purchases on credit
   cards that Saldo still marks as pending, while 39 card rows were posted and kept: a business that pays suppliers by
   card needs its card purchases shown, as what is still to leave the account, and the payment of a card's bill not
-  counted on top of them. How cards enter the model is an open decision, to settle before the money screens.
+  counted on top of them. The decision on cards and the separate import of pending purchases are recorded below.
 
 **The documents read, on screen, as built.** Slice 13a shows what the runs keep, read-only: a person opens the
 application on the kept database and sees every document read, each beside what the model read from it. Deciding a
@@ -1227,6 +1228,7 @@ nothing reaches. Rules a database can state are constraints as well as code.
 | 30b. Find a name or an amount (done) | The rail's *Nome ou valor* field finds a person by any of their names and a movement or document by the exact amount. Results use the money table, the documents' links with the amount the bank looks for, and the codes of *Pessoas*. The form posts to `/buscar` so the browser's history holds no search term in the address or page title. The application searches the records locally and writes nothing. The results page works with scripts off. Reading a question is a separate slice. | `accept-find-name`, `accept-find-page`, `accept-find-here`, and the claims of the shell, the addresses and the requests extended |
 | 31a. Source coverage and history (done) | The read-only page at `/fontes` combines the coverage from Hoje with a history of completed bank and chat imports. It explains the command-line operations and what leaves the machine. The stored records say nothing about which connections are currently online. | `accept-sources-page` |
 | 31b. Run imports from Fontes (done) | `npm run serve` accepts a period and a choice of source through a checked form. A chat also requires consent to reading, the conversation ID and job. Each request runs the existing import program with fixed arguments without a shell, passing on dry-run mode and keeping its output private. The demonstration stays offline. | `accept-import-from-sources` |
+| Pending card purchases (done) | The connector keeps non-forecast BRL card debits marked pending in a separate history, in `pending_card_purchases` since database version 15. A purchase leaves the list if a new read of its days and accounts omits it or the same transaction posts, even on another date. A replacement id creates an independent observation. There is no guess from an amount or merchant. Only posted movements enter totals, receipt matching and payment evidence. *Dinheiro* shows the outstanding purchases under *Tudo* and *No cartão*. | `accept-pending-cards`, `accept-pending-cards-shown` |
 
 *What the tests cost, 12 December 2026.* CI's mutation parts began to run out their time: a mutant is run against every
 test that covers it, and a few tests that walk every page had grown slow, one to forty-five seconds. A profile showed
@@ -1306,5 +1308,5 @@ These are the claims the first three slices will prove. Later slices add theirs 
 | What evidence is enough to enter the totals? | The screen states the origin of every amount. Bank totals require a posted movement. Costs and settlements may rest on documents or a confirmed statement, with that difference visible on the line. |
 | When do suppliers' conversations come in? | After the dedicated group is validated. They widen the reach and also the work of telling jobs apart. |
 | What counts as validation with the contractor? | The three signs of section 2. Without any of them, the next step is to load a week of the contractor's own receipts before building screens for the contractor. |
-| How do credit-card purchases enter the model? | Decided by the owner on 10 December 2026: a card is one of the owner's accounts. A purchase on it counts as paid on the day it was made, paying the card's bill is a movement between the owner's accounts and is not counted again, and movements between the owner's accounts are shown apart from what came in and went out (slice 15b). Still to build: the first real bank import left out 204 rows, all purchases on credit cards the source still marks as pending, which are to be imported and shown as pending. |
+| How do credit-card purchases enter the model? | Decided by the owner on 10 December 2026: a card is one of the owner's accounts. A purchase on it counts as paid on the day it was made, paying the card's bill is a movement between the owner's accounts and is not counted again, and movements between the owner's accounts are shown apart from what came in and went out (slice 15b). Pending purchases appear separately in *Dinheiro*. To see them for days imported before schema version 15, import those days again. Earlier runs kept only a count. |
 | How much of the model to build now? | Only what one job needs. The extensions at the end of section 4 are described and not implemented, at the price of a schema migration when a second job or remote access arrives. |
