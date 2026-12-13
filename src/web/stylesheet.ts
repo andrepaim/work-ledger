@@ -495,6 +495,8 @@ function home(): string {
 /* the figures and the quiet lines keep 16 px under them already */
 .figures.two + .cols, .line + .cols { margin-top: 8px; }
 .sheet.panel { padding: 0; }
+.exact { margin:16px 0; display:grid; gap:12px; }
+.exact summary { cursor:pointer; color:var(--accent); }
 .sheet.table + .pending-cards { margin-top: 24px; }
 .sheet-head {
   display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 16px 24px;

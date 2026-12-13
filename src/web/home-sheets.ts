@@ -2,11 +2,13 @@ import { balances, totalBalance } from "../core/balances.ts";
 import type { Bank } from "../core/bank.ts";
 import { conversationsReach } from "../core/conversation.ts";
 import { dayIn, jobTimeZone } from "../core/days.ts";
+import { exactMatches } from "../core/exact.ts";
 import { readingCounts } from "../core/kept-readings.ts";
 import type { Centavos } from "../core/money.ts";
 import { bankReach, moneyMoved, type OwnerSaid } from "../core/money-moved.ts";
 import type { WaitingKind } from "../core/waiting.ts";
 import type { Records } from "../store/rows.ts";
+import { exactTitle } from "./exact-page.ts";
 import { formatDay, formatInstant, writtenAtUtc } from "./format.ts";
 import { amount, bankBadge, escapeHtml, type Icon, icon, signedAmount } from "./markup.ts";
 import { counts } from "./money-period.ts";
@@ -56,6 +58,9 @@ export function waitingSheet(records: Records): string {
       `<div class="empty-state">${icon("done")}<p class="title">Nada a conferir.</p></div>`,
     );
   }
+  const number = exactMatches(records).length;
+  const exact =
+    number === 0 ? "" : `<p class="lead-line"><a href="${reviewAddress("payments")}">${exactTitle(number)}</a></p>`;
   const lead = waiting.total === 1 ? "1 decisão espera por você." : `${waiting.total} decisões esperam por você.`;
   const rows = kindRows
     .filter(([kind]) => waiting[kind] > 0)
@@ -68,7 +73,7 @@ export function waitingSheet(records: Records): string {
     "a-conferir",
     "A conferir",
     `<a href="${reviewAddress(undefined)}">Ver todas</a>`,
-    `<p class="lead-line">${lead}</p><ul class="kinds">${rows.join("")}</ul>`,
+    `<p class="lead-line">${lead}</p>${exact}<ul class="kinds">${rows.join("")}</ul>`,
   );
 }
 

@@ -10,7 +10,9 @@ import type { AgendaReader } from "./agenda.ts";
 import { agreed, agreementAnswer } from "./agreeing.ts";
 import { agreedTold, agreeingToldAnswer, agreeingToldAt, agreeingToldOf } from "./agreeing-told.ts";
 import { closed, closingAnswer, closingOf } from "./closing.ts";
+import { confirmExact } from "./confirm-exact.ts";
 import { askedOf, decided, decisionAnswer, decisionAt } from "./decision.ts";
+import { exactPath } from "./exact-page.ts";
 import { searchPage } from "./find.ts";
 import type { Fonts } from "./fonts.ts";
 import { type Importer, type TakeImport, takeImports } from "./import-form.ts";
@@ -176,6 +178,7 @@ function takenAt(
   view: View,
   reader: ServeOptions["questionReader"],
 ): ((body: Uint8Array) => Response | Promise<Response>) | undefined {
+  if (path === exactPath) return (body) => confirmExact(store, body, view.keys.secret, at);
   const pack = after(path, "/combinados/");
   if (pack !== undefined) return (body) => takeUse(store, body, view.keys.secret, view.today, pack);
   if (path === "/combinados") return (body) => takePlan(store, body, view.keys.secret, at);

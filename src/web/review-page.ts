@@ -1,6 +1,7 @@
 import type { AgreementTold } from "../core/agreement-asks.ts";
 import type { Appearance } from "../core/appearances.ts";
 import { appearancesOf } from "../core/appearances.ts";
+import { exactMatches } from "../core/exact.ts";
 import { itemChanges, knownJobs } from "../core/item-corrections.ts";
 import type { PaymentTold } from "../core/notice-asks.ts";
 import type { Pair } from "../core/pairs.ts";
@@ -25,6 +26,7 @@ import type { Correcting } from "./correction-fields.ts";
 import { correctionInside, correctionLines } from "./correction-form.ts";
 import { documentPath, nearPlace } from "./document-bank.ts";
 import { documentsOf } from "./documents.ts";
+import { exactBanner } from "./exact-page.ts";
 import { type FormKeys, hiddenField, requestFields } from "./form-fields.ts";
 import { formatInstant, writtenAtUtc } from "./format.ts";
 import { icon } from "./markup.ts";
@@ -168,6 +170,7 @@ export function reviewPage(records: Records, review: Review, keys: FormKeys): Pa
   const { filter } = review;
   const { appearances } = appearancesOf(records.conversations, records.bank, records.readings);
   const waiting = waitingQuestions(records.proposals, records.people, appearances);
+  const matches = exactMatches(records);
   const paired = pairsOf(records).map((pair): Listed => ({ of: "pair", pair }));
   const asking = chatAsks(records);
   const decided = decidedList(records, appearances);
@@ -183,7 +186,9 @@ export function reviewPage(records: Records, review: Review, keys: FormKeys): Pa
     );
   const listed = listedOf(filter, asked, paired, asking, decided);
   const detailed = detailedOf(review, listed[0]);
-  const count = waiting.length + paired.length + asking.length;
+  const count = waiting.length + paired.length + asking.length + matches.length;
+  const exact =
+    matches.length > 0 && (filter === undefined || filter === "payments") ? exactBanner(records, matches, keys) : "";
   const empty =
     count === 0
       ? `<div class="empty-state">${icon("done")}<p class="title">Nada a conferir.</p></div>`
@@ -201,6 +206,7 @@ export function reviewPage(records: Records, review: Review, keys: FormKeys): Pa
         `<nav class="q-list" aria-label="${label}">${list}</nav></div>`;
   const kinds = [
     ...waiting.map(({ question }) => question.kind),
+    ...matches.map(() => "payments" as const),
     ...paired.map(() => "payments" as const),
     ...asking.map(() => "asks" as const),
   ];
@@ -209,7 +215,7 @@ export function reviewPage(records: Records, review: Review, keys: FormKeys): Pa
     screen: "review",
     content:
       `<h1 class="review-title">A conferir${count === 0 ? "" : `<span class="n">${count}</span>`}</h1>` +
-      `${chips(kinds, decided.length, filter)}${doneLine(records, appearances, review, keys)}${alert}${body}`,
+      `${chips(kinds, decided.length, filter)}${doneLine(records, appearances, review, keys)}${alert}${exact}${exact && detailed === undefined ? "" : body}`,
   };
 }
 

@@ -93,7 +93,7 @@ export function withWhom(records: Records, { debtor, creditor }: Obligation): st
 }
 
 /** Keep the same identifying terms beside a payment offer and inside the cash selector. */
-function terms({ plan }: Obligation): string {
+export function terms({ plan }: Obligation): string {
   return plan ? ` · ${formatPlan(plan)} · vencimento ${formatDay(plan.due)}` : "";
 }
 

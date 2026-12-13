@@ -1,5 +1,6 @@
 import { appearancesOf } from "../core/appearances.ts";
 import { jobTimeZone } from "../core/days.ts";
+import { exactMatches } from "../core/exact.ts";
 import { type Pair, pairs } from "../core/pairs.ts";
 import { type Waiting, waitingByKind } from "../core/waiting.ts";
 import type { Records } from "../store/rows.ts";
@@ -46,7 +47,7 @@ function textOf({ record, candidate }: Pair): string {
  */
 export function waitingOf(records: Records): Waiting {
   const waiting = waitingByKind(records.proposals);
-  const paired = pairsOf(records).length;
+  const paired = pairsOf(records).length + exactMatches(records).length;
   const asked = reimbursementsOf(records).length + toldOf(records).length + agreementsToldOf(records).length;
   return {
     ...waiting,

@@ -294,6 +294,11 @@ how much has been paid and what remains. **É deste combinado** applies a record
 parties up to the smaller of its available value and the open amount. If the payment has no confirmed job,
 that step also confirms its job.
 
+When a confirmed payment has exactly enough left for a single open charge with the same person, direction
+and job, **Hoje** links to **A conferir → Pagamentos**. Choose **Ver um por um** to review the amounts,
+dates and installments, then confirm the group. If two charges or two payments fit, settle them individually.
+A change to the group requires a fresh review. Each confirmed allocation has its own **Desfazer** in **Decididas**.
+
 **A receber** shows what others owe you and **A pagar** shows what you owe them. These totals come from
 agreements and the payments applied to them. They stay separate. **Em dia** means everything agreed with that
 person has been paid. If there are no agreements, the balance stays blank.
