@@ -900,7 +900,8 @@ describe("accept-cash-shown: declared cash on the page of a recorded person", ()
     }
     const invalid = cash(records, { valor: "0", data: "2026-01-09" }).answer;
     expect(invalid.status).toBe(422);
-    expect(invalid.body).toContain('<details class="disclosure agree" open>');
+    expect(String(invalid.body).match(/<details class="disclosure agree" open>/g)).toHaveLength(1);
+    expect(invalid.body).toContain('<details class="disclosure agree"><summary>');
     expect(invalid.body).toContain('id="data" name="data" required value="2026-01-09">');
     expect(invalid.body).not.toContain("Informe uma data válida.");
     for (const data of ["", "2025-02-29"]) {

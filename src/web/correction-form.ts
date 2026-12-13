@@ -67,7 +67,7 @@ export type FieldShown = { readonly value: string; readonly faulty: boolean; rea
 export function correctionField(
   which: CorrectionField,
   { value, faulty, work }: FieldShown,
-  more = "",
+  more: string,
   prefix = "",
 ): string {
   const name = prefix + fieldNames[which];

@@ -52,14 +52,14 @@ export type Frame = {
   readonly business: string | undefined;
   readonly waiting: number;
   readonly work: WorkWord;
-  readonly agenda?: boolean;
+  readonly agenda: boolean;
 };
 
 /**
  * `page` as a whole document, inside the shell: the navigation marks the screen it belongs to and gives A conferir the
  * count of what waits, when anything does, and the rail names the business, when one is named, as text.
  */
-export function shell(page: Page, { business, waiting, work, agenda = false }: Frame): string {
+export function shell(page: Page, { business, waiting, work, agenda }: Frame): string {
   const { main, bottom } = navigation(work, agenda);
   const items = (group: readonly Item[]) => group.reduce((list, item) => list + itemOf(item, page.screen, waiting), "");
   return (

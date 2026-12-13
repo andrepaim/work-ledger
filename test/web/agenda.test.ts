@@ -179,6 +179,9 @@ describe("accept-agenda-on: only a business with Agenda enabled sees the calenda
     expect(reads).toBe(0);
     const page = await (await fetch(url)).text();
     expect(page).toContain('href="/agenda" aria-current="page"');
+    expect(page).toContain(
+      '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4m8-4v4M8 14h2m3 0h3"/>',
+    );
     expect(page).toContain("09:00");
     expect(page).toContain("Sinal pago");
     expect(page).not.toContain("private-id");
