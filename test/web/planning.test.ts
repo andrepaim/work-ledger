@@ -140,6 +140,7 @@ describe("accept-pack-use: a use changes the remaining units, independently of p
     const { store, get, send, change } = await app();
     await send({ ...fields, forma: "pack", quantidade: "2" });
     const path = "/" + addressCode("agreement:plan:abc:1");
+    await send({ ...fields, forma: "single", pedido: "other" });
     const original = store.read().ledger.obligations[0];
     const first = await get(path);
     expect(first).toContain("2 de 2 unidades disponíveis");
@@ -188,14 +189,14 @@ describe("accept-pack-use: a use changes the remaining units, independently of p
     expect((await change(path, { ...form, versao: "2", pedido: "third" })).status).toBe(409);
     expect((await change(path, { ...form, versao: "2", pedido: "back", acao: "desfazer" })).status).toBe(303);
     const page = await get(path);
-    expect(page).toContain("1 de 2 unidades disponíveis");
+    expect(page).toContain("<p>1 de 2 unidades disponíveis</p>");
+    expect((await change(path, { ...form, versao: "10", pedido: "from-newer" })).status).toBe(409);
     expect(page).toContain(
       "<li>31/03/2026 · Uso registrado</li><li>31/03/2026 · Uso registrado</li><li>31/03/2026 · Uso desfeito</li>",
     );
     const current = store.read().ledger.obligations[0];
     expect(current?.amount).toBe(original?.amount);
     expect(store.read().ledger.payments).toEqual([]);
-    await send({ ...fields, forma: "single", pedido: "other" });
     const other = "/" + addressCode("agreement:plan:other:1");
     expect((await change(other, form)).status).toBe(404);
     expect(await get(other)).not.toContain("Registrar uso");
@@ -211,6 +212,21 @@ describe("accept-stage-costs: the job result beside a stage is distinct from mon
     expect(report).toContain("<h2>Quanto ficou comigo</h2>");
     expect(report).toContain("Recebido pelo trabalho");
     expect(report).toContain("Custos seus");
+    expect(report).toContain(
+      '<h2 class="section-title">Todas as etapas · Reforma da cozinha</h2><div class="stage-costs">',
+    );
+    expect(report).toContain("Serviços pagos · ");
+    expect(report).toContain("Contratos pagos · ");
+    const obligations = friday.ledger.obligations.map((o) => ({
+      ...o,
+      purpose:
+        o.purpose.kind === "service"
+          ? { kind: "contract" as const }
+          : o.purpose.kind === "contract"
+            ? { kind: "service" as const }
+            : o.purpose,
+    }));
+    expect(stageCosts({ ...friday, ledger: { ...friday.ledger, obligations } }, stage)).toContain("3.800,00");
     expect(report).toContain("Os repasses não entram nesta conta.");
     expect(report).toContain("Custos repassados");
     expect(report).toContain("Pagamentos a fornecedores e equipe");
