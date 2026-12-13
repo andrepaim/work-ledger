@@ -10,6 +10,7 @@ import { waitingItemsFor } from "../core/waiting.ts";
 import type { Records } from "../store/rows.ts";
 import { coded } from "./address-code.ts";
 import { type AgendaReader, agendaEnabled, agendaPage } from "./agenda.ts";
+import { agingPage } from "./aging-page.ts";
 import { agreementList, agreementPage } from "./agreement-pages.ts";
 import { jobAgreementsPart } from "./agreements.ts";
 import { agreementsToldOf, agreementToldCoded } from "./agreements-told.ts";
@@ -133,7 +134,11 @@ export async function respond(records: Records, view: View, request: Request): P
   if (path === "/dinheiro") {
     const query = moneyQueryOf(request.query, view.today);
     const said = ownerSaid(records.people, records.bank);
-    return page(frame, moneyPage(records.bank, said, query, movementLine(records)));
+    return page(
+      frame,
+      agingPage(records, request.query, query, view.today) ??
+        moneyPage(records.bank, said, query, movementLine(records)),
+    );
   }
   return detailAnswer(records, view, frame, request);
 }

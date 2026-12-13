@@ -107,11 +107,11 @@ describe("accept-summary-shows-friday: the same Friday across jobs, agreements, 
       toPay: reais(0),
       paying: 0,
     });
-    const agreements = agreementList(friday, "").content;
+    const agreements = agreementList(friday, "", "2026-01-09").content;
     expect(agreements).toContain("Cimento 50 kg");
     expect(agreements).toContain("Cliente Inventado");
     expect(agreements).toContain("150,00");
-    expect(agreementList(friday, "?lado=pagar").content).toContain("Eletricista Inventado");
+    expect(agreementList(friday, "?lado=pagar", "2026-01-09").content).toContain("Eletricista Inventado");
     const ask = (text: string) => questionPage(friday, text, "2026-01-09", readLocally(text), false, undefined).content;
     expect(ask("Quem me deve?")).toContain("150,00");
     expect(ask("Quanto entrou no total?")).toContain("5.800,00");

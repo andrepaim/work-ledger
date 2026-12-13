@@ -260,9 +260,15 @@ describe("accept-shell-on-every-page: every page carries the navigation, marks i
           `/conferir/${codeOf(`item-proposal:${contents.gravel}`)}?tipo=itens`,
           "/dinheiro",
           ...["dia", "semana", "15dias", "mes", "total", "outro"].flatMap((period) =>
-            ["", "&filtro=entradas", "&filtro=saidas", "&filtro=suas-contas", "&filtro=cartao"].map(
-              (filter) => `/dinheiro?periodo=${period}${filter}`,
-            ),
+            [
+              "",
+              "&filtro=entradas",
+              "&filtro=saidas",
+              "&filtro=suas-contas",
+              "&filtro=cartao",
+              "&lado=receber",
+              "&lado=pagar",
+            ].map((filter) => `/dinheiro?periodo=${period}${filter}`),
           ),
         ].toSorted(),
       );

@@ -215,7 +215,9 @@ describe("accept-money-screen: the page lists the period's movements and says wh
         '<p class="range">05/01 a 11/01/2026</p><form class="dates" method="get" action="/dinheiro"><label>De ' +
         '<input class="input" type="date" name="de" value="2026-01-05"></label><label>Até <input class="input" ' +
         'type="date" name="ate" value="2026-01-11"></label><button class="btn" type="submit">Ver</button></form>' +
-        `</div></div>${figuresOf("R$ 5.800,00", "2 movimentos", "R$ 134,90", "2 movimentos")}` +
+        `</div></div><nav class="money-tabs" aria-label="Visões de Dinheiro"><a href="/dinheiro${days}" aria-current="true">Movimentos</a>` +
+        `<a href="/dinheiro${days}&amp;lado=receber">A receber</a><a href="/dinheiro${days}&amp;lado=pagar">A pagar</a></nav>` +
+        `${figuresOf("R$ 5.800,00", "2 movimentos", "R$ 134,90", "2 movimentos")}` +
         `<p class="line">3 movimentos entre suas contas ficam fora dessas somas: ${amountOf("R$ 1.000,00")} entraram ` +
         `e ${amountOf("R$ 800,00")} saíram. <a href="/dinheiro${days}&amp;filtro=suas-contas">Ver</a></p>` +
         '<div class="chips" role="group" aria-label="Filtrar movimentos">' +
@@ -641,6 +643,8 @@ describe("accept-money-period-in-address: the period is in the address, the pres
         '<form class="dates" method="get" action="/dinheiro"><label>De <input class="input" type="date" name="de">' +
         '</label><label>Até <input class="input" type="date" name="ate"></label>' +
         '<button class="btn" type="submit">Ver</button></form></div></div>' +
+        '<nav class="money-tabs" aria-label="Visões de Dinheiro"><a href="/dinheiro?periodo=outro" aria-current="true">Movimentos</a>' +
+        '<a href="/dinheiro?periodo=outro&amp;lado=receber">A receber</a><a href="/dinheiro?periodo=outro&amp;lado=pagar">A pagar</a></nav>' +
         '<p class="sheet empty">Escolha o primeiro e o último dia do período e clique em Ver.</p></main>',
     );
   });
@@ -670,7 +674,10 @@ describe("accept-money-period-in-address: the period is in the address, the pres
         `${control("outro")}<p class="range">01/01 a 10/01/2026</p><form class="dates" method="get" ` +
           `action="/dinheiro"><label>De <input class="input" type="date" name="de"${from}></label><label>Até ` +
           `<input class="input" type="date" name="ate"${to}></label><button class="btn" type="submit">Ver</button>` +
-          '</form></div></div><p class="line">O período pedido não é válido; mostrando o mês.</p><div class="figures two">',
+          '</form></div></div><nav class="money-tabs"',
+      );
+      expect(page).toContain(
+        '</nav><p class="line">O período pedido não é válido; mostrando o mês.</p><div class="figures two">',
       );
       expect(bodyOf(page)).toBe(Object.values(weekRows).join(""));
       expect(page).not.toContain("<b>");
@@ -679,7 +686,7 @@ describe("accept-money-period-in-address: the period is in the address, the pres
 
   it("says the period asked is not valid also when nothing was imported", async () => {
     expect(await pageAt("?de=2026-01-11&ate=2026-01-05", emptyRecords.bank)).toContain(
-      '</div></div><p class="line">O período pedido não é válido; mostrando o mês.</p><div class="sheet empty">',
+      '</nav><p class="line">O período pedido não é válido; mostrando o mês.</p><div class="sheet empty">',
     );
   });
 
@@ -732,7 +739,7 @@ describe("accept-money-period-in-address: the period is in the address, the pres
           reach === "" ? [] : [expect.objectContaining({ choice: "total", filter: asked.filter })],
         );
         const ownLink = page.includes("fora dessas somas") ? 1 : 0;
-        expect(others.length).toBe(asked.shown.kind === "nothing" ? 0 : 5 + ownLink);
+        expect(others.length).toBe(asked.shown.kind === "nothing" ? 3 : 8 + ownLink);
         expect(others.map(readLink).map(({ filter: _filter, ...kept }) => kept)).toEqual(others.map(() => wanted));
       }),
     );
@@ -859,7 +866,7 @@ describe("accept-pending-cards-shown: Dinheiro shows provisional purchases separ
     expect(await pageAt("?periodo=dia", bank)).not.toContain(title);
     expect(await pageAt("?periodo=outro", bank)).not.toContain(title);
     for (const filter of ["entradas", "saidas", "suas-contas"]) {
-      expect(await pageAt("?periodo=total&filtro=" + filter, bank)).not.toContain(title);
+      expect(await pageAt(`?periodo=total&filtro=${filter}`, bank)).not.toContain(title);
     }
     const after = accepted(recordImport(bank, reading("later", [latest])));
     expect(await pageAt("?periodo=total", after)).not.toContain(title);

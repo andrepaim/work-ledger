@@ -6,7 +6,7 @@ import { fontFaces, fontPath } from "./fonts.ts";
 /** The stylesheet: the tokens, a rule for each font the application knows, then the pages' rules. */
 export function stylesheet(): string {
   return (
-    `${tokens()}${fontRules()}${base()}${shell()}${surfaces()}${documents()}${money()}${jobs()}${home()}${agreements()}` +
+    `${tokens()}${fontRules()}${base()}${shell()}${surfaces()}${documents()}${money()}${jobs()}${home()}${agreements()}${aging()}` +
     `${review()}${people()}${profile()}${narrow()}`
   );
 }
@@ -1158,6 +1158,39 @@ function narrow(): string {
   table.people .side-word { font-size: 12px; }
   table.people .word { display: inline; color: var(--ink-2); font-size: 12px; }
   table.people td:first-child, table.people td:last-child { padding: 0; }
+}
+`;
+}
+
+/** Aging columns become labelled amounts under each person in narrow windows. */
+function aging(): string {
+  return `
+.money-tabs { display: flex; gap: 24px; margin-bottom: 20px; border-bottom: 1px solid var(--rule); }
+.money-tabs a { font-weight: 500; text-decoration: none; color: var(--ink-2); padding: 8px 0; }
+.money-tabs a:hover, .money-tabs a[aria-current] { color: var(--accent); border-bottom: 2px solid var(--accent); }
+.aging-intro { margin-bottom: 16px; color: var(--ink-2); }
+.aging th, .aging td { padding: 12px; }
+.aging th[scope="row"] { white-space: normal; overflow-wrap: anywhere; font-size: 14px; color: var(--ink); }
+.aging tbody th { min-width: 180px; text-align: left; background: var(--sheet); font-weight: 500; }
+.aging tbody tr:last-child th { border-bottom: 0; }
+.aging details { font-size: 13px; font-weight: 400; }
+.aging summary { cursor: pointer; color: var(--ink-2); }
+.aging ul { list-style: none; margin: 0; padding: 0; }
+.aging li { display: grid; gap: 3px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--rule); }
+.aging li > span:first-of-type { color: var(--ink-2); }
+.aging tfoot th, .aging tfoot td { border-top: 1px solid var(--rule-strong); border-bottom: 0; background: var(--sheet-2); }
+.aging.receber td:last-child { color: var(--receive); }
+.aging.pagar td:last-child { color: var(--pay); }
+@media (max-width: 1199px) {
+  .money-tabs { gap: 16px; font-size: 14px; }
+  table.aging, .aging tbody, .aging tfoot { display: block; }
+  .aging thead { position: absolute; overflow: hidden; width: 1px; height: 1px; clip-path: inset(50%); }
+  .aging tr { display: grid; gap: 4px; padding: 14px 16px; border-bottom: 1px solid var(--rule); }
+  .aging tfoot tr { background: var(--sheet-2); border: 0; }
+  table.aging th, table.aging td { padding: 0; height: auto; border: 0; }
+  .aging th[scope="row"] { display: block; margin-bottom: 4px; }
+  .aging td { display: flex; justify-content: space-between; gap: 8px; }
+  .aging td::before { content: attr(data-label); color: var(--ink-2); text-align: left; }
 }
 `;
 }

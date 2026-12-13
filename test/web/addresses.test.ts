@@ -663,8 +663,8 @@ const paths = [
 
 /** The names and values of a query the application defines. */
 const parameters = [
-  "lado=pagar",
   "novo=1",
+  "lado=(?:pagar|receber)",
   "tipo=(?:itens|pagamentos|pedidos|pessoas|religar|outras|decididas)",
   `feito=(?:${hex32}|registrada|nome|combinado|ligado|dinheiro|sou-eu)`,
   "mostrar=(?:registradas|conversa|documentos|banco|saldo)",

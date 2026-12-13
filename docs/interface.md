@@ -334,6 +334,11 @@ moved in the period, and *A receber* and *A pagar* show what was open at its end
   expands to its open parts. A foot row with totals.
 - **A pagar.** The same, mirrored, in `--pay`.
 
+*As built in slice 32c.* The balance views use the **current** confirmed open amounts. The period end is a reference
+for classifying maturities. A due date alone cannot establish when a charge first existed or when all changes to
+its allocations took effect. *Sem data* groups balances without a known due date. Expanding a person shows the
+individual charges, each linked to its agreement, and any pending share links to *A conferir*.
+
 ### 6.6 Agenda (`#agenda`), only with the Agenda module
 
 **As built.** Turn on *Agenda* in the profile, then run `npm run serve -- --agenda arquivo.ics`

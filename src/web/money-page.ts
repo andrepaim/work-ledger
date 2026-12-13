@@ -2,6 +2,7 @@ import type { Bank, Movement } from "../core/bank.ts";
 import { jobTimeZone } from "../core/days.ts";
 import { type Centavos, centavos, sum } from "../core/money.ts";
 import { type BankOwn, currentRows, type MoneyRow, type Own, type OwnerSaid } from "../core/money-moved.ts";
+import { moneyTabs } from "./aging-page.ts";
 import { formatDay, formatTime } from "./format.ts";
 import { amount, bankBadge, escapeHtml, signedAmount } from "./markup.ts";
 import { counts, type Figure, listedBy, movements, periodMoney } from "./money-period.ts";
@@ -46,7 +47,11 @@ export function moneyPage(bank: Bank, said: OwnerSaid, query: MoneyQuery, aside:
     money.moved === undefined
       ? ""
       : `${chips(query)}${listing(money.moved.rows, query.filter, aside, pendingSection(bank, query))}`;
-  return { title: "Dinheiro", screen: "money", content: `${head}${notValidLine(query)}${money.shown}${listed}` };
+  return {
+    title: "Dinheiro",
+    screen: "money",
+    content: `${head}${moneyTabs(query)}${notValidLine(query)}${money.shown}${listed}`,
+  };
 }
 
 /**
