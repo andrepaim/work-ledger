@@ -498,7 +498,7 @@ function home(): string {
 .source-page > .cols { margin-top: 0; grid-template-columns: repeat(auto-fit, minmax(min(100%, 400px), 1fr)); }
 .source-page .sheet h2 { font-size: 16px; color: var(--ink); }
 .import-form .choice { display: flex; align-items: start; gap: 8px; font-size: 14px; line-height: 1.5; }
-.plan-options { display:grid; grid-template-columns: repeat(auto-fit, minmax(min(100%,320px),1fr)); gap:16px; align-items:start; }
+.stage-costs, .plan-options { display:grid; grid-template-columns: repeat(auto-fit, minmax(min(100%,320px),1fr)); gap:16px; align-items:start; }
 .plan-options summary { cursor:pointer; }
 .plan-options span, .inactive-plan a { display:block; font-size:14px; line-height:1.5; margin-top:6px; }
 .plan-options span, .inactive-plan { color: var(--ink-2); }

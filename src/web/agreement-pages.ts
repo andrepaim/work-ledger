@@ -12,6 +12,7 @@ import { packSection } from "./pack.ts";
 import { proposalCode, reviewAddress } from "./review-query.ts";
 import { owedWords, reais } from "./review-questions.ts";
 import type { Page } from "./shell.ts";
+import { stageCosts } from "./stage-costs.ts";
 
 const receive = "/combinados";
 const pay = "/combinados?lado=pagar";
@@ -96,6 +97,7 @@ export function agreementPage(records: Records, code: string, today: string, key
       `<div class="figures">${figure("Combinado", obligation.amount)}${figure(out ? "Pago" : "Recebido", paid)}` +
       `${figure("Em aberto", open)}</div><p class="deal-state">${status}${bar}</p>` +
       packSection(obligation, keys) +
+      stageCosts(records, obligation) +
       `<section class="sheet deal-payments"><h2>Pagamentos</h2>${payments(records, obligation)}</section>` +
       `<p class="after">${capitalised(records.profile.work.singular)} · ${jobLink(obligation)}</p>`,
   };

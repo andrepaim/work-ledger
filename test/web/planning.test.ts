@@ -1,8 +1,10 @@
 import { describe, expect, it, onTestFinished } from "vitest";
 import { defaults, shapeKeys } from "../../src/core/profile.ts";
+import { friday } from "../../src/demo/friday.ts";
 import { openStore } from "../../src/store/store.ts";
 import { addressCode } from "../../src/web/address-code.ts";
 import { serve } from "../../src/web/server.ts";
+import { stageCosts } from "../../src/web/stage-costs.ts";
 
 const fields = {
   chave: "here",
@@ -194,5 +196,48 @@ describe("accept-pack-use: a use changes the remaining units, independently of p
     const other = "/" + addressCode("agreement:plan:other:1");
     expect((await change(other, form)).status).toBe(404);
     expect(await get(other)).not.toContain("Registrar uso");
+  });
+});
+
+describe("accept-stage-costs: the job result beside a stage is distinct from money passing through", () => {
+  it("subtracts only allocated work costs, and honors the two module switches independently", () => {
+    const example = friday.ledger.obligations.find((o) => o.id === "etapa-1");
+    if (!example) throw Error("missing stage");
+    const stage = { ...example, plan: { shape: "staged" as const, due: "2026-01-09", count: 2, group: "g", part: 1 } };
+    const report = stageCosts(friday, stage);
+    expect(report).toContain("<h2>Quanto ficou comigo</h2>");
+    expect(report).toContain("Recebido pelo trabalho");
+    expect(report).toContain("Custos seus");
+    expect(report).toContain("Os repasses não entram nesta conta.");
+    expect(report).toContain("Custos repassados");
+    expect(report).toContain("Pagamentos a fornecedores e equipe");
+    expect(report).toContain("3.800,00");
+    expect(report).toContain("5.000,00");
+    expect(report).toContain("1.200,00");
+    expect(report).toContain("800,00");
+    expect(report).toContain("150,00");
+    expect(report).not.toContain("5.800,00");
+    expect(report).not.toContain("Falta identificar");
+    expect(stageCosts(friday, example)).toBe("");
+    expect(stageCosts(friday, { ...stage, plan: { ...stage.plan, shape: "pack" } })).toBe("");
+    const settings = { ...defaults, team: false, costs: false };
+    const quiet = stageCosts({ ...friday, profile: { ...friday.profile, settings } }, stage);
+    expect(quiet).not.toContain("Custos repassados");
+    expect(quiet).not.toContain("Pagamentos a fornecedores");
+    expect(quiet).toContain("3.800,00");
+    expect(quiet).toContain("</p></section></div>");
+    const side = stageCosts(
+      { ...friday, profile: { ...friday.profile, settings: { ...settings, team: true } } },
+      stage,
+    );
+    expect(side).toContain("Pagamentos a fornecedores");
+    expect(side).not.toContain("Custos repassados");
+    for (const omit of ["pagamento-eletricista", "reembolso-brita"]) {
+      const ledger = { ...friday.ledger, allocations: friday.ledger.allocations.filter((a) => a.id !== omit) };
+      const partial = stageCosts({ ...friday, ledger }, stage);
+      expect(partial).toContain("Falta identificar");
+      expect(partial).not.toContain("3.800,00");
+      expect(partial).not.toContain("Quanto ficou comigo");
+    }
   });
 });
