@@ -10,6 +10,7 @@ import { agreedTold, agreeingToldAnswer, agreeingToldAt, agreeingToldOf } from "
 import { askedOf, decided, decisionAnswer, decisionAt } from "./decision.ts";
 import { searchPage } from "./find.ts";
 import type { Fonts } from "./fonts.ts";
+import { type Importer, type TakeImport, takeImports } from "./import-form.ts";
 import { bodyLimit, malformed, refusedUnread, tooLarge } from "./own-form.ts";
 import { owned, owningAnswer } from "./owning.ts";
 import { paid, payingOf, paymentAnswer, paymentAt } from "./payment.ts";
@@ -37,6 +38,7 @@ export type Running = {
  * and a decision must bring back, by default 32 random bytes made as it starts, written in hexadecimal: a test fixes it.
  */
 export type ServeOptions = {
+  readonly importer?: Importer;
   readonly business?: string | undefined;
   readonly port: number;
   readonly file?: FileReader;
@@ -56,9 +58,10 @@ const plain = "text/plain; charset=utf-8";
  */
 export function serve(store: Store, options: ServeOptions): Promise<Running> {
   const secret = options.secret ?? randomBytes(32).toString("hex");
+  const takeImport = options.importer === undefined ? undefined : takeImports(options.importer, secret);
   const server = createServer((request, response) => {
     const { port } = server.address() as AddressInfo;
-    void answerTo(request, port, store, { ...options, secret }).then((answer) => {
+    void answerTo(request, port, store, { ...options, secret, takeImport }).then((answer) => {
       response.writeHead(answer.status, headersOf(answer));
       response.end(answer.body);
     });
@@ -117,7 +120,7 @@ async function answerTo(
   request: IncomingMessage,
   port: number,
   store: Store,
-  options: ServeOptions & { readonly secret: string },
+  options: ServeOptions & { readonly secret: string; readonly takeImport: TakeImport | undefined },
 ): Promise<Response> {
   const host = [`127.0.0.1:${port}`, `localhost:${port}`].find((name) => name === request.headers.host);
   if (host === undefined) {
@@ -128,6 +131,7 @@ async function answerTo(
     const now = (options.now ?? (() => new Date()))().toISOString();
     const view: View = {
       business: options.business,
+      takeImport: options.takeImport,
       file: options.file ?? (async () => refused(undefined)),
       fonts: options.fonts,
       today: dayIn(now, jobTimeZone),
@@ -162,6 +166,7 @@ function takenAt(
   store: Store,
   view: View,
 ): ((body: Uint8Array) => Response | Promise<Response>) | undefined {
+  if (path === "/fontes") return view.takeImport;
   if (path === searchPath) {
     return (body) => {
       const term = new URLSearchParams(new TextDecoder().decode(body)).get("termo");

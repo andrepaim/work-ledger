@@ -39,7 +39,7 @@ jobs:
       matrix:
         include:
           - part: search and sources
-            files: "src/core/find.ts,src/web/find.ts,src/web/sources.ts"
+            files: "src/core/find.ts,src/web/find.ts,src/web/sources.ts,src/web/import-form.ts"
           - part: timeline
             files: "src/core/stream.ts,src/web/conversation.ts"
           - part: core conversations
@@ -115,7 +115,7 @@ jobs:
           - part: web asks
             files: "src/web/reimbursements.ts,src/web/reimbursement-pane.ts,src/web/reimbursing.ts,src/web/asked-lines.ts,src/web/notices.ts,src/web/notice-pane.ts,src/web/telling.ts,src/web/agreements-told.ts,src/web/agreement-told-pane.ts,src/web/agreeing-told.ts"
           - part: web
-            files: "src/web/**/*.ts,!src/web/find.ts,!src/web/sources.ts,!src/web/conversation.ts,!src/web/reimbursements.ts,!src/web/reimbursement-pane.ts,!src/web/reimbursing.ts,!src/web/asked-lines.ts,!src/web/notices.ts,!src/web/notice-pane.ts,!src/web/telling.ts,!src/web/agreements-told.ts,!src/web/agreement-told-pane.ts,!src/web/agreeing-told.ts,!src/web/payment.ts,!src/web/own-form.ts,!src/web/form-fields.ts,!src/web/address-code.ts,!src/web/server.ts,!src/web/respond.ts,!src/web/decision.ts,!src/web/review-page.ts,!src/web/review-questions.ts,!src/web/review-query.ts,!src/web/correction-fields.ts,!src/web/correction-form.ts,!src/web/people-pages.ts,!src/web/people-query.ts,!src/web/registration.ts,!src/web/renaming.ts,!src/web/agreeing.ts,!src/web/agreements.ts,!src/web/agreement-fields.ts,!src/web/owning.ts,!src/web/settling.ts,!src/web/document-pages.ts,!src/web/document-bank.ts,!src/web/pairs.ts,!src/web/pair-pane.ts,!src/web/documents.ts,!src/web/money-page.ts,!src/web/money-period.ts,!src/web/money-query.ts,!src/web/period-query.ts,!src/web/period-control.ts,!src/web/pages.ts,!src/web/home-page.ts,!src/web/home-sheets.ts"
+            files: "src/web/**/*.ts,!src/web/find.ts,!src/web/sources.ts,!src/web/import-form.ts,!src/web/conversation.ts,!src/web/reimbursements.ts,!src/web/reimbursement-pane.ts,!src/web/reimbursing.ts,!src/web/asked-lines.ts,!src/web/notices.ts,!src/web/notice-pane.ts,!src/web/telling.ts,!src/web/agreements-told.ts,!src/web/agreement-told-pane.ts,!src/web/agreeing-told.ts,!src/web/payment.ts,!src/web/own-form.ts,!src/web/form-fields.ts,!src/web/address-code.ts,!src/web/server.ts,!src/web/respond.ts,!src/web/decision.ts,!src/web/review-page.ts,!src/web/review-questions.ts,!src/web/review-query.ts,!src/web/correction-fields.ts,!src/web/correction-form.ts,!src/web/people-pages.ts,!src/web/people-query.ts,!src/web/registration.ts,!src/web/renaming.ts,!src/web/agreeing.ts,!src/web/agreements.ts,!src/web/agreement-fields.ts,!src/web/owning.ts,!src/web/settling.ts,!src/web/document-pages.ts,!src/web/document-bank.ts,!src/web/pairs.ts,!src/web/pair-pane.ts,!src/web/documents.ts,!src/web/money-page.ts,!src/web/money-period.ts,!src/web/money-query.ts,!src/web/period-query.ts,!src/web/period-control.ts,!src/web/pages.ts,!src/web/home-page.ts,!src/web/home-sheets.ts"
           - part: rest
             files: "src/**/*.ts,scripts/acceptance.ts,!src/core/**/*.ts,!src/connectors/**/*.ts,!src/extraction/**/*.ts,!src/store/**/*.ts,!src/web/**/*.ts"
     steps:

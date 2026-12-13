@@ -66,7 +66,7 @@ export function shell(page: Page, { business, waiting, work }: Frame): string {
     `<nav aria-label="Principal"><ul class="nav">${items(main)}</ul>` +
     `<ul class="nav bottom">${items(bottom)}</ul></nav></header>` +
     `<main id="conteudo">${page.content}</main>` +
-    `<footer class="promise">${icon("lock")}<p>Nada é enviado nem pago por aqui. Suas decisões ficam neste ` +
+    `<footer class="promise">${icon("lock")}<p>O app não envia mensagens pelo WhatsApp nem faz pagamentos. Suas decisões ficam neste ` +
     "computador.</p></footer>" +
     "</body></html>\n"
   );

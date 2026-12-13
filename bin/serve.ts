@@ -5,11 +5,12 @@ import { openKeptStore } from "../src/store/kept-store.ts";
 import { serve } from "../src/web/server.ts";
 import { readFonts } from "./fonts.ts";
 import { folderOrExit, print } from "./model-access.ts";
+import { sourceImport } from "./source-import.ts";
 
 // Serves the database kept in the data folder, and the files kept beside it, on the loopback address only: the
 // documents read, each beside what was read from it, and the jobs, each with what the business received and paid for
 // it and the receipts recorded for it. It reads the fonts the pages use once, from their packages, and changes nothing
-// but what the owner decides or says from its own pages; it reads nothing else, and reaches neither wacli nor OpenAI.
+// but what the owner decides or says from its own pages; only an explicit import from Fontes starts an import command.
 // Usage: node bin/serve.ts [--business <name>] [--port <n>] [--dry-run]
 //   --business   the business whose view of a job's money its page shows, named in the rail; without it a job's page
 //                shows the money as the business's own side, which the payments said from a document's page name
@@ -55,6 +56,7 @@ const running = await serve(store, {
   port: options.port,
   file: (hash) => keptFile(attachments, hash),
   fonts: readFonts(),
+  importer: sourceImport(options.dryRun),
 });
 print(`work-ledger serves the kept database at ${running.url}`);
 print("Press Ctrl+C to stop.");

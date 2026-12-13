@@ -231,6 +231,12 @@ to find matching movements and documents. The search runs locally. The term stay
 Under **Fontes**, compare source coverage with the history of completed imports. Each row shows the period read
 and the counts of new, changed, missing and returning records. The import timestamp refers to the read itself.
 
+When using `npm run serve`, **Fontes** also lets you run an import. Choose the dates and select **Importar extrato**
+for all Saldo accounts. For a conversation, enter the ID from `npm run conversations`, name the job and confirm
+that the model may read the messages, context and documents. Then select **Importar conversa**. The command
+uses your saved sign-in and may take several minutes. Only one import can run at a time from this server.
+A server started with `--dry-run` uses the practice imports for both forms. The in-memory demo offers neither form.
+
 ### Pessoas
 
 Use **Conversa** to follow messages, documents and bank movements in order. In a group you see the other

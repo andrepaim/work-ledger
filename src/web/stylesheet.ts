@@ -415,6 +415,14 @@ function home(): string {
 .sheet-head a { font-size: 14px; font-weight: 500; text-decoration: none; }
 .sheet-head a:hover { text-decoration: underline; }
 .lead-line { padding: 16px 24px 12px; font-weight: 500; }
+.source-page > .cols { margin-top: 0; grid-template-columns: repeat(auto-fit, minmax(min(100%, 400px), 1fr)); }
+.source-page .sheet h2 { font-size: 16px; color: var(--ink); }
+.import-form .choice { display: flex; align-items: start; gap: 8px; font-size: 14px; line-height: 1.5; }
+.import-form { display: grid; align-content: start; gap: 16px; min-width: 0; }
+.import-form label:not(.choice) { display: grid; gap: 6px; font-size: 14px; font-weight: 500; }
+.import-form .input { width: 100%; min-width: 0; }
+.import-form .btn { justify-self: start; }
+.import-days { display: grid; grid-template-columns: repeat(auto-fit, minmax(144px, 1fr)); gap: 12px; }
 .source-help { margin: 16px 0 0; display: grid; gap: 4px; font-size: 14px; line-height: 1.5; }
 .source-help dt { font-weight: 600; }
 .source-help dd { margin: 0 0 8px; color: var(--ink-2); overflow-wrap: anywhere; }

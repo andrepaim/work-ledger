@@ -98,7 +98,7 @@ function navigationOf(current: Screen, waiting = 1): string {
 }
 
 const promise =
-  `<footer class="promise">${lockIcon}<p>Nada é enviado nem pago por aqui. Suas decisões ficam neste computador.</p>` +
+  `<footer class="promise">${lockIcon}<p>O app não envia mensagens pelo WhatsApp nem faz pagamentos. Suas decisões ficam neste computador.</p>` +
   "</footer>";
 
 /** The screen a page belongs to, by its address. */

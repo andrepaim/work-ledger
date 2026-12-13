@@ -210,3 +210,18 @@ describe("accept-nothing-from-outside: npm run serve serves the fonts the pages 
     }
   });
 });
+
+it("accept-import-from-sources: the dry-run server imports the invented bank into its own folder", async () => {
+  const folder = dataFolder();
+  const run = await started(["--dry-run", "--port", "0"], { WORK_LEDGER_DATA: folder, HOME: root });
+  const endpoint = new URL("fontes", run.url);
+  const html = await (await fetch(endpoint)).text();
+  const chave = /name="chave" value="([^"]+)"/.exec(html)?.[1] ?? "";
+  const result = await fetch(endpoint, {
+    method: "POST",
+    headers: { origin: endpoint.origin },
+    body: new URLSearchParams({ chave, fonte: "banco", de: "2026-01-05", ate: "2026-01-11" }),
+  });
+  expect(result.url).toBe(endpoint.href + "?resultado=ok");
+  expect(await result.text()).toContain("Novos: 7");
+});
