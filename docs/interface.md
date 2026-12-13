@@ -282,12 +282,13 @@ confirmadas*. A warning appears if the current amounts or allocations differ fro
 
 ### 6.4 Combinados (`#combinados`) and one combinado
 
-*As built so far (slice 32a).* The navigation keeps *Combinados* (`/combinados`) beside the profile's word for jobs
-(`/obras`). A job can have several agreements. Choose *A receber* or *A pagar* to see them, including those already
-settled. The title opens one agreement. *Novo combinado* goes to *Pessoas*, where choosing the person opens the page
-with the existing form. The first shape is *Único*. The figures and bar count only amounts allocated to the agreement
-and still in force. They show each part of a shared payment separately, with links to the evidence and the decision
-when available. Until the ledger records a schedule, progress reads *Em aberto*, *Parcial* or *Quitado*.
+*As built.* The navigation keeps *Combinados* (`/combinados`) beside the profile's word for jobs (`/obras`).
+The two sides can be filtered by enabled shape. *Novo combinado* opens the form for a new agreement.
+Each dated charge opens its own evidence and the schedule of its plan, with links to the other charges.
+*Mensal* shows every planned month for that person. *Em etapas* and *Rateio* show the individual stages
+or people's shares. *Conta* adds charges on their due dates, subtracts applied payment shares on the day
+of the bank movement or declared cash payment, and shows any undated payments last. A date of settlement
+requires a known day for every payment. These tables stack on a narrow screen.
 
 The nav label and page title use the profile's word ("Obras", "Encomendas", "Mensalidades"); the generic word appears in
 the subtitle: "Tudo o que foi combinado com clientes e fornecedores."

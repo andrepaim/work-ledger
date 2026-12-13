@@ -419,6 +419,15 @@ table.items td.docs a { white-space: nowrap; }
 function agreements(): string {
   return `
 .head > a.btn.primary { text-decoration: none; }
+.schedule { margin-bottom: 20px; }
+.schedule-sums { line-height: 1.9; margin: 8px 0 16px; }
+.schedule-scroll { overflow-x: auto; }
+.schedule td { white-space: nowrap; padding-block: 12px; }
+.schedule td:has(a[aria-current="true"]) { background: var(--accent-soft); }
+.schedule td div { margin-top: 4px; color: var(--ink-2); font-size: 13px; }
+.schedule details { font-size: 13px; color: var(--ink-2); overflow-wrap: anywhere; white-space: normal; }
+.schedule summary { margin-top: 4px; cursor: pointer; }
+.schedule :is(.amt, progress) { font-size: 14px; }
 .deals .tag { margin-left: 8px; }
 .deals td { padding-block: 12px; }
 h1:has(+ .deal-about) { overflow-wrap: anywhere; }
@@ -426,13 +435,13 @@ h1:has(+ .deal-about) { overflow-wrap: anywhere; }
 .deal-name { font-weight: 500; overflow-wrap: anywhere; }
 .deals .agreed-what, .deal-about .agreed-what { display: block; margin-top: 4px; }
 .paid-part { font-size: 13px; color: var(--ink-2); }
-.deals progress, .deal-state progress {
+.schedule progress, .deals progress, .deal-state progress {
   appearance: none; display: block; width: 100%; height: 5px; margin-top: 5px; background: var(--rule);
   border: 0; border-radius: 4px; overflow: hidden;
 }
-:is(.deals, .deal-state) progress::-webkit-progress-bar { background: var(--rule); }
-:is(.deals, .deal-state) progress::-webkit-progress-value { background: var(--accent); }
-:is(.deals, .deal-state) progress::-moz-progress-bar { background: var(--accent); }
+:is(.deals, .schedule, .deal-state) progress::-webkit-progress-bar { background: var(--rule); }
+:is(.deals, .schedule, .deal-state) progress::-webkit-progress-value { background: var(--accent); }
+:is(.deals, .schedule, .deal-state) progress::-moz-progress-bar { background: var(--accent); }
 .deal-state { display: flex; align-items: center; gap: 12px; margin: 16px 0 24px; color: var(--ink-2); font-size: 14px; }
 .deal-state progress { flex: 1; margin: 0; }
 .closing { display: grid; gap: 12px; overflow-wrap: anywhere; }
@@ -1017,6 +1026,23 @@ function narrow(): string {
 @media (max-width: 899px) {
   body { padding-left: 0; background: var(--paper); }
   .conversation { scroll-margin-top: 122px; }
+  .schedule table, .schedule tbody { display: block; }
+  .schedule thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .schedule tr { display: grid; grid-template-columns: 1fr auto; align-items: baseline; gap: 8px 12px; margin-top: 12px; padding: 12px 0 0; border-top: 1px solid var(--rule); }
+  .schedule tr td { display: block; height: auto; padding: 0; border: 0; white-space: normal; }
+  .schedule td::before { color: var(--ink-2); font-size: 12px; }
+  .schedule td:has(a[aria-current="true"]) { background: transparent; }
+  .schedule a[aria-current="true"] { background: var(--accent-soft); font-weight: 600; }
+  .schedule.recurring td { grid-column: 1 / -1; }
+  .schedule.recurring td[data-month] { padding: 8px 0; border-bottom: 1px solid var(--rule); }
+  .schedule.recurring td[data-month]::before { content: attr(data-month); display: inline-block; width: 72px; }
+  .schedule.recurring td[data-month] div { margin-left: 72px; }
+  .schedule.recurring td:last-child::before, .schedule:is(.pool,.staged) td:nth-child(5)::before { content: "Em aberto "; }
+  .schedule:is(.pool,.staged) td:nth-child(3)::before { content: "Valor "; }
+  .schedule td[data-direction]::before { content: attr(data-direction) " "; }
+  .schedule:is(.pool,.staged) td:nth-child(n+5) { grid-column: 1 / -1; }
+  .schedule.tab td:nth-child(2) { grid-column: 1; grid-row: 2; }
+  .schedule.tab td:last-child::before { content: "Saldo "; }
   .rail {
     position: sticky; bottom: auto; width: auto; flex-direction: row; align-items: center; gap: 8px;
     padding: 4px 8px 4px 16px; overflow: visible; border-right: 0; border-bottom: 1px solid var(--rule);

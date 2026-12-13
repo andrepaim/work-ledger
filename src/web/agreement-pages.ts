@@ -11,6 +11,8 @@ import { amount, escapeHtml, icon } from "./markup.ts";
 import { packSection } from "./pack.ts";
 import { proposalCode, reviewAddress } from "./review-query.ts";
 import { owedWords, reais } from "./review-questions.ts";
+import { scheduleOf } from "./schedule.ts";
+import { shapeFilter } from "./shape-filter.ts";
 import type { Page } from "./shell.ts";
 import { stageCosts } from "./stage-costs.ts";
 
@@ -26,8 +28,10 @@ function shape(o: Obligation) {
 /** Combinados on one side of the ledger, newest first, with the count on both sides. */
 export function agreementList(records: Records, query: string, today: string): Page {
   const out = new URLSearchParams(query).get("lado") === "pagar";
-  const incoming = records.ledger.obligations.filter(({ creditor }) => creditor === ownSide);
-  const outgoing = records.ledger.obligations.filter(({ debtor }) => debtor === ownSide);
+  const { matches, filters, receive, pay } = shapeFilter(records.profile, query, out);
+  const charges = records.ledger.obligations.filter(matches);
+  const incoming = charges.filter(({ creditor }) => creditor === ownSide);
+  const outgoing = charges.filter(({ debtor }) => debtor === ownSide);
   const agreements = out ? outgoing : incoming;
   const current = ' aria-current="true"';
   const listed =
@@ -45,6 +49,7 @@ export function agreementList(records: Records, query: string, today: string): P
       '<div class="chips" role="group" aria-label="Filtrar combinados">' +
       `<a href="${receive}"${out ? "" : current}>A receber<span class="n">${incoming.length}</span></a>` +
       `<a href="${pay}"${out ? current : ""}>A pagar<span class="n">${outgoing.length}</span></a></div>` +
+      filters +
       listed,
   };
 }
@@ -98,6 +103,7 @@ export function agreementPage(records: Records, code: string, today: string, key
       `${figure("Em aberto", open)}</div><p class="deal-state">${status}${bar}</p>` +
       packSection(obligation, keys) +
       stageCosts(records, obligation) +
+      scheduleOf(records, obligation, today) +
       `<section class="sheet deal-payments"><h2>Pagamentos</h2>${payments(records, obligation)}</section>` +
       `<p class="after">${capitalised(records.profile.work.singular)} · ${jobLink(obligation)}</p>`,
   };
