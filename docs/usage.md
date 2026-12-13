@@ -333,6 +333,14 @@ additional choices under **Perfil do negócio**.
 | **Pacote** | A price for the whole set and the number of units. |
 | **Rateio** | A total to share among at least two people. |
 
+Open any charge to review the rest of its schedule, including linked payments. **Conta** shows the balance
+after each purchase and payment. For **Pacote**, use **Registrar uso** to consume one unit or **Desfazer último uso**
+to restore it. Both actions remain in the history and neither changes the agreed price.
+
+**Em etapas** also shows the result for the job across all stages. It subtracts allocated costs from amounts
+received for work. Pass-through reimbursements stay separate, and the calculation waits until every payment has
+been identified. The optional cost and team modules control the two breakdowns.
+
 ### Obras
 
 Open a job to see payments, obligations and registered receipts. The **Recibos registrados** section shows

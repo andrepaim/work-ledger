@@ -6,7 +6,7 @@ import { emptyRecords, type Records } from "../../src/store/rows.ts";
 import { agreementList, agreementPage } from "../../src/web/agreement-pages.ts";
 import { accepted, allocation, ledgerOf, owed, paid, reais } from "../core/support.ts";
 import { bankOf, invented } from "./money-support.ts";
-import { amountOf, codeOf } from "./support.ts";
+import { amountOf, codeOf, keys } from "./support.ts";
 
 const today = "2026-04-10";
 const people = [
@@ -28,7 +28,7 @@ const charge = (id: string, shape: Shape, due: string, part = 1, fields: Partial
     plan: { group: "private-group", shape, due, part, count: shape === "tab" ? 1 : 5 },
     ...fields,
   });
-const detail = (records: Records, id: string) => agreementPage(records, codeOf(id), today)?.content ?? "";
+const detail = (records: Records, id: string) => agreementPage(records, codeOf(id), today, keys)?.content ?? "";
 const cash = (id: string, value: number, day: string) =>
   paid(id, value, { payer: "first", receiver: ownSide, origin: "statement", statedDay: day });
 
