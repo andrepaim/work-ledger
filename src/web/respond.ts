@@ -9,6 +9,7 @@ import { jobs, jobTotals, recordedFor } from "../core/totals.ts";
 import { waitingItemsFor } from "../core/waiting.ts";
 import type { Records } from "../store/rows.ts";
 import { coded } from "./address-code.ts";
+import { type AgendaReader, agendaEnabled, agendaPage } from "./agenda.ts";
 import { agreementList, agreementPage } from "./agreement-pages.ts";
 import { jobAgreementsPart } from "./agreements.ts";
 import { agreementsToldOf, agreementToldCoded } from "./agreements-told.ts";
@@ -81,6 +82,7 @@ export type View = {
   readonly file: FileReader;
   readonly fonts?: Fonts | undefined;
   readonly today: string;
+  readonly agenda?: AgendaReader | undefined;
   readonly keys: FormKeys;
 };
 
@@ -103,6 +105,8 @@ export async function respond(records: Records, view: View, request: Request): P
   switch (path) {
     case "/":
       return page(frame, homePage(records, periodQueryOf(request.query, view.today), view.today));
+    case "/agenda":
+      return frame.agenda ? page(frame, agendaPage(records, view.today, request.query, view.agenda)) : notFound(frame);
     case questionPath:
       return page(frame, questionPage(records, "", view.today, undefined, false, undefined));
     case searchPath:
@@ -160,6 +164,11 @@ function detailAnswer(records: Records, view: View, frame: Frame, request: Reque
     const content = agreementPage(records, agreement, view.today);
     return content === undefined ? notFound(frame) : page(frame, content);
   }
+  return supportingAnswer(records, view, frame, request);
+}
+
+function supportingAnswer(records: Records, view: View, frame: Frame, request: Request): Response | Promise<Response> {
+  const { path } = request;
   if (path === profilePath) {
     return page(
       frame,
@@ -186,7 +195,12 @@ function detailAnswer(records: Records, view: View, frame: Frame, request: Reque
  * them (`waitingOf`), and what the profile kept calls a piece of work.
  */
 export function frameOf(records: Records, view: View): Frame {
-  return { business: view.business, waiting: waitingOf(records).total, work: records.profile.work };
+  return {
+    business: view.business,
+    waiting: waitingOf(records).total,
+    work: records.profile.work,
+    agenda: agendaEnabled(records.profile),
+  };
 }
 
 /** `content` as a page of the application, in its shell, with `status`, by default 200. */

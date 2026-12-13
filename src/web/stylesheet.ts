@@ -143,6 +143,14 @@ function shell(): string {
 .answer .note + button { margin-top: 8px; }
 .answer .rows a { justify-content: space-between; }
 .answer .messages { margin-top: 8px; }
+.agenda { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; overflow-wrap: anywhere; }
+.agenda .chips { flex-wrap: wrap; margin: 0; }
+.agenda h2 { font-size: 15px; }
+.agenda h2[aria-current="date"] { color: var(--accent); }
+.agenda ul { list-style: none; margin: 0; padding: 0; }
+.agenda li { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--rule); }
+.agenda li div:first-child { flex: 1 1 240px; }
+.agenda li p { margin-top: 4px; font-size: 13px; }
 nav[aria-label="Principal"] { flex: 1 1 auto; display: flex; flex-direction: column; }
 .nav { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
 .nav a {

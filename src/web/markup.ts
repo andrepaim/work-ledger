@@ -62,6 +62,7 @@ export type Icon =
   | "people"
   | "jobs"
   | "money"
+  | "agenda"
   | "documents"
   | "left"
   | "right"
@@ -95,6 +96,8 @@ function strokesOf(name: Icon): string {
       );
     case "jobs":
       return '<rect x="5" y="3.5" width="14" height="17" rx="2"/><path d="M9 3.5V5h6V3.5M8.5 10h7M8.5 13.5h7M8.5 17h4"/>';
+    case "agenda":
+      return '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4m8-4v4M8 14h2m3 0h3"/>';
     case "money":
       return '<rect x="3" y="6.5" width="18" height="12" rx="2"/><path d="M3 10h18"/><path d="M16 14.5h2"/>';
     case "documents":

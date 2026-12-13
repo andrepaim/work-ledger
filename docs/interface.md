@@ -336,6 +336,15 @@ moved in the period, and *A receber* and *A pagar* show what was open at its end
 
 ### 6.6 Agenda (`#agenda`), only with the Agenda module
 
+**As built.** Turn on *Agenda* in the profile, then run `npm run serve -- --agenda arquivo.ics`
+with the path to a local export. Each visit reads the file again. The page shows the start of each event.
+Use an existing job name as the event title or supply it as `X-WORK-LEDGER-JOB`. Only the ledger provides
+prices and payment status. The header shows the balance of today's jobs, each counted once.
+`STATUS:CANCELLED` marks a cancellation. Optional `X-WORK-LEDGER-STATE:REALIZADO` and
+`X-WORK-LEDGER-STATE:FALTOU` mark attendance. Other events stay scheduled. The page counts omissions,
+including recurring events, duplicate identifiers and unsupported time zones. The direct calendar connection
+and conversation source below are still planned.
+
 A week as a list by day (not a calendar grid): for each entry the time, person, what, amount, and two states side by side:
 **aconteceu?** (*Realizado*, *Cancelado*, *Faltou*, *Marcado*) and **pago?** (*Pago*, *Sinal pago*, *Em aberto*). A source
 mark on each: "Google Agenda" or "lido da conversa". Today is marked. A quiet header line: "3 entregas hoje · R$ 340,00 a

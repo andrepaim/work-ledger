@@ -12,7 +12,7 @@ type Item = { readonly screen: string; readonly label: string; readonly path: st
  * named by what the business calls a piece of work, `work`, many of it, as a title writes it: `Obras`, `Encomendas`. A
  * later slice adds a screen here, and nowhere else in the shell.
  */
-function navigation(work: WorkWord) {
+function navigation(work: WorkWord, agenda: boolean) {
   return {
     main: [
       { screen: "home", label: "Hoje", path: "/", icon: "home" },
@@ -21,6 +21,7 @@ function navigation(work: WorkWord) {
       { screen: "agreements", label: "Combinados", path: "/combinados", icon: "link" },
       { screen: "jobs", label: capitalised(work.plural), path: "/obras", icon: "jobs" },
       { screen: "money", label: "Dinheiro", path: "/dinheiro", icon: "money" },
+      ...(agenda ? [{ screen: "agenda", label: "Agenda", path: "/agenda", icon: "agenda" } as const] : []),
     ],
     bottom: [
       { screen: "documents", label: "Documentos", path: "/documentos", icon: "documents" },
@@ -47,14 +48,19 @@ export type Page = {
  * What the shell shows around every page: the business, when one is named, how many decisions wait for the owner, and
  * what the business calls a piece of work.
  */
-export type Frame = { readonly business: string | undefined; readonly waiting: number; readonly work: WorkWord };
+export type Frame = {
+  readonly business: string | undefined;
+  readonly waiting: number;
+  readonly work: WorkWord;
+  readonly agenda?: boolean;
+};
 
 /**
  * `page` as a whole document, inside the shell: the navigation marks the screen it belongs to and gives A conferir the
  * count of what waits, when anything does, and the rail names the business, when one is named, as text.
  */
-export function shell(page: Page, { business, waiting, work }: Frame): string {
-  const { main, bottom } = navigation(work);
+export function shell(page: Page, { business, waiting, work, agenda = false }: Frame): string {
+  const { main, bottom } = navigation(work, agenda);
   const items = (group: readonly Item[]) => group.reduce((list, item) => list + itemOf(item, page.screen, waiting), "");
   return (
     `<!doctype html>\n<html lang="pt-BR"><head><meta charset="utf-8">` +

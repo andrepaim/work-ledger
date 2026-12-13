@@ -3,7 +3,7 @@ import { linkBankEvidence } from "../../src/core/evidence.ts";
 import { ownSide } from "../../src/core/ledger.ts";
 import { type Question, readLocally } from "../../src/core/questions.ts";
 import { emptyRecords, type Records } from "../../src/store/rows.ts";
-import { questionPage } from "../../src/web/question-page.ts";
+import { chosen, questionPage } from "../../src/web/question-page.ts";
 import { serve } from "../../src/web/server.ts";
 import { accepted, ledgerOf, owed, paid, reais } from "../core/support.ts";
 import { bankOf, invented } from "./money-support.ts";
@@ -58,8 +58,11 @@ describe("accept-answer-money: computed answers use the same bank movements and 
     expect(page).toContain("Recebido · Marina &amp; Cia · 10/01/2026");
     expect(page).toContain(`<h3>Entrou</h3><p class="figure">${amountOf("R$ 100,00")}</p>`);
     expect(page).toContain("Parcela");
+    expect(page).toContain("Pagamento registrado.");
     expect(page).toContain("<tfoot");
     expect(page).toContain("No banco");
+    expect(page).toContain('10/01/2026</h2><div class="figures two">');
+    expect(page).toContain('</section></div><div class="sheet table">');
     expect(page).toContain(`href="/pessoas/${codeOf("p:client")}">Abrir Marina &amp; Cia</a>`);
     expect(page).not.toMatch(/Ontem|Pix recebido|Pix enviado|<h3>Saiu/);
   });
@@ -97,6 +100,7 @@ describe("accept-answer-money: computed answers use the same bank movements and 
     expect(page).toContain(`<h2>A receber · Total</h2><p class="figure">${amountOf("R$ 105,00")}</p>`);
     expect(page).toContain(`href="/pessoas/${codeOf("p:client")}">Marina &amp; Cia`);
     expect(page).toContain(amountOf("R$ 85,00"));
+    expect(page).toContain('</a></li><li><a href="/pessoas/');
     expect(page).toContain(amountOf("R$ 20,00"));
     expect(page).not.toContain(amountOf("R$ 40,00"));
     expect(page).toContain('href="/pessoas?mostrar=saldo"');
@@ -145,7 +149,12 @@ describe("accept-answer-chat: conversation answers quote whole current messages"
     const query = "O que foi dito sobre o frete?";
     const page = answer(query, records);
     expect(page).toContain("4 mensagens sobre “frete”");
-    expect(page).toContain("Declarado");
+    expect(page).toContain("</ul></section><section><h3>Conversa 2</h3>");
+    expect(page).toContain(
+      '4 mensagens sobre “frete” <span class="tag">Declarado</span></p><section><h3>Conversa 1</h3><ul class="messages"><li><h4>09/01/2026</h4></li><li>',
+    );
+    expect(page).toContain('<p class="words">1º FRÉTE</p></li><li><p class="who">');
+    expect(page).toContain('<p class="words">frete grátis</p></li></ul></section><p class="note">');
     expect(page).toMatch(
       /Conversa 1.*09\/01\/2026.*1º FRÉTE.*O frete está aqui &lt;&amp;&gt;.*10\/01\/2026.*amanhã frete.*Conversa 2.*frete grátis/,
     );
@@ -193,7 +202,9 @@ describe("accept-ask-here: only an explicit authenticated reading can leave this
   it("offers four working examples and safe failure, without a reader", async () => {
     const { url, post } = await application();
     const page = await (await fetch(url)).text();
-    expect(page).toContain("<h1>Perguntar</h1>");
+    expect(page).toContain("<h1>Perguntar</h1><p>Posso responder");
+    expect(page).toContain("neste computador.</p></div></main>");
+    expect(page.match(/<\/button><button name="termo"/gu)).toHaveLength(3);
     expect(page).toContain(
       "Posso responder quanto entrou ou saiu, quem deve, o que você deve e o que foi dito numa conversa.",
     );
@@ -220,7 +231,9 @@ describe("accept-ask-here: only an explicit authenticated reading can leave this
     const local = await (await post({ termo: termo + " " }, "buscar")).text();
     expect(local).toContain("<title>Pergunta · Work Ledger</title>");
     expect(local).toContain('name="termo" value="Quanto entrou hoje?"');
-    expect(local).toContain('name="chave" value="run-secret"');
+    expect(local).toContain(
+      '<form method="post" action="/pergunta"><input type="hidden" name="termo" value="Quanto entrou hoje?"><input type="hidden" name="chave" value="run-secret">',
+    );
     expect(local).toContain(
       '<p class="note">Ao escolher esta opção, só o texto da pergunta é enviado para leitura.</p><button class="btn" name="modo" value="ler">Ler com ChatGPT</button>',
     );
@@ -239,6 +252,7 @@ describe("accept-ask-here: only an explicit authenticated reading can leave this
       expect((await post({ ...edit, ...invalid })).status).toBe(400);
     expect((await post({ termo, modo: "filtrar", what: "pagar", when: "dia", who: "" })).status).toBe(400);
     expect((await post({ termo, modo: "filtrar", what: "pagar", when: "dia", job: "" })).status).toBe(400);
+    expect(chosen(new URLSearchParams(edit))).toEqual({ what: "pago", when: "mes", who: edit.who, job: "", about: "" });
     const chat = await (await post({ ...edit, what: "conversa", who: "", about: "  <tema> " })).text();
     expect(chat).toContain("Nenhuma mensagem sobre “&lt;tema&gt;” nas conversas importadas.");
     const read = { ...edit, modo: "ler", chave: "run-secret" };
@@ -305,7 +319,9 @@ describe("accept-answer-money: each reading can be checked and corrected before 
     expect(page).toContain(
       `<label>Quando<select name="when">${when}</select></label><button class="btn primary" name="modo" value="filtrar">Atualizar</button></form>`,
     );
-    expect(page).not.toMatch(/>Eu<|Sobre<input|sem repasses|,undefined|Stryker/);
+    expect(page).not.toMatch(/>Eu<|Sobre<input|sem repasses|undefined/);
+    const unknown = answer("Quanto devo a Rosa?");
+    expect(unknown).toContain('<option value="" selected disabled>Escolha</option>');
   });
   it("leaves out blank names, lets an unregistered bank entry be selected without giving it unrelated obligations", () => {
     const records = example();
@@ -316,7 +332,7 @@ describe("accept-answer-money: each reading can be checked and corrected before 
     };
     const page = answer("Quanto devo a Telma?", other);
     expect(page).toContain("A pagar · Telma · Total");
-    expect(page).toContain("Nada em aberto.");
+    expect(page).toContain('<p class="sheet empty">Nada em aberto.</p>');
     expect(page).not.toMatch(/undefined|@s.whatsapp.net|Ver saldos em Pessoas/);
   });
   it("warns only after the bank's last day, shows every side and links to balances when no person was chosen", () => {

@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it, onTestFinished } from "vitest";
 import { recordAttachment, recordConversationImport } from "../../src/core/conversation.ts";
 import { recordReading } from "../../src/core/kept-readings.ts";
+import { defaults } from "../../src/core/profile.ts";
 import { openKeptStore } from "../../src/store/kept-store.ts";
 import { fridayMessages } from "../connectors/wacli-support.ts";
 import { chatReading, fetchedFile } from "../core/conversation-support.ts";
@@ -119,7 +120,10 @@ function get(url: string): Promise<{ readonly status: number; readonly body: Buf
 describe("accept-job-own-side: npm run serve says nothing of --business, named or not", () => {
   it("prints, with no business named, only where the database is, that it is a dry run, where it serves and how to stop it", async () => {
     const folder = dataFolder();
-    const run = await started(["--dry-run", "--port", "0"], { WORK_LEDGER_DATA: folder, HOME: root });
+    const run = await started(["--dry-run", "--port", "0", "--agenda", join(folder, "private.ics")], {
+      WORK_LEDGER_DATA: folder,
+      HOME: root,
+    });
 
     expect(run.url).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/$/);
     expect(run.lines).toEqual([
@@ -183,7 +187,7 @@ describe("accept-serve-kept-database: npm run serve serves the database kept in 
 
     expect(run.child.exitCode).toBe(2);
     expect(run.errors).toContain(
-      "usage: node bin/serve.ts [--business <name>] [--port <n>] [--dry-run] [--question-model <slug>]",
+      "usage: node bin/serve.ts [--business <name>] [--port <n>] [--dry-run] [--question-model <slug>] [--agenda <file.ics>]",
     );
     expect(existsSync(folder)).toBe(false);
   });
@@ -243,5 +247,30 @@ describe("accept-ask-here: the operator enables the optional question reader at 
     const page = await local.text();
     expect(page).toContain("Entendi assim");
     expect(page.includes("Ler com ChatGPT")).toBe(!dryRun);
+  });
+});
+
+describe("accept-agenda-on: the running program reads the operator's export only with the module enabled", () => {
+  it("opens the selected file and sees calendar changes without a restart or database import", async () => {
+    const folder = dataFolder();
+    const kept = accepted(openKeptStore(folder));
+    kept.store.change((records) => ({
+      ok: true,
+      value: { ...records, profile: { ...records.profile, settings: { ...defaults, agenda: true } } },
+    }));
+    kept.store.close();
+    const path = join(folder, "private.ics");
+    const run = await started(["--port", "0", "--dry-run", "--agenda", path], { WORK_LEDGER_DATA: folder, HOME: root });
+    const url = (run.url ?? "") + "agenda?dia=2026-01-10";
+    const read = async () => (await get(url)).body.toString("utf8");
+    expect(await read()).toContain("Não foi possível ler o arquivo da agenda.");
+    const contents =
+      "BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:private-id\nDTSTART:20260110T152000Z\nSUMMARY:Entrega especial\nEND:VEVENT\nEND:VCALENDAR";
+    writeFileSync(path, contents);
+    const html = await read();
+    expect(html).toContain("Entrega especial");
+    expect(html).toContain("12:20");
+    expect(html).not.toMatch(/private-id|private.ics/);
+    expect(readFileSync(path, "utf8")).toBe(contents);
   });
 });

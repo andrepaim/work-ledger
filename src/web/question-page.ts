@@ -27,7 +27,7 @@ export function chosen(form: URLSearchParams): Question | undefined {
   return { what, when, who, job, about: form.get("about")?.trim() ?? "" };
 }
 
-function option(value: string, label: string, current: string): string {
+function option(value: string, label: string, current: string | undefined): string {
   return `<option value="${value}"${value === current ? " selected" : ""}>${escapeHtml(label)}</option>`;
 }
 
@@ -50,7 +50,7 @@ function selection<T>(
   const ambiguous = fit.length > 1;
   const unresolved = text !== "" && selected === undefined;
   const hint = ambiguous ? `Qual ${capitalised(text)}?` : "Escolha";
-  const choices = (ambiguous ? fit : all).map((each) => option(each.code, each.name, selected?.code ?? ""));
+  const choices = (ambiguous ? fit : all).map((each) => option(each.code, each.name, selected?.code));
   const first = unresolved
     ? `<option value="" selected disabled>${escapeHtml(hint)}</option>`
     : option("", "Todos", selected?.code ?? "");

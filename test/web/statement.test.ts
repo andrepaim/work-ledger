@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { ownSide } from "../../src/core/ledger.ts";
 import { accepted } from "../../src/core/outcome.ts";
+import { defaults } from "../../src/core/profile.ts";
 import { emptyRecords, type Records } from "../../src/store/rows.ts";
 import { openStore } from "../../src/store/store.ts";
 import { respond } from "../../src/web/respond.ts";
@@ -51,6 +52,12 @@ describe("accept-person-statement-page: bank movements in the chosen period besi
     expect(monthly).toContain(`href="${path}?periodo=semana"`);
     expect(monthly).toContain("15/01/2026");
     expect(monthly).toContain("Fechamento");
+    expect(
+      await page({
+        ...records,
+        profile: { ...records.profile, settings: { ...defaults, closing: "Acerto de sexta" } },
+      }),
+    ).toContain('<h2 class="section-title">Acerto de sexta</h2>');
     expect(monthly).toContain(
       "O fechamento considera todos os combinados desta pessoa. O período acima vale apenas para os movimentos do banco.",
     );

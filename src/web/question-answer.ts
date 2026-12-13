@@ -108,7 +108,11 @@ function conversation(records: Records, { entry, job, period, about, label, open
   const chats =
     entry === undefined
       ? undefined
-      : new Set(appearancesIn(entry).flatMap((each) => (each.in === "chat" ? each.conversations : [])));
+      : new Set(
+          appearancesIn(entry)
+            .filter((each) => each.in === "chat")
+            .flatMap((each) => each.conversations),
+        );
   const found = records.conversations.observations
     .flatMap(({ message, missingSince }) => {
       if (missingSince !== undefined || (chats !== undefined && !chats.has(message.conversation))) return [];

@@ -6,6 +6,7 @@ import { dayIn, jobTimeZone } from "../core/days.ts";
 import { refused } from "../core/outcome.ts";
 import { type Question, readLocally } from "../core/questions.ts";
 import type { Store } from "../store/store.ts";
+import type { AgendaReader } from "./agenda.ts";
 import { agreed, agreementAnswer } from "./agreeing.ts";
 import { agreedTold, agreeingToldAnswer, agreeingToldAt, agreeingToldOf } from "./agreeing-told.ts";
 import { closed, closingAnswer, closingOf } from "./closing.ts";
@@ -47,6 +48,7 @@ export type ServeOptions = {
   readonly port: number;
   readonly file?: FileReader;
   readonly fonts?: Fonts;
+  readonly agenda?: AgendaReader;
   readonly now?: () => Date;
   readonly secret?: string;
   readonly questionReader?: (text: string) => Promise<Question | undefined>;
@@ -139,6 +141,7 @@ async function answerTo(
       takeImport: options.takeImport,
       file: options.file ?? (async () => refused(undefined)),
       fonts: options.fonts,
+      agenda: options.agenda,
       today: dayIn(now, jobTimeZone),
       keys: { secret: options.secret, decisionId: randomBytes(16).toString("hex") },
     };
