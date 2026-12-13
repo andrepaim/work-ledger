@@ -808,7 +808,9 @@ describe("accept-cash-shown: declared cash on the page of a recorded person", ()
     expect(waiting).toContain("Casa do Cimento");
     const detail = await mainAt("/conferir/" + codeOf("cash:cash-1"), undone);
     expect(detail).toContain("Informado por você, sem confirmação do banco.");
-    expect(detail).toContain("Recebi em dinheiro · Casa do Cimento · R$ 5.000,00 · 09/01/2026 · cozinha");
+    expect(detail).toContain(
+      '<h3 class="label">A proposta</h3><p>Recebi em dinheiro · Casa do Cimento · R$ 5.000,00 · 09/01/2026 · cozinha</p>',
+    );
     expect(detail).toContain('value="confirmar"');
     expect(decide(undone, "cash:cash-1", 3, "confirmar").after.ledger).toEqual(after.ledger);
     const gone = decide(undone, "registered:registro-1", 2, "desfazer", "gone").after;
@@ -861,6 +863,32 @@ describe("accept-cash-shown: declared cash on the page of a recorded person", ()
     expect(page).not.toContain("· outra</span>");
     expect(await mainAt(entryAt(streetKeys.fulana), last)).not.toContain("Recebi · cozinha");
   });
+  it("can display an existing statement with no job yet on the person and in its decision", async () => {
+    const records = withCimento();
+    const statement = payment("cash-payment:manual", 125, {
+      origin: "statement",
+      payer: ownSide,
+      receiver: personIdOf(streetKeys.post),
+      job: undefined,
+      statedDay: "2026-01-09",
+    });
+    const kept: Records = {
+      ...records,
+      ledger: accepted(recordPayment(records.ledger, statement)),
+      proposals: [
+        ...records.proposals,
+        {
+          id: "cash:manual",
+          version: 1,
+          state: "suggested",
+          decisions: [],
+          changes: [{ kind: "record-payment", payment: statement }],
+        },
+      ],
+    };
+    expect(await mainAt(entryAt(cimento), kept)).toContain("Paguei · sem trabalho definido");
+    expect(await mainAt("/conferir/" + codeOf("cash:manual"), kept)).toContain("09/01/2026 · sem trabalho definido");
+  });
   it("rejects stale entries, missing fields, invalid dates and amounts without storing anything", async () => {
     const records = withCimento();
     expect(cash(records, {}, "unknown").answer.status).toBe(404);
@@ -870,6 +898,11 @@ describe("accept-cash-shown: declared cash on the page of a recorded person", ()
         false,
       );
     }
+    const invalid = cash(records, { valor: "0", data: "2026-01-09" }).answer;
+    expect(invalid.status).toBe(422);
+    expect(invalid.body).toContain('<details class="disclosure agree" open>');
+    expect(invalid.body).toContain('id="data" name="data" required value="2026-01-09">');
+    expect(invalid.body).not.toContain("Informe uma data válida.");
     for (const data of ["", "2025-02-29"]) {
       const { answer, after } = cash(records, { data, valor: "0", obra: " " });
       expect(answer.status).toBe(422);

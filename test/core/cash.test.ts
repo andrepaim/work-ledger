@@ -129,6 +129,10 @@ describe("accept-cash: recording cash immediately as a declared payment", () => 
       });
     }
     const paid = accepted(recordPayment(emptyLedger, expected));
+    expect(removePayment(paid, { ...expected, documents: ["a".repeat(64)] })).toEqual({
+      ok: false,
+      refusal: { reason: "payment-changed", payment: expected.id },
+    });
     expect(removePayment(paid, { ...expected, statedDay: "2026-01-01" })).toEqual({
       ok: false,
       refusal: { reason: "payment-changed", payment: expected.id },

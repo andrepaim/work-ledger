@@ -282,7 +282,7 @@ function cashSection(
       return [];
     }
     return [
-      `<li><span class="who">${payer === ownSide ? "Paguei" : "Recebi"} · ${escapeHtml(job ?? "")}</span>` +
+      `<li><span class="who">${payer === ownSide ? "Paguei" : "Recebi"} · ${escapeHtml(job ?? "sem trabalho definido")}</span>` +
         `<span class="amount">${amount(value)}</span><span class="date">${formatDay(statedDay)}</span>` +
         '<span class="badge-cell">Informado por você</span></li>',
     ];

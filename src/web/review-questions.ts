@@ -184,7 +184,7 @@ export function paymentLine(name: string | undefined, paying: Item["amount"], da
 export function cashWords({ payment, person, allocation }: Extract<Question, { as: "cash" }>): string {
   const said = payment.payer === ownSide ? "Paguei" : "Recebi";
   const part = allocation === undefined ? "" : ` · ${reais(allocation.amount)} no combinado`;
-  return `${said} em dinheiro · ${paymentLine(person?.name, payment.amount, payment.statedDay)} · ${escapeHtml(payment.job ?? "")}${part}`;
+  return `${said} em dinheiro · ${paymentLine(person?.name, payment.amount, payment.statedDay)} · ${escapeHtml(payment.job ?? "sem trabalho definido")}${part}`;
 }
 
 /**
