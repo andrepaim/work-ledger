@@ -66,6 +66,7 @@ type PaymentRow = {
   readonly amount: number;
   readonly job: string | null;
   readonly origin: "bank" | "statement";
+  readonly stated_day: string | null;
 };
 
 /** One document read that shows a payment, by the SHA-256 of the content read. */
@@ -503,8 +504,8 @@ function identifierOf({ kind, source, value }: PersonIdentifierRow): Identifier 
   return kind === "chat-sender" ? { kind, source, value } : { kind, value };
 }
 
-function paymentRow({ id, payer, receiver, amount, job, origin }: Payment): PaymentRow {
-  return { id, payer, receiver, amount, job: job ?? null, origin };
+function paymentRow({ id, payer, receiver, amount, job, origin, statedDay }: Payment): PaymentRow {
+  return { id, payer, receiver, amount, job: job ?? null, origin, stated_day: statedDay ?? null };
 }
 
 /** The payment a row holds, with the documents `documents` names for it, in the order they were written. */
@@ -517,6 +518,7 @@ function payment(row: PaymentRow, documents: readonly PaymentDocumentRow[]): Pay
     amount: centavos(row.amount),
     job: row.job ?? undefined,
     origin,
+    ...(row.stated_day === null ? {} : { statedDay: row.stated_day }),
     documents: documents.filter((each) => each.payment === id).map((each) => each.hash),
   };
 }

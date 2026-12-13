@@ -103,6 +103,8 @@ export function questionWords(question: Question, kept: Kept): string {
       return `Este registro é seu? ${ownedWords(question.name, question.identifiers)}`;
     case "rename":
       return `Mudar o nome de ${escapeHtml(question.replaces)} para ${escapeHtml(question.name)}?`;
+    case "cash":
+      return "Registrar o pagamento em dinheiro?";
     case "payment":
       return paymentQuestion(kept.readings.find(({ hash }) => hash === question.document));
     case "agreement":
@@ -176,6 +178,13 @@ export function paymentLine(name: string | undefined, paying: Item["amount"], da
     day === undefined ? undefined : formatDay(day),
   ];
   return known.filter((each) => each !== undefined).join(" · ");
+}
+
+/** How much cash changed hands, in which direction, and how much went towards an agreement. */
+export function cashWords({ payment, person, allocation }: Extract<Question, { as: "cash" }>): string {
+  const said = payment.payer === ownSide ? "Paguei" : "Recebi";
+  const part = allocation === undefined ? "" : ` · ${reais(allocation.amount)} no combinado`;
+  return `${said} em dinheiro · ${paymentLine(person?.name, payment.amount, payment.statedDay)} · ${escapeHtml(payment.job ?? "")}${part}`;
 }
 
 /**
@@ -413,6 +422,7 @@ export function answerWords(question: Question): Answers | undefined {
       return { confirm: "Sim, mudar o nome", reject: "Não mudar" };
     case "payment":
       return { confirm: "Sim, registrar o pagamento", reject: "Não" };
+    case "cash":
     case "agreement":
       return question.person === undefined
         ? { confirm: undefined, reject: "Dispensar" }
@@ -466,6 +476,8 @@ export function mutedWords(question: Question, kept: Kept): string {
     }
     case "rename":
       return "mudança de nome";
+    case "cash":
+      return cashWords(question);
     case "payment":
       return paymentLine(
         question.other?.name,
@@ -538,6 +550,8 @@ export function detailWords(question: Question, documents: readonly KeptDocument
             `${escapeHtml(question.replaces)}.</span><span class="m">${keptWords}</span></div>`,
         )
       );
+    case "cash":
+      return section("A proposta", `<p>${cashWords(question)}</p><p>Informado por você, sem confirmação do banco.</p>`);
     case "payment": {
       const document = documents.find(({ record }) => record.hash === question.document);
       const registers =

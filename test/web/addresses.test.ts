@@ -320,21 +320,7 @@ async function everyAddress(texts: Texts): Promise<Seen> {
   const proposals = records.proposals.map(({ id }) => `/conferir/${codeOf(id)}`);
   await walk(records, view, ["/", "/conferir?tipo=decididas", ...proposals], seen);
   const forms = distinct([...seen.pages.values()].flatMap(postedIn));
-  for (const { action, buttons } of forms.filter((form) => form.action.startsWith("/pessoas/"))) {
-    if (buttons[0] === "combinar") {
-      for (const fields of [
-        { quem: "pessoa", valor: "5.000,00", obra: texts.job },
-        { quem: "voce", valor: "1,00", obra: texts.otherJob },
-        { valor: "quatro", obra: " " },
-      ]) {
-        await agree(records, view, action, fields, seen);
-      }
-      continue;
-    }
-    for (const nome of [texts.newPersonName, ""]) {
-      await register(records, view, { action, acao: buttons[0] }, nome, seen);
-    }
-  }
+  await answerPeopleForms(records, view, texts, forms, seen);
   await answerEveryAsked(records, view, forms, seen);
   for (const { action, movement, back, buttons } of forms.filter((form) => form.action.startsWith("/documentos/"))) {
     for (const answer of back === undefined ? [{}] : buttons.map((acao) => ({ volta: back, acao }))) {
@@ -419,8 +405,8 @@ async function register(
     return;
   }
   const asking = asked.value;
-  expect(["agree", "settle"]).not.toContain(asking.action);
-  if (asking.action === "agree" || asking.action === "settle") {
+  expect(["agree", "settle", "cash"]).not.toContain(asking.action);
+  if (asking.action === "agree" || asking.action === "settle" || asking.action === "cash") {
     return;
   }
   const outcome =
@@ -463,8 +449,8 @@ async function agree(
     keys.secret,
     at,
   );
-  expect(asked.ok && asked.value.action).toBe("agree");
-  if (!asked.ok || asked.value.action !== "agree") {
+  expect(asked.ok && asked.value.action).toBe(fields["acao"] === "dinheiro" ? "cash" : "agree");
+  if (!asked.ok || (asked.value.action !== "agree" && asked.value.action !== "cash")) {
     return;
   }
   const outcome = agreed(records, asked.value);
@@ -676,7 +662,7 @@ const paths = [
 const parameters = [
   "lado=pagar",
   "tipo=(?:itens|pagamentos|pedidos|pessoas|religar|outras|decididas)",
-  `feito=(?:${hex32}|registrada|nome|combinado|ligado|sou-eu)`,
+  `feito=(?:${hex32}|registrada|nome|combinado|ligado|dinheiro|sou-eu)`,
   "mostrar=(?:registradas|conversa|documentos|banco|saldo)",
   "periodo=(?:dia|semana|15dias|mes|total|outro)",
   `de=${day}`,
@@ -845,6 +831,7 @@ describe("accept-addresses-hold-no-names: every address the application writes i
           `/documentos/${contents.gravel}#no-banco`,
           `/pessoas/${codeOf('p:person:{"kind":"name","value":"mercado cia 3"}')}?feito=registrada`,
           `/pessoas/${codeOf("p:person:marina")}?feito=nome`,
+          `/pessoas/${codeOf("p:person:marina")}?feito=dinheiro`,
           "/pessoas?feito=sou-eu",
           "/pessoas?mostrar=saldo",
           `/documentos/${contents.gravel}?feito=pago#no-banco`,
@@ -961,3 +948,38 @@ describe("accept-addresses-hold-no-names: an address that is no code of what the
     }
   });
 });
+
+/** Exercise every action on a person, including optional cash entries. */
+async function answerPeopleForms(
+  records: Records,
+  view: View,
+  texts: Texts,
+  forms: readonly Posted[],
+  seen: Seen,
+): Promise<void> {
+  for (const { action, buttons } of forms.filter((form) => form.action.startsWith("/pessoas/"))) {
+    if (buttons[0] === "dinheiro") {
+      await agree(
+        records,
+        view,
+        action,
+        { acao: "dinheiro", quem: "voce", valor: "42,00", obra: texts.job, data: "2026-01-09", combinado: "" },
+        seen,
+      );
+      continue;
+    }
+    if (buttons[0] === "combinar") {
+      for (const fields of [
+        { quem: "pessoa", valor: "5.000,00", obra: texts.job },
+        { quem: "voce", valor: "1,00", obra: texts.otherJob },
+        { valor: "quatro", obra: " " },
+      ]) {
+        await agree(records, view, action, fields, seen);
+      }
+      continue;
+    }
+    for (const nome of [texts.newPersonName, ""]) {
+      await register(records, view, { action, acao: buttons[0] }, nome, seen);
+    }
+  }
+}

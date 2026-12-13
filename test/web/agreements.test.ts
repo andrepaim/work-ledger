@@ -139,6 +139,7 @@ describe("accept-agreements-shown: a recorded person's page says what was agreed
         '<h2 class="section-title">Como aparece</h2>.*?</section><section class="person-part"><h2 ' +
           'class="section-title">Combinados</h2><p class="sheet empty">Nenhum combinado com esta pessoa\\.</p>' +
           `${disclosure(cimento, []).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}</section>` +
+          '<section class="person-part"><h2 class="section-title">Em dinheiro</h2>.*?</section>' +
           '<div class="entry-period">.*?<section class="person-part"><h2 class="section-title">Dinheiro</h2>',
       ),
     );
@@ -740,4 +741,145 @@ describe("accept-no-raw-ids-on-screen: no page of an agreement shows its proposa
     },
     walkTimeout,
   );
+});
+
+describe("accept-cash-shown: declared cash on the page of a recorded person", () => {
+  const fields = { acao: "dinheiro", pedido: "cash-1", ...owing, data: "09/01/2026", combinado: "" };
+  function cash(records: Records, changes: Record<string, string> = {}, key: string = cimento) {
+    const form = formOf(key, { ...fields, ...changes });
+    if (!form.ok || form.value.action !== "cash") {
+      throw new Error("cash fields refused");
+    }
+    const outcome = agreed(records, form.value);
+    return { after: outcome.ok ? outcome.value : records, answer: agreementAnswer(outcome, form.value, view(), "") };
+  }
+  it("records cash without bank evidence, exposes decision and undo, then allows confirmation again", async () => {
+    const records = withCimento();
+    const html = await mainAt(entryAt(cimento), records);
+    expect(html).toContain("Registrar em dinheiro");
+    expect(html).toContain(
+      '<section class="person-part"><h2 class="section-title">Em dinheiro</h2><details class="disclosure agree"><summary>Registrar em dinheiro</summary>' +
+        `<form class="disclosed agree-form" method="post" action="${entryAt(cimento)}">${hidden}` +
+        '<p class="note">Use para dinheiro em espécie. O valor entra na conta do trabalho sem confirmação do banco.</p>' +
+        '<fieldset class="choices" role="radiogroup"><legend>Quem pagou</legend>',
+    );
+    expect(html).toContain("required>Recebi desta pessoa</label>");
+    expect(html).toContain("required>Paguei a esta pessoa</label>");
+    expect(html).toContain('id="dinheiro-valor" name="valor" value=""');
+    expect(html).toContain(
+      'id="dinheiro-obra" name="obra" value=""></div></div>' +
+        '<div class="pair"><div class="field"><label for="data">Data</label>' +
+        '<input class="input" type="date" id="data" name="data" required value=""></div>' +
+        '<input type="hidden" name="combinado" value=""></div>' +
+        '<button class="btn primary" name="acao" value="dinheiro">Registrar pagamento em dinheiro</button></form></details></section>',
+    );
+    expect(html).toContain('name="data"');
+    expect(html).toContain('name="acao" value="dinheiro"');
+    expect(await mainAt(entryAt(streetKeys.market), records)).not.toContain("Registrar em dinheiro");
+    const { answer, after } = cash(records);
+    expect(answer).toMatchObject({ status: 303, location: entryAt(cimento, "?feito=dinheiro") });
+    expect(after.ledger.payments).toEqual([
+      {
+        id: "cash-payment:cash-1",
+        payer: personIdOf(streetKeys.post),
+        receiver: ownSide,
+        statedDay: "2026-01-09",
+        origin: "statement",
+        documents: [],
+        job: "cozinha",
+        amount: 5000_00,
+      },
+    ]);
+    expect(after.bank).toEqual(records.bank);
+    expect(cash(after).after).toEqual(after);
+    expect(cash(after, { valor: "25,00" }).answer.status).toBe(409);
+    const page = await mainAt(entryAt(cimento, "?feito=dinheiro"), after);
+    expect(page).toContain("Pagamento em dinheiro registrado.");
+    expect(page).toContain('value="desfazer"');
+    expect(page).toContain("09/01/2026");
+    expect(page).toContain("Recebi");
+    expect(page).toContain("Informado por você");
+    expect(await mainAt("/conferir?tipo=decididas", after)).toContain("Recebi em dinheiro");
+    const undone = decide(after, "cash:cash-1", 2, "desfazer").after;
+    expect(undone.ledger).toEqual(records.ledger);
+    const waiting = await mainAt("/conferir", undone);
+    expect(waiting).toContain("Registrar o pagamento em dinheiro?");
+    expect(waiting).toContain("09/01/2026");
+    expect(waiting).toContain("Casa do Cimento");
+    const detail = await mainAt("/conferir/" + codeOf("cash:cash-1"), undone);
+    expect(detail).toContain("Informado por você, sem confirmação do banco.");
+    expect(detail).toContain("Recebi em dinheiro · Casa do Cimento · R$ 5.000,00 · 09/01/2026 · cozinha");
+    expect(detail).toContain('value="confirmar"');
+    expect(decide(undone, "cash:cash-1", 3, "confirmar").after.ledger).toEqual(after.ledger);
+    const gone = decide(undone, "registered:registro-1", 2, "desfazer", "gone").after;
+    expect(decide(gone, "cash:cash-1", 3, "confirmar").answer.status).toBe(409);
+  });
+  it("can pay against an open agreement, applying just its balance", async () => {
+    const records = agreedIn(cimento, withCimento(), owes);
+    const combinado = codeOf("agreement:pedido-1");
+    const before = await mainAt(entryAt(cimento), records);
+    expect(before).toContain(`<option value="${combinado}">`);
+    expect(before).toContain(
+      '<div class="field"><label for="combinado">Combinado (opcional)</label>' +
+        '<select class="input" id="combinado" name="combinado"><option value="">Sem vínculo</option>' +
+        `<option value="${combinado}">Pagar · banheiro · R$ 1.200,00</option></select><p class="note">Só o saldo em aberto será abatido.</p></div>`,
+    );
+
+    const invalid = cash(records, { ...owes, data: "", combinado }).answer;
+    expect(invalid.status).toBe(422);
+    expect(invalid.body).toContain(`<option value="${combinado}" selected>`);
+    expect(invalid.body).toContain('aria-describedby="data-erro"');
+    const changes = { ...owes, valor: "1.500,00", combinado };
+    const { after, answer } = cash(records, changes);
+    expect(answer.status).toBe(303);
+    expect(cash(after, changes).after).toEqual(after);
+    expect(after.ledger.allocations).toMatchObject([{ amount: 1200_00, obligation: "agreement:pedido-1" }]);
+    expect(after.ledger.payments).toMatchObject([
+      { amount: 1500_00, receiver: personIdOf(streetKeys.post), payer: ownSide },
+    ]);
+    const page = await mainAt(entryAt(cimento), after);
+    expect(page).toContain("Paguei");
+    expect(page).toContain("09/01/2026 · R$ 1.200,00 de um pagamento de R$ 1.500,00 · em dinheiro");
+    expect(await mainAt("/conferir?tipo=decididas", after)).toContain("R$ 1.200,00 no combinado");
+    expect(page).not.toContain(`<option value="${combinado}">`);
+    expect(await mainAt("/conferir?tipo=decididas", after)).toContain("Paguei em dinheiro");
+    expect(decide(after, "cash:cash-1", 2, "desfazer").after.ledger).toEqual(records.ledger);
+    for (const change of [{ combinado: "unknown" }, { quem: "pessoa" }, { obra: "other" }]) {
+      expect(cash(records, { ...changes, ...change }).answer.status).toBe(409);
+    }
+  });
+  it("shows only this person's cash, newest entry first, while the agreement options use open balances", async () => {
+    const records = agreedIn(cimento, withCimento(), owing, owes);
+    const first = cash(records).after;
+    const second = cash(first, { ...owes, pedido: "out" }).after;
+    const last = cash(second, { pedido: "another", valor: "5,00", obra: "outra" }, streetKeys.fulana).after;
+    const page = await mainAt(entryAt(cimento), last);
+    expect(page).toContain("Receber · cozinha · R$ 5.000,00</option></select>");
+    expect(page).toContain("Pagar · banheiro · R$ 1.200,00</option><option");
+    expect(page).toContain('<ul class="sheet latest"><li><span class="who">Paguei · banheiro</span>');
+    expect(page).toContain('Informado por você</span></li><li><span class="who">Recebi · cozinha</span>');
+    expect(page).not.toContain("· outra</span>");
+    expect(await mainAt(entryAt(streetKeys.fulana), last)).not.toContain("Recebi · cozinha");
+  });
+  it("rejects stale entries, missing fields, invalid dates and amounts without storing anything", async () => {
+    const records = withCimento();
+    expect(cash(records, {}, "unknown").answer.status).toBe(404);
+    expect(cash(records, {}, streetKeys.market).answer.status).toBe(409);
+    for (const missing of ["data", "combinado", "obra", "valor"]) {
+      expect(formOf(cimento, Object.fromEntries(Object.entries(fields).filter(([key]) => key !== missing))).ok).toBe(
+        false,
+      );
+    }
+    for (const data of ["", "2025-02-29"]) {
+      const { answer, after } = cash(records, { data, valor: "0", obra: " " });
+      expect(answer.status).toBe(422);
+      expect(answer.body).toContain("Informe uma data válida.");
+      expect(answer.body).toContain('aria-invalid="true"');
+      expect(after).toBe(records);
+    }
+    const { after } = cash(records, { obra: "<b>casa</b>" });
+    const page = await mainAt(entryAt(cimento), after);
+    expect(page).toContain("&lt;b&gt;casa&lt;/b&gt;");
+    expect(page).not.toContain("<b>");
+  });
 });

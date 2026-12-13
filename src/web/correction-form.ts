@@ -64,13 +64,18 @@ export type FieldShown = { readonly value: string; readonly faulty: boolean; rea
  * One field of the correction's form, `which`, under its label, holding `value` as typed, and `more` after it; when
  * `faulty`, marked as one that cannot be taken, with the line that says why under it; the job named by `work`.
  */
-export function correctionField(which: CorrectionField, { value, faulty, work }: FieldShown, more = ""): string {
-  const name = fieldNames[which];
+export function correctionField(
+  which: CorrectionField,
+  { value, faulty, work }: FieldShown,
+  more = "",
+  prefix = "",
+): string {
+  const name = prefix + fieldNames[which];
   const fault = faulty ? ` aria-invalid="true" aria-describedby="${name}-erro"` : "";
   const line = faulty ? `<p class="field-error" id="${name}-erro">${faultWordsOf(work)[which]}</p>` : "";
   return (
     `<div class="field"><label for="${name}">${labelsOf(work)[which]}</label><input ${kinds[which]} id="${name}" ` +
-    `name="${name}" value="${escapeHtml(value)}"${fault}>${more}${line}</div>`
+    `name="${fieldNames[which]}" value="${escapeHtml(value)}"${fault}>${more}${line}</div>`
   );
 }
 

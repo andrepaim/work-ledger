@@ -41,6 +41,7 @@ export type Registering = { readonly code: string; readonly id: string; readonly
   | { readonly action: "register" | "rename"; readonly name: string }
   | { readonly action: "mine" }
   | { readonly action: "agree"; readonly typed: AgreementTyped }
+  | { readonly action: "cash"; readonly typed: AgreementTyped; readonly day: string; readonly agreement: string }
   | { readonly action: "settle"; readonly agreement: string; readonly payment: string }
 );
 
@@ -70,6 +71,10 @@ export function registeringOf(
   if (id === undefined || action === undefined) {
     return refused(malformed);
   }
+  if (action === "cash") {
+    const fields = cashFieldsOf(form.value);
+    return fields === undefined ? refused(malformed) : accepted({ action, code: posted.code, id, ...fields, at });
+  }
   if (action === "agree") {
     const typed = agreementTypedOf(form.value);
     return typed === undefined ? refused(malformed) : accepted({ action, code: posted.code, id, typed, at });
@@ -88,6 +93,14 @@ export function registeringOf(
   return name === null ? refused(malformed) : accepted({ action, code: posted.code, id, name, at });
 }
 
+/** Cash requires an explicit day and the optional agreement selector, empty when nothing was chosen. */
+function cashFieldsOf(form: URLSearchParams) {
+  const typed = agreementTypedOf(form);
+  const day = form.get("data");
+  const agreement = form.get(settleFields.agreement);
+  return typed === undefined || day === null || agreement === null ? undefined : { typed, day, agreement };
+}
+
 /**
  * What each `acao` a form posted to an entry's address may send asks: none, to register; the rename's, to rename;
  * `Sou eu`'s, to say the entry is the business's own; the agreement's, to record what was agreed; the settlement's, to
@@ -98,6 +111,7 @@ const actions = new Map<string | null, Registering["action"]>([
   [renameAction, "rename"],
   [ownAction, "mine"],
   [agreeAction, "agree"],
+  ["dinheiro", "cash"],
   [settleAction, "settle"],
 ]);
 

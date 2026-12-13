@@ -5,6 +5,7 @@ import {
   settleAgainRefusal,
 } from "../core/agreements.ts";
 import { appearancesOf } from "../core/appearances.ts";
+import { cashAgainRefusal } from "../core/cash.ts";
 import { correctableItem, itemCorrection, knownJobs, spelledAsKnown } from "../core/item-corrections.ts";
 import { accepted, type Outcome, refused } from "../core/outcome.ts";
 import { type PayAgainRefusal, payAgainRefusal } from "../core/pay.ts";
@@ -207,7 +208,7 @@ function takenOn(records: Records, proposal: Proposal, asked: Asked, asking: Ask
   if (broken !== undefined) {
     return refused({ records, reason: "paid-again", proposal, refusal: broken });
   }
-  const unagreed = agreeAgainRefusal(records.people, proposal);
+  const unagreed = agreeAgainRefusal(records.people, proposal) ?? cashAgainRefusal(records.people, proposal);
   if (unagreed !== undefined) {
     return refused({ records, reason: "agreed-again", proposal, refusal: unagreed });
   }

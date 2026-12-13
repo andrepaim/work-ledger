@@ -56,7 +56,8 @@ export function agreementsPart(
       : `<ul class="sheet agreements">${rows.join("")}</ul>`;
   return (
     `<section class="person-part"><h2 class="section-title">Combinados</h2>${listed}` +
-    `${agreeForm(records, path, keys, agreeing)}</section>`
+    `${agreeForm(records, path, keys, agreeing?.cash === undefined ? agreeing : undefined)}</section>` +
+    cashSection(records, person, path, keys, agreed, agreeing?.cash === undefined ? undefined : agreeing)
   );
 }
 
@@ -171,7 +172,12 @@ export function paymentLine(records: Records, payment: Payment, part: Centavos):
   const day = paymentDay(records.ledger, records.bank, payment.id, jobTimeZone);
   const whole = part === payment.amount ? "" : ` de um pagamento de ${reais(payment.amount)}`;
   const documents = paidDocuments(records.ledger, records.readings, payment).map(paidDocumentName);
-  return [...(day === undefined ? [] : [formatDay(day)]), `${reais(part)}${whole}`, ...documents].join(" · ");
+  return [
+    ...(day === undefined ? [] : [formatDay(day)]),
+    `${reais(part)}${whole}`,
+    ...(payment.statedDay === undefined ? [] : ["em dinheiro"]),
+    ...documents,
+  ].join(" · ");
 }
 
 /**
@@ -234,24 +240,85 @@ function agreeForm(records: Records, path: string, keys: FormKeys, agreeing: Agr
  * jobs known (`knownJobs`) and named by what the profile calls a piece of work; each that cannot be taken marked, with
  * the line that says why under it.
  */
-export function agreementFields(records: Records, agreeing: Agreeing, labels: Readonly<Record<Payer, string>>): string {
+export function agreementFields(
+  records: Records,
+  agreeing: Agreeing,
+  labels: Readonly<Record<Payer, string>>,
+  prefix = "",
+): string {
   const { typed, faults } = agreeing;
   const faulty = (field: AgreementField) => faults.includes(field);
-  const fault = faulty("payer") ? ' aria-invalid="true" aria-describedby="quem-erro"' : "";
+  const fault = faulty("payer") ? ` aria-invalid="true" aria-describedby="${prefix}quem-erro"` : "";
   const choices = payers.map(
     (payer) =>
       `<label class="choice"><input type="radio" name="${payerField}" value="${payerValues[payer]}" required` +
       `${typed.payer === payer ? " checked" : ""}>${labels[payer]}</label>`,
   );
-  const line = faulty("payer") ? '<p class="field-error" id="quem-erro">Escolha quem paga.</p>' : "";
+  const line = faulty("payer") ? `<p class="field-error" id="${prefix}quem-erro">Escolha quem paga.</p>` : "";
   const { work } = records.profile;
   const known = knownJobs(records.ledger, records.proposals);
   return (
-    `<fieldset class="choices" role="radiogroup"${fault}><legend>Quem paga</legend>${choices.join("")}${line}` +
-    `</fieldset><div class="pair">${correctionField("amount", { value: typed.amount, faulty: faulty("amount"), work })}` +
-    `${correctionField("job", { value: typed.job, faulty: faulty("job"), work }, jobList(known))}</div>`
+    `<fieldset class="choices" role="radiogroup"${fault}><legend>${prefix === "" ? "Quem paga" : "Quem pagou"}</legend>${choices.join("")}${line}` +
+    `</fieldset><div class="pair">${correctionField("amount", { value: typed.amount, faulty: faulty("amount"), work }, "", prefix)}` +
+    `${correctionField("job", { value: typed.job, faulty: faulty("job"), work }, prefix === "" ? jobList(known) : "", prefix)}</div>`
   );
 }
 
 /** Who may pay in an agreement, in the order the form draws the choices. */
 const payers = ["person", "own-side"] as const satisfies readonly Payer[];
+
+/** Only declared cash appears here. The person's regular money figures continue to show bank movements. */
+function cashSection(
+  records: Records,
+  person: Person,
+  path: string,
+  keys: FormKeys,
+  agreements: readonly Obligation[],
+  correction: Agreeing | undefined,
+): string {
+  const { ledger } = records;
+  const payments = ledger.payments.toReversed().flatMap(({ statedDay, payer, receiver, job, amount: value }) => {
+    if (statedDay === undefined || (payer !== person.id && receiver !== person.id)) {
+      return [];
+    }
+    return [
+      `<li><span class="who">${payer === ownSide ? "Paguei" : "Recebi"} · ${escapeHtml(job ?? "")}</span>` +
+        `<span class="amount">${amount(value)}</span><span class="date">${formatDay(statedDay)}</span>` +
+        '<span class="badge-cell">Informado por você</span></li>',
+    ];
+  });
+  const listed = payments.length === 0 ? "" : `<ul class="sheet latest">${payments.join("")}</ul>`;
+  const fields = correction ?? { typed: { payer: undefined, amount: "", job: "" }, faults: [] };
+  const cash = fields.cash;
+  const options = agreements
+    .filter((each) => openBalance(ledger, each) > 0)
+    .map((each) => {
+      const code = addressCode(each.id);
+      const side = each.debtor === ownSide ? "Pagar" : "Receber";
+      return `<option value="${code}"${cash?.agreement === code ? " selected" : ""}>${side} · ${escapeHtml(each.job)} · ${reais(openBalance(ledger, each))}</option>`;
+    });
+  const link =
+    options.length === 0
+      ? hiddenField("combinado", "")
+      : '<div class="field"><label for="combinado">Combinado (opcional)</label>' +
+        '<select class="input" id="combinado" name="combinado"><option value="">Sem vínculo</option>' +
+        `${options.join("")}</select><p class="note">Só o saldo em aberto será abatido.</p></div>`;
+  const invalid = cash?.badDay ? ' aria-invalid="true" aria-describedby="data-erro"' : "";
+  const message = cash?.badDay ? '<p class="field-error" id="data-erro">Informe uma data válida.</p>' : "";
+  return (
+    '<section class="person-part"><h2 class="section-title">Em dinheiro</h2>' +
+    listed +
+    `<details class="disclosure agree"${cash === undefined ? "" : " open"}><summary>${icon("right")}Registrar em dinheiro</summary>` +
+    `<form class="disclosed agree-form" method="post" action="${path}">${requestFields(keys)}` +
+    '<p class="note">Use para dinheiro em espécie. O valor entra na conta do trabalho sem confirmação do banco.</p>' +
+    agreementFields(
+      records,
+      fields,
+      { person: "Recebi desta pessoa", "own-side": "Paguei a esta pessoa" },
+      "dinheiro-",
+    ) +
+    '<div class="pair"><div class="field"><label for="data">Data</label>' +
+    `<input class="input" type="date" id="data" name="data" required value="${escapeHtml(cash?.day ?? "")}"${invalid}>${message}</div>${link}</div>` +
+    '<button class="btn primary" name="acao" value="dinheiro">Registrar pagamento em dinheiro</button></form></details></section>'
+  );
+}

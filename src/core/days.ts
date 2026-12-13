@@ -276,3 +276,12 @@ function dayAt(day: number): string {
 function padded(value: number, digits: number): string {
   return String(value).padStart(digits, "0");
 }
+
+/** The same day after a non-negative number of months, or the last day of that month if shorter. */
+export function monthFrom(day: string, offset: number): string {
+  const index = Number(day.slice(5, 7)) - 1 + offset;
+  const year = Number(day.slice(0, 4)) + Math.floor(index / 12);
+  const month = (index % 12) + 1;
+  const date = Math.min(Number(day.slice(8)), daysIn(year, month));
+  return `${padded(year, 4)}-${padded(month, 2)}-${padded(date, 2)}`;
+}

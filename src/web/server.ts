@@ -254,6 +254,7 @@ function takenAt(
             view,
             query,
           );
+        case "cash":
         case "agree":
           return agreementAnswer(
             store.change((records) => agreed(records, asked)),

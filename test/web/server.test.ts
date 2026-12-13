@@ -1820,6 +1820,48 @@ const agreeWithFulana = (
     fields: { acao: "combinar", quem: "pessoa", valor: "5.000,00", obra: "cozinha", ...fields, ...options.fields },
   });
 
+it("accept-cash-shown: posts cash from a person once, with no bank evidence", async () => {
+  const { store, own } = await registering();
+  const person = entryAt(streetKeys.fulana);
+  const page = (await ask(own + person)).body;
+  const fields = {
+    pedido: String(fieldIn(page, "pedido")),
+    chave: String(fieldIn(page, "chave")),
+    acao: "dinheiro",
+    data: "2026-01-09",
+    combinado: "",
+  };
+  expect(page).toContain("Registrar pagamento em dinheiro");
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const answer = await agreeWithFulana(own, fields);
+    expect(answer).toMatchObject({ status: 303, headers: { location: person + "?feito=dinheiro" } });
+  }
+  expect(store.read().ledger.payments).toEqual([
+    {
+      id: "cash-payment:" + fields.pedido,
+      payer: fulana.id,
+      receiver: "own-side",
+      amount: reais(5000),
+      job: "cozinha",
+      origin: "statement",
+      statedDay: fields.data,
+      documents: [],
+    },
+  ]);
+  expect(store.read().ledger.bankEvidence).toEqual([]);
+  expect(store.read().proposals.at(-1)?.decisions).toEqual([
+    {
+      id: fields.pedido,
+      proposal: "cash:" + fields.pedido,
+      expectedVersion: 1,
+      author: "owner",
+      at: clock,
+      action: "confirm",
+    },
+  ]);
+  expect((await ask(own + person + "?feito=dinheiro")).body).toContain("Pagamento em dinheiro registrado.");
+});
+
 describe("accept-agree-from-screen: what was agreed is recorded from the person's page, written whole, once", () => {
   it("records it with the form her page draws, by the owner at the server's clock, and shows her page saying so", async () => {
     const { store, own } = await registering();

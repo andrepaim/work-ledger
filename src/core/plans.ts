@@ -1,5 +1,5 @@
 import { type Agreement, agreeWith } from "./agreements.ts";
-import { isDay } from "./days.ts";
+import { isDay, monthFrom } from "./days.ts";
 import { centavos } from "./money.ts";
 import { accepted, type Outcome, refused } from "./outcome.ts";
 import type { People } from "./people.ts";
@@ -8,15 +8,6 @@ import type { Books } from "./proposals.ts";
 
 export type Schedule = Omit<Agreement, "person" | "plan"> &
   Pick<Plan, "shape" | "due" | "count"> & { readonly people: People };
-
-function monthFrom(day: string, offset: number): string {
-  const date = new Date(day);
-  date.setUTCMonth(date.getUTCMonth() + offset, 1);
-  const end = new Date(date);
-  end.setUTCMonth(end.getUTCMonth() + 1, 0);
-  date.setUTCDate(Math.min(Number(day.slice(8)), end.getUTCDate()));
-  return date.toISOString().slice(0, 10);
-}
 
 function valid({ shape, count, people, due }: Schedule): boolean {
   if (!isDay(due) || !Number.isInteger(count) || count > 60) return false;
@@ -31,9 +22,7 @@ function valid({ shape, count, people, due }: Schedule): boolean {
 export function planAgreement(books: Books, schedule: Schedule): Outcome<Books, "terms" | "conflict"> {
   if (!valid(schedule)) return refused("terms");
   const { shape, people, request, amount, count, due } = schedule;
-  const multiple = shape === "staged" || shape === "recurring";
-  const parts = multiple || shape === "pool" ? count : 1;
-  const shares = shape === "recurring" ? 1 : parts;
+  const { multiple, parts, shares } = division(schedule);
   if (amount < shares || !Number.isSafeInteger(shape === "recurring" ? amount * parts : amount))
     return refused("terms");
   let next = books;
@@ -54,4 +43,10 @@ export function planAgreement(books: Books, schedule: Schedule): Outcome<Books, 
     next = outcome.value;
   }
   return accepted(next);
+}
+
+function division({ shape, count }: Schedule) {
+  const multiple = shape === "staged" || shape === "recurring";
+  const parts = multiple || shape === "pool" ? count : 1;
+  return { multiple, parts, shares: shape === "recurring" ? 1 : parts };
 }

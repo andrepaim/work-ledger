@@ -31,7 +31,11 @@ export type AgreementField = "payer" | "amount" | "job";
 export type AgreementTyped = { readonly payer: Payer | undefined; readonly amount: string; readonly job: string };
 
 /** What the owner chose and typed, with the fields that cannot be taken, in the order the form draws them. */
-export type Agreeing = { readonly typed: AgreementTyped; readonly faults: readonly AgreementField[] };
+export type Agreeing = {
+  readonly typed: AgreementTyped;
+  readonly faults: readonly AgreementField[];
+  readonly cash?: { readonly day: string; readonly agreement: string; readonly badDay: boolean };
+};
 
 /** What was read from the form of an agreement, ready to be recorded. */
 export type AgreementValues = { readonly payer: Payer; readonly amount: Centavos; readonly job: string };

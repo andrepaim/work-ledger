@@ -450,4 +450,9 @@ export const migrations: readonly string[] = [
   `,
   `ALTER TABLE profile ADD COLUMN settings TEXT CHECK (settings IS NULL OR json_valid(settings));`,
   `ALTER TABLE obligations ADD COLUMN plan TEXT CHECK (plan IS NULL OR json_valid(plan));`,
+  // Existing statements did not carry a day. Bank-confirmed payments take theirs from their evidence.
+  `
+  ALTER TABLE payments ADD COLUMN stated_day TEXT
+    CHECK (stated_day IS NULL OR (origin = 'statement' AND stated_day GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'));
+  `,
 ];

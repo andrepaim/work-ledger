@@ -49,6 +49,7 @@ import {
   type Answers,
   agreementRecordedWords,
   answerWords,
+  cashWords,
   detailWords,
   itemsWords,
   kindIcons,
@@ -406,6 +407,8 @@ function headingOf(records: Records, proposal: Proposal, question: Question): st
     return questionWords(question, records);
   }
   switch (question.as) {
+    case "cash":
+      return cashWords(question);
     case "payment":
       return paidWords(question, records.bank);
     case "rename":

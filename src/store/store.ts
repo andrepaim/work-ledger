@@ -61,7 +61,7 @@ function tables(): Readonly<Record<keyof Rows, Columns>> {
     ],
   };
   return {
-    payments: { key: ["id"], rest: ["payer", "receiver", "amount", "job", "origin"], removable: true },
+    payments: { key: ["id"], rest: ["payer", "receiver", "amount", "job", "origin", "stated_day"], removable: true },
     payment_documents: { key: ["payment", "hash"], rest: [], removable: true },
     items: {
       key: ["id"],

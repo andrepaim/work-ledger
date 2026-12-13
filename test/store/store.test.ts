@@ -401,6 +401,18 @@ describe("accept-store-round-trip: what is written to the database is read back 
     store.close();
   });
 
+  it("round trips declared cash alongside older statements with no day", () => {
+    const file = newFile();
+    const store = openStore(file);
+    const cash = { ...paid("cash", 100), origin: "statement" as const, statedDay: "2026-01-07" };
+    const old = { ...paid("old", 150), origin: "statement" as const };
+    const payments = [cash, old];
+    store.change((records) => accepted({ ...records, ledger: { ...records.ledger, payments } }));
+    store.close();
+    const reopened = openStore(file);
+    expect(reopened.read().ledger.payments).toEqual(payments);
+    reopened.close();
+  });
   it("reads back the invented Friday after every step, and after the database is closed and opened again", () => {
     const file = newFile();
     const store = openStore(file);
@@ -2121,6 +2133,17 @@ describe("accept-store-refuses-invalid-rows: the database refuses rows that brea
     return "written";
   }
 
+  it("reserves declared days for statements and checks their shape", () => {
+    const database = direct();
+    const stated_day = "2026-01-09";
+    expect(refusalOf(() => insert(database, "payments", { stated_day }))).toBe("SQLITE_CONSTRAINT_CHECK");
+    expect(refusalOf(() => insert(database, "payments", { origin: "statement", stated_day: "09/01/2026" }))).toBe(
+      "SQLITE_CONSTRAINT_CHECK",
+    );
+    expect(refusalOf(() => insert(database, "payments", { origin: "statement", stated_day }))).toBe("written");
+    database.close();
+  });
+
   it("keeps only card debits in the pending history and never as payment evidence", () => {
     const database = direct();
     const row = { ...valid["bank_observations"], account_kind: "card", transaction_id: "pending-card" };
@@ -3101,7 +3124,7 @@ describe("accept-store-migrates: a database made by an earlier version opens int
     reopened.close();
     const database = new Database(file);
 
-    expect(database.pragma("user_version", { simple: true })).toBe(17);
+    expect(database.pragma("user_version", { simple: true })).toBe(18);
     database.close();
   });
 
@@ -3155,7 +3178,7 @@ describe("accept-store-migrates: a database made by an earlier version opens int
     reopened.close();
     const database = new Database(file);
 
-    expect(database.pragma("user_version", { simple: true })).toBe(17);
+    expect(database.pragma("user_version", { simple: true })).toBe(18);
     database.close();
   });
 
@@ -3205,7 +3228,7 @@ describe("accept-store-migrates: a database made by an earlier version opens int
     reopened.close();
     const database = new Database(file);
 
-    expect(database.pragma("user_version", { simple: true })).toBe(17);
+    expect(database.pragma("user_version", { simple: true })).toBe(18);
     database.close();
   });
 
@@ -3255,7 +3278,7 @@ describe("accept-store-migrates: a database made by an earlier version opens int
     reopened.close();
     const database = new Database(file);
 
-    expect(database.pragma("user_version", { simple: true })).toBe(17);
+    expect(database.pragma("user_version", { simple: true })).toBe(18);
     database.close();
   });
 
@@ -3288,7 +3311,7 @@ describe("accept-store-migrates: a database made by an earlier version opens int
     reopened.close();
     const database = new Database(file);
 
-    expect(database.pragma("user_version", { simple: true })).toBe(17);
+    expect(database.pragma("user_version", { simple: true })).toBe(18);
     database.close();
   });
 
@@ -3335,7 +3358,7 @@ describe("accept-store-migrates: a database made by an earlier version opens int
     reopened.close();
     const database = new Database(file);
 
-    expect(database.pragma("user_version", { simple: true })).toBe(17);
+    expect(database.pragma("user_version", { simple: true })).toBe(18);
     database.close();
   });
 
@@ -3427,7 +3450,7 @@ describe("accept-store-migrates: a database made by an earlier version opens int
     reopened.close();
     const database = new Database(file);
 
-    expect(database.pragma("user_version", { simple: true })).toBe(17);
+    expect(database.pragma("user_version", { simple: true })).toBe(18);
     database.close();
   });
 
@@ -3468,7 +3491,7 @@ describe("accept-store-migrates: a database made by an earlier version opens int
     reopened.close();
     const database = new Database(file);
 
-    expect(database.pragma("user_version", { simple: true })).toBe(17);
+    expect(database.pragma("user_version", { simple: true })).toBe(18);
     database.close();
   });
 
@@ -3617,7 +3640,7 @@ describe("accept-store-migrates: a database made by an earlier version opens int
     reopened.close();
     const migrated = new Database(file);
 
-    expect(migrated.pragma("user_version", { simple: true })).toBe(17);
+    expect(migrated.pragma("user_version", { simple: true })).toBe(18);
     migrated.close();
   });
 
@@ -3714,7 +3737,7 @@ describe("accept-store-migrates: a database made by an earlier version opens int
     expect(database.prepare("SELECT changes FROM proposals WHERE id = 'job'").pluck().get()).toBe(
       '[ {"kind": "assign-job", "payment": "p", "job": "x"} ]',
     );
-    expect(database.pragma("user_version", { simple: true })).toBe(17);
+    expect(database.pragma("user_version", { simple: true })).toBe(18);
     database.close();
   });
 
@@ -3801,7 +3824,7 @@ describe("opening a database", () => {
     database.pragma("user_version = 99");
     database.close();
 
-    expect(() => openStore(file)).toThrow("the database is at schema version 99; this program knows up to version 17");
+    expect(() => openStore(file)).toThrow("the database is at schema version 99; this program knows up to version 18");
   });
 
   it("cannot be used once it is closed", () => {

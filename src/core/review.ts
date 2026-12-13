@@ -1,9 +1,10 @@
 import { agreedParty, agreementAsked, type SettlementAsked, settlementAsked } from "./agreements.ts";
 import type { Appearance } from "./appearances.ts";
+import { cashAsked } from "./cash.ts";
 import { otherSideOf, type PaymentAsked, paymentAsked } from "./document-payments.ts";
 import { correctedItem } from "./item-corrections.ts";
 import { itemProposalId } from "./item-proposals.ts";
-import type { Item, Obligation } from "./ledger.ts";
+import type { Allocation, Item, Obligation, Payment } from "./ledger.ts";
 import { type ToldAsked, toldAsked } from "./notices.ts";
 import { type Identifier, type People, type Person, sameIdentifier } from "./people.ts";
 import type { Change, Proposal } from "./proposals.ts";
@@ -84,6 +85,13 @@ export type Question =
       /** Whether the owner first said the movement did not pay the document (`declinePayment`). */
       readonly declined: boolean;
     } & PaymentAsked)
+  | {
+      readonly kind: "payments";
+      readonly as: "cash";
+      readonly payment: Payment;
+      readonly person: Person | undefined;
+      readonly allocation: Allocation | undefined;
+    }
   | ({ readonly kind: "payments"; readonly as: "settlement" } & SettlementAsked)
   | ({
       readonly kind: "asks";
@@ -218,6 +226,18 @@ function moneyQuestion(proposal: Proposal, people: People): Question | undefined
       ...paid,
       other: people.find(({ id }) => id === party) ?? paid.registers,
       declined: proposal.decisions[0]?.action === "reject",
+    };
+  }
+  const cash = cashAsked(proposal);
+  if (cash !== undefined) {
+    const party = otherSideOf(cash);
+    const linked = proposal.changes[1];
+    return {
+      kind: "payments",
+      as: "cash",
+      payment: cash,
+      person: people.find(({ id }) => id === party),
+      allocation: linked?.kind === "allocate" ? linked.allocation : undefined,
     };
   }
   const settling = settlementAsked(proposal);

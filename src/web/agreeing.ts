@@ -1,12 +1,16 @@
-import { agreeWith } from "../core/agreements.ts";
+import { agreeWith, type SettleRefusal } from "../core/agreements.ts";
 import { appearancesOf } from "../core/appearances.ts";
+import { recordCash } from "../core/cash.ts";
 import { everyone } from "../core/everyone.ts";
 import { knownJobs, spelledAsKnown } from "../core/item-corrections.ts";
 import { accepted, type Outcome, refused } from "../core/outcome.ts";
+import type { Books } from "../core/proposals.ts";
 import type { Records } from "../store/rows.ts";
+import { addressCode } from "./address-code.ts";
 import { readAgreement } from "./agreement-fields.ts";
+import { dayOf } from "./correction-fields.ts";
 import { seeOther } from "./own-form.ts";
-import { agreedAddress, entryCoded } from "./people-query.ts";
+import { agreedAddress, cashAddress, entryCoded } from "./people-query.ts";
 import { type NotRegistered, type Registering, refusedAnswer } from "./registration.ts";
 import type { Response, View } from "./respond.ts";
 
@@ -17,7 +21,7 @@ import type { Response, View } from "./respond.ts";
 // body, and runs `agreed` in one transaction of the store.
 
 /** What a form posted to an entry's address asks when it records what was agreed with the person. */
-export type AgreementAsked = Extract<Registering, { readonly action: "agree" }>;
+export type AgreementAsked = Extract<Registering, { readonly action: "agree" | "cash" }>;
 
 /**
  * The records after the agreement `asked`, by the owner, with the person recorded that the first entry of everyone, in
@@ -37,16 +41,40 @@ export function agreed(records: Records, asked: AgreementAsked): Outcome<Records
     return refused({ records, reason: "refused", entry, refusal: { reason: "not-a-person" } });
   }
   const { typed, id, at } = asked;
+  const taken = (outcome: Outcome<Books, SettleRefusal>): Outcome<Records, NotRegistered> =>
+    outcome.ok
+      ? accepted({ ...records, ...outcome.value })
+      : refused({ records, reason: "refused", entry, refusal: outcome.refusal });
+
   const read = readAgreement(typed);
-  if (!read.ok) {
-    return refused({ records, reason: "unreadable", entry, agreeing: { typed, faults: read.refusal } });
+  const values = read.ok
+    ? {
+        ...read.value,
+        job: spelledAsKnown(read.value.job, knownJobs(records.ledger, records.proposals)),
+        person: entry.person,
+        request: id,
+        author: "owner",
+        at,
+      }
+    : undefined;
+  const faults = read.ok ? [] : read.refusal;
+  if (asked.action === "cash") {
+    const date = dayOf(asked.day);
+    const day = date.ok ? date.value : undefined;
+    if (values === undefined || day === undefined) {
+      const cash = { day: asked.day, agreement: asked.agreement, badDay: day === undefined };
+      return refused({ records, reason: "unreadable", entry, agreeing: { typed, faults, cash } });
+    }
+    const obligation = records.ledger.obligations.find((each) => addressCode(each.id) === asked.agreement);
+    if (asked.agreement !== "" && obligation === undefined) {
+      return refused({ records, reason: "refused", entry, refusal: { reason: "may-not-settle" } });
+    }
+    return taken(recordCash(records, { ...values, day, obligation }));
   }
-  const job = spelledAsKnown(read.value.job, knownJobs(records.ledger, records.proposals));
-  const agreement = { ...read.value, job, person: entry.person, request: id, author: "owner", at };
-  const outcome = agreeWith(records, agreement);
-  return outcome.ok
-    ? accepted({ ...records, ...outcome.value })
-    : refused({ records, reason: "refused", entry, refusal: outcome.refusal });
+  if (values === undefined) {
+    return refused({ records, reason: "unreadable", entry, agreeing: { typed, faults } });
+  }
+  return taken(agreeWith(records, values));
 }
 
 /**
@@ -60,5 +88,7 @@ export function agreementAnswer(
   view: View,
   query: string,
 ): Response {
-  return outcome.ok ? seeOther(agreedAddress(asked.code)) : refusedAnswer(outcome.refusal, undefined, view, query);
+  return outcome.ok
+    ? seeOther(asked.action === "cash" ? cashAddress(asked.code) : agreedAddress(asked.code))
+    : refusedAnswer(outcome.refusal, undefined, view, query);
 }

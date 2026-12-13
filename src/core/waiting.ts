@@ -1,4 +1,5 @@
 import { settlementAsked } from "./agreements.ts";
+import { cashAsked } from "./cash.ts";
 import { paymentAsked } from "./document-payments.ts";
 import { toldAsked } from "./notices.ts";
 import type { Change, PeopleChange, Proposal } from "./proposals.ts";
@@ -52,7 +53,11 @@ export function waits(proposal: Proposal): boolean {
  * payment's bank evidence; and else another.
  */
 export function waitingKindOf(proposal: Proposal): WaitingKind {
-  if (paymentAsked(proposal) !== undefined || settlementAsked(proposal) !== undefined) {
+  if (
+    cashAsked(proposal) !== undefined ||
+    paymentAsked(proposal) !== undefined ||
+    settlementAsked(proposal) !== undefined
+  ) {
     return "payments";
   }
   if (

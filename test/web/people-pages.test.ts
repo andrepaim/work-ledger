@@ -449,9 +449,7 @@ describe("accept-person-page: /pessoas/<code of a key> is one entry: who, whethe
 
   it("shows no invented balance or role, and what was agreed only under Combinados", async () => {
     for (const key of ["p:person:marina", contractorKey, depotKey, postKey]) {
-      expect(await mainAt(entryAt(key))).not.toMatch(
-        /Saldo|Acordo|Papel|Linha do tempo|Extrato|Pagamento em dinheiro/i,
-      );
+      expect(await mainAt(entryAt(key))).not.toMatch(/Saldo|Acordo|Papel|Linha do tempo|Extrato/i);
     }
   });
 });

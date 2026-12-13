@@ -60,6 +60,8 @@ export type Payment = {
   readonly job: string | undefined;
   /** Whether a bank movement confirms the payment or only someone's statement does. */
   readonly origin: "bank" | "statement";
+  /** The day the owner says cash changed hands. Earlier statements may lack a date. */
+  readonly statedDay?: string;
   /**
    * The documents read that show the payment, such as a proof of payment or a receipt, each by the SHA-256 in hex of
    * the content read, in order, each once; possibly none. They are its document evidence, as an item's `evidence` is.
@@ -68,7 +70,7 @@ export type Payment = {
 };
 
 /** A field of a payment that may be malformed. */
-export type PaymentField = "documents";
+export type PaymentField = "documents" | "statedDay";
 
 /** The part of a payment that goes towards an obligation. */
 export type Allocation = {
@@ -196,6 +198,9 @@ export function openBalance(ledger: Ledger, obligation: Obligation): Centavos {
 export function recordPayment(ledger: Ledger, payment: Payment): Outcome<Ledger, Refusal> {
   const refusal: Refusal | undefined =
     refusalToRecord(ledger.payments, payment, payment.payer, payment.receiver) ??
+    (payment.statedDay !== undefined && (payment.origin !== "statement" || !isDay(payment.statedDay))
+      ? { reason: "malformed", field: "statedDay" }
+      : undefined) ??
     (areHashes(payment.documents) ? undefined : { reason: "malformed", field: "documents" });
   return refusal ? refused(refusal) : accepted({ ...ledger, payments: [...ledger.payments, payment] });
 }
@@ -467,13 +472,14 @@ function recordOnPayment(ledger: Ledger, id: string): { readonly record: OnPayme
 }
 
 /** Whether two payments are the same in every field, their documents in the same order. */
-function samePayment(left: Payment, right: Payment): boolean {
+export function samePayment(left: Payment, right: Payment): boolean {
   return (
     left.payer === right.payer &&
     left.receiver === right.receiver &&
     left.amount === right.amount &&
     left.job === right.job &&
     left.origin === right.origin &&
+    left.statedDay === right.statedDay &&
     left.documents.length === right.documents.length &&
     left.documents.every((hash, index) => hash === right.documents[index])
   );

@@ -1,6 +1,7 @@
 import { agreementOf, settlementOf } from "../core/agreements.ts";
 import { type Appearances, appearancesOf } from "../core/appearances.ts";
-import { jobTimeZone } from "../core/days.ts";
+import { cashOf } from "../core/cash.ts";
+import { dayIn, jobTimeZone } from "../core/days.ts";
 import {
   appearancesIn,
   documentRoles,
@@ -341,6 +342,7 @@ const dones: Readonly<
 > = {
   registered: ["Registrada.", ({ proposals }, person) => recordingOf(proposals, person), false],
   renamed: ["Nome mudado.", ({ proposals }, person) => renameOf(proposals, person), true],
+  cash: ["Pagamento em dinheiro registrado.", ({ proposals }, person) => cashOf(proposals, person), true],
   agreed: ["Combinado registrado.", ({ proposals }, person) => agreementOf(proposals, person), true],
   settled: [
     "Pagamento ligado ao combinado.",

@@ -63,7 +63,7 @@ export function entryCoded(entries: readonly Someone[], code: string): Someone |
  * What an entry's page may say was just done from it: the person registered, renamed, an agreement recorded, or a
  * payment said of one.
  */
-const entryDones = ["registered", "renamed", "agreed", "settled"] as const;
+const entryDones = ["registered", "renamed", "agreed", "settled", "cash"] as const;
 
 /** One of `entryDones`. */
 export type EntryDone = (typeof entryDones)[number];
@@ -74,6 +74,7 @@ const doneWords: Readonly<Record<EntryDone, string>> = {
   renamed: "nome",
   agreed: "combinado",
   settled: "ligado",
+  cash: "dinheiro",
 };
 
 /** The address of the page of `person`, recorded: the address of their entry. */
@@ -105,6 +106,11 @@ export function agreedAddress(code: string): string {
  */
 export function settledAddress(code: string): string {
   return `/pessoas/${code}?feito=${doneWords.settled}`;
+}
+
+/** The person after recording cash, with the undo link for that decision. */
+export function cashAddress(code: string): string {
+  return `/pessoas/${code}?feito=${doneWords.cash}`;
 }
 
 /** What `search`, the query of an entry's address, says, by its first `feito`, was just done from it; nothing else. */

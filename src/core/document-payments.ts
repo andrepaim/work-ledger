@@ -108,10 +108,13 @@ export function movementDay(bank: Bank, evidence: Key | undefined, zone: string)
 
 /**
  * The day in `zone` of the payment `payment` of `ledger`, as the pages name a payment's day: that of the movement that
- * is its current bank evidence (`movementDay`); none when it has no bank evidence or `bank` keeps no such movement.
+ * is its current bank evidence (`movementDay`); otherwise the day the owner declared for a cash payment.
  */
 export function paymentDay(ledger: Ledger, bank: Bank, payment: string, zone: string): string | undefined {
-  return movementDay(bank, bankEvidenceOf(ledger, payment).at(-1), zone);
+  return (
+    movementDay(bank, bankEvidenceOf(ledger, payment).at(-1), zone) ??
+    ledger.payments.find((each) => each.id === payment)?.statedDay
+  );
 }
 
 /**
