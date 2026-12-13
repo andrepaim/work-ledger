@@ -1,13 +1,15 @@
 import { describe, expect, it } from "vitest";
+import { agreedId, agreeWith } from "../../src/core/agreements.ts";
 import { ownSide } from "../../src/core/ledger.ts";
+import { centavos } from "../../src/core/money.ts";
 import { accepted } from "../../src/core/outcome.ts";
-import { defaults } from "../../src/core/profile.ts";
+import { defaults, type Rhythm } from "../../src/core/profile.ts";
 import { emptyRecords, type Records } from "../../src/store/rows.ts";
 import { openStore } from "../../src/store/store.ts";
 import { respond } from "../../src/web/respond.ts";
 import { undoRefusalWords } from "../../src/web/review-page.ts";
 import { serve } from "../../src/web/server.ts";
-import { allocation, owed } from "../core/support.ts";
+import { accepted as acceptedValue, allocation, owed } from "../core/support.ts";
 import { paidStreet } from "./payment-support.ts";
 import { codeOf, holding, keys, mainOf } from "./support.ts";
 
@@ -196,6 +198,114 @@ describe("accept-close-statement: review a job's current amounts, close a versio
         [1, undefined, [1, 1]],
         [2, "<i>Ajuste</i>", [1, 0]],
       ]);
+    } finally {
+      await app.close();
+      store.close();
+    }
+  });
+});
+
+describe("accept-closing-rhythm: the configured rhythm sets the default bank period of a statement", () => {
+  const configured = (rhythm: Rhythm): Records => {
+    const records = books();
+    return {
+      ...records,
+      profile: { ...records.profile, settings: { ...defaults, rhythm, closing: "Acerto do cliente" } },
+    };
+  };
+  it.each([
+    ["day", "dia", "Dia", false],
+    ["week", "semana", "Semana", false],
+    ["fortnight", "15dias", "Quinzena", true],
+    ["month", "mes", "Mês", true],
+    ["job", "total", "Por trabalho (todo o período)", true],
+  ] as const)("uses %s on direct visits and through Ver extrato", async (rhythm, preset, label, includesPayment) => {
+    const records = configured(rhythm);
+    const statement = await page(records);
+    const link = `${path}?periodo=${preset}`;
+    expect(statement).toContain(`<a href="${link}" aria-current="true">`);
+    expect(statement).toContain(
+      `<h2 class="section-title">Acerto do cliente</h2><p class="muted">Ritmo de fechamento · ${label}</p>`,
+    );
+    expect(statement).toContain(`method="post" action="${link}"`);
+    expect(statement.includes("15/01/2026")).toBe(includesPayment);
+    expect(statement).toContain("Combinado R$ 550,00 · Pago R$ 480,00 · Falta R$ 70,00");
+    const entry = await page(records, person);
+    expect(entry).toContain(`<a class="btn" href="${link}">Ver extrato</a>`);
+    expect(entry).toContain(`href="${person}?periodo=total" aria-current="true"`);
+  });
+  it("keeps legacy profiles at Total and explicit periods including custom dates and Total", async () => {
+    const plain = await page(books());
+    expect(plain).not.toContain("Ritmo de fechamento");
+    expect(plain).toContain(`href="${path}?periodo=total" aria-current="true"`);
+    const records = configured("day");
+    expect(await page(records, path, "?periodo=unknown")).toEqual(await page(records));
+    for (const period of ["total", "mes", "semana", "15dias", "outro"]) {
+      const query = `?periodo=${period}&periodo=dia`;
+      expect(await page(records, path, query)).toContain(`href="${path}?periodo=${period}" aria-current="true"`);
+      expect(await page(records, person, query)).toContain(`href="${path}?periodo=${period}">Ver extrato`);
+    }
+    const custom = await page(records, path, range);
+    expect(custom).toContain("15/01/2026");
+    expect(custom).toContain('name="de" value="2026-01-14"');
+    expect(await page(records, person, range)).toContain(`href="${path}?de=2026-01-14&amp;ate=2026-01-16">Ver extrato`);
+    expect(await page(records, path, "?de=oops")).toContain("mostrando tudo");
+  });
+  it("retains the configured period through close and rejected reopen, with explicit choices preserved", async () => {
+    const store = openStore(":memory:");
+    const current = configured("week");
+    const counterparty = current.people.find((each) => each.id === depot);
+    if (!counterparty) throw new Error("missing person");
+    const agreed = acceptedValue(
+      agreeWith(current, {
+        request: "fee",
+        author: "owner",
+        at: "2026-01-20T10:00:00.000Z",
+        payer: "own-side",
+        person: counterparty,
+        job: "cozinha",
+        amount: centavos(2500),
+      }),
+    );
+    store.change(() => accepted({ ...current, ...agreed }));
+    const app = await serve(store, { port: 0, secret: keys.secret, now: () => new Date("2026-01-20T16:00:00.000Z") });
+    try {
+      const origin = new URL(app.url).origin;
+      const url = origin + path;
+      const post = async (acao: string, query = "", motivo = "") => {
+        const body = await (await fetch(url)).text();
+        const acerto = /name="acerto" value="([0-9a-f]{32})"/.exec(body)?.[1];
+        if (!acerto) throw new Error("no settlement token");
+        return fetch(url + query, {
+          method: "POST",
+          headers: { Origin: origin },
+          body: new URLSearchParams({ chave: keys.secret, pedido: "rhythm", acao, acerto, motivo }),
+          redirect: "manual",
+        });
+      };
+      const decision = `${origin}/conferir/${codeOf(agreedId("fee"))}`;
+      expect(await (await fetch(decision)).text()).toContain('name="acao" value="desfazer"');
+      const undo = async () => {
+        const refused = await fetch(decision, {
+          method: "POST",
+          headers: { Origin: origin },
+          redirect: "manual",
+          body: new URLSearchParams({ chave: keys.secret, pedido: "undo-close", acao: "desfazer", versao: "2" }),
+        });
+        expect(refused.status).toBe(409);
+        expect(await refused.text()).toContain("Este registro faz parte de um fechamento já confirmado.");
+        expect(store.read().ledger.obligations).toHaveLength(4);
+      };
+      const confirmed = await post("fechar");
+      expect([confirmed.status, confirmed.headers.get("location")]).toEqual([303, `${path}?periodo=semana`]);
+      await undo();
+      const missing = await post("reabrir");
+      expect(missing.status).toBe(422);
+      expect(await missing.text()).toContain(`href="${path}?periodo=semana" aria-current="true"`);
+      const reopened = await post("reabrir", "?periodo=total", "correção");
+      expect([reopened.status, reopened.headers.get("location")]).toEqual([303, `${path}?periodo=total`]);
+      expect(store.read().settlements[0]?.closed).toHaveLength(1);
+      await undo();
     } finally {
       await app.close();
       store.close();

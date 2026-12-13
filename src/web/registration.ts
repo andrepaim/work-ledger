@@ -17,6 +17,7 @@ import { entryPageOf, ownAction, renameAction } from "./people-pages.ts";
 import { entryCoded, registeredAddress } from "./people-query.ts";
 import { periodQueryOf } from "./period-query.ts";
 import { after, frameOf, notFound, page, type Response, type View } from "./respond.ts";
+import { statementPeriod } from "./statement-period.ts";
 
 // A person registered from an entry's page of Pessoas: a POST of the page's form to the entry's own address, which holds
 // the code of its key, never the key. It is taken only from the application's own page, with the same checks as a
@@ -190,7 +191,12 @@ export function refusedAnswer(why: NotRegistered, name: string | undefined, view
   if (why.reason === "unknown") {
     return notFound(frame);
   }
-  const base = { query: periodQueryOf(query, view.today, "total"), keys: view.keys, done: undefined };
+  const base = {
+    statementQuery: statementPeriod(why.records.profile, query, view.today),
+    query: periodQueryOf(query, view.today, "total"),
+    keys: view.keys,
+    done: undefined,
+  };
   if (why.reason === "unreadable") {
     const shown = { ...base, name: undefined, agreeing: why.agreeing, alert: undefined };
     return page(frame, entryPageOf(why.records, why.entry, shown), 422);

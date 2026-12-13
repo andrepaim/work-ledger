@@ -280,6 +280,11 @@ each linked to the evidence behind it. *Confirmar o fechamento* saves a version 
 group. *Reabrir* requires a reason and starts the next version. The earlier figures stay available in *Versões
 confirmadas*. A warning appears if the current amounts or allocations differ from those last confirmed.
 
+The saved closing rhythm sets the initial bank period on *Extrato*. *Quinzena* covers the last fifteen days.
+*Por trabalho* uses all imported movements. Choosing a period on the person's page or the statement takes
+precedence over this default. The rhythm is shown alongside the closing word, and the bank filter leaves the
+settlement lines unchanged.
+
 ### 6.4 Combinados (`#combinados`) and one combinado
 
 *As built.* The navigation keeps *Combinados* (`/combinados`) beside the profile's word for jobs (`/obras`).

@@ -17,6 +17,7 @@ import { notValidLine, periodControl } from "./period-control.ts";
 import { addressOf, type PeriodQuery, periodPairs } from "./period-query.ts";
 import { reais } from "./review-questions.ts";
 import type { Page } from "./shell.ts";
+import { rhythmLine } from "./statement-period.ts";
 
 /** A recorded counterparty only. An ambiguous appearance or the business's own record has no statement. */
 export function statementPerson(records: Records, code: string): Extract<Someone, { as: "person" }> | undefined {
@@ -55,6 +56,7 @@ export function statementPage(
       `<a class="back" href="${entryPath(entry)}">${icon("left")}${escapeHtml(entry.person.name)}</a><h1>Extrato</h1>` +
       movementsPart(records, entry, query, path) +
       `<section class="person-part"><h2 class="section-title">${escapeHtml(records.profile.settings?.closing ?? "Fechamento")}</h2>` +
+      rhythmLine(records.profile) +
       (alert === undefined ? "" : `<p class="alert" role="alert">${alert}</p>`) +
       listed +
       "</section>",

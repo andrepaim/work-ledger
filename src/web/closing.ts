@@ -3,9 +3,10 @@ import { close, reopen, type SettlementAction } from "../core/settlements.ts";
 import { statementsFor } from "../core/statements.ts";
 import type { Records } from "../store/rows.ts";
 import { formFrom, malformed, requestIdOf, seeOther } from "./own-form.ts";
-import { addressOf, periodPairs, periodQueryOf } from "./period-query.ts";
+import { addressOf, periodPairs } from "./period-query.ts";
 import { frameOf, notFound, page, type Response, type View } from "./respond.ts";
 import { statementCode, statementPage, statementPerson } from "./statement-page.ts";
+import { statementPeriod } from "./statement-period.ts";
 
 type Closing = { readonly action: SettlementAction; readonly token: string; readonly reason: string };
 type NotClosed = { readonly records: Records; readonly status: 404 | 409 | 422 };
@@ -45,7 +46,11 @@ export function closed(records: Records, code: string, asked: Closing): Outcome<
 }
 
 export function closingAnswer(outcome: Outcome<Records, NotClosed>, code: string, query: string, view: View): Response {
-  const period = periodQueryOf(query, view.today, "total");
+  const period = statementPeriod(
+    outcome.ok ? outcome.value.profile : outcome.refusal.records.profile,
+    query,
+    view.today,
+  );
   if (outcome.ok) return seeOther(addressOf(`/extrato/${code}`, periodPairs(period)));
   const { records, status } = outcome.refusal;
   const frame = frameOf(records, view);

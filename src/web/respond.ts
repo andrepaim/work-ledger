@@ -47,6 +47,7 @@ import {
 import { type Frame, type Page, questionPath, searchPath, shell } from "./shell.ts";
 import { sourcesPage } from "./sources.ts";
 import { statementPage } from "./statement-page.ts";
+import { statementPeriod } from "./statement-period.ts";
 import { stylesheet } from "./stylesheet.ts";
 
 /** A request: its method, its path and its query, `?periodo=mes` or empty, as the address writes them. */
@@ -153,7 +154,12 @@ function detailAnswer(records: Records, view: View, frame: Frame, request: Reque
     );
   const statement = after(path, "/extrato/");
   if (statement !== undefined) {
-    const content = statementPage(records, statement, periodQueryOf(request.query, view.today, "total"), view.keys);
+    const content = statementPage(
+      records,
+      statement,
+      statementPeriod(records.profile, request.query, view.today),
+      view.keys,
+    );
     return content === undefined ? notFound(frame) : page(frame, content);
   }
   if (path === "/combinados") {
@@ -362,6 +368,7 @@ export async function documentAnswer(
 function entryAnswer(records: Records, view: View, frame: Frame, code: string, query: string): Response {
   const shown = entryPage(records, code, {
     query: periodQueryOf(query, view.today, "total"),
+    statementQuery: statementPeriod(records.profile, query, view.today),
     keys: view.keys,
     done: entryDoneOf(query),
     name: undefined,

@@ -286,6 +286,7 @@ function unidentifiedLine({ messages, movements, parties }: Appearances["unident
  * fields cannot be taken; and, after one refused for anything else, the alert that says why.
  */
 export type EntryShown = {
+  readonly statementQuery: PeriodQuery;
   readonly query: PeriodQuery;
   readonly keys: FormKeys;
   readonly done: EntryDone | undefined;
@@ -327,7 +328,7 @@ function pageOf(records: Records, entry: Someone, waiting: readonly Waiting[], s
       `${balanceFigure(entryBalance(records.ledger, entry))}</div>` +
       `${alert}${registerForm(records, entry, asking, shown)}${renameForm(entry, shown)}` +
       `${appearing(entry)}${agreementsOf(records, entry, shown)}${periodParts(records, entry, shown.query)}` +
-      `${statementLink(entry, shown.query)}${documentsPart(records, entry)}`,
+      `${statementLink(entry, shown.statementQuery)}${documentsPart(records, entry)}`,
   };
 }
 
