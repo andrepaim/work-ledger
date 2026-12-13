@@ -541,6 +541,13 @@ describe("the visual system: the stylesheet keeps the rules the pages rely on", 
     expect(rules).toMatch(/\n\.seg a \{[^}]*white-space: nowrap;/);
   });
 
+  it("keeps the search label and last navigation link clear on a short desktop", async () => {
+    const rules = await sheet();
+    expect(rules).toContain(".rail input::placeholder { color: var(--ink-2); font-size: 12px; }");
+    expect(rules).toContain(".rail { bottom: 106px; padding-bottom: 8px; }");
+    expect(rules).toContain(".promise { height: 106px; overflow-y: auto; }");
+  });
+
   it("turns the rail into a bar at the top below 900 px, its navigation scrolling sideways, the promise at the foot", async () => {
     const narrow = /@media \(max-width: 899px\) \{([\s\S]*?)\n\}/.exec(await sheet())?.[1] ?? "";
 

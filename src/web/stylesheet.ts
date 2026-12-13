@@ -118,7 +118,7 @@ function shell(): string {
   background: var(--sheet); border: 1px solid var(--rule-strong); border-radius: var(--r-ctl);
 }
 .rail input { font: inherit; color: var(--ink); border: 0; background: transparent; padding: 0; min-width: 0; flex: 1; }
-.rail input::placeholder { color: var(--ink-2); }
+.rail input::placeholder { color: var(--ink-2); font-size: 12px; }
 .rail button {
   display: grid; place-items: center; border: 0; background: transparent; color: var(--accent);
   width: 40px; height: 40px; border-radius: var(--r-ctl); cursor: pointer;
@@ -170,6 +170,10 @@ nav[aria-label="Principal"] { flex: 1 1 auto; display: flex; flex-direction: col
 .promise {
   position: fixed; left: 0; bottom: 0; z-index: 11; width: calc(var(--rail-w) - 1px); display: flex; gap: 8px;
   padding: 16px 24px; font-size: 12px; line-height: 1.45; color: var(--ink-2);
+}
+@media (min-width: 900px) {
+  .rail { bottom: 106px; padding-bottom: 8px; }
+  .promise { height: 106px; overflow-y: auto; }
 }
 .promise .ic { width: 14px; height: 14px; margin-top: 2px; }
 main { max-width: var(--col-max); margin: 0 auto; padding: 32px; box-sizing: content-box; }
