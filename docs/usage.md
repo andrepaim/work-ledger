@@ -39,8 +39,9 @@ npm run read:days -- --conversation 550000000000-1700000000@g.us --from 2026-01-
 ```
 
 Run the same imports again to see how previously read files, days and transactions are recognized. When refreshing
-the [screenshots](../screenshots/), use only the in-memory demo for the Friday summary and a fresh practice directory
-for the receipt, queue and bank screens. The screenshots show the pages before any decisions.
+the [screenshots](../screenshots/), use only the in-memory demo for the Friday summary and *Quem me deve?*. Use a fresh practice
+directory for the receipt, queue and bank screens. Capture *Pedidos* after registering the gravel purchase.
+See [the screenshot checklist](development.md#refresh-the-tour) for the sequence.
 
 ## Use your own records
 
@@ -209,6 +210,22 @@ Transfers between your own accounts, including credit card bill payments and inv
 separately from incoming and outgoing money. Use **Entre suas contas** to inspect them. **Parece com** links a
 possible match to its document. **Pago** and **Recebido** identify confirmed links.
 
+Under **Tudo** and **No cartão**, pending purchases are marked **Pendente**. They stay out of totals, matches
+and payment evidence. Refresh the same period to pick up a purchase that posts or disappears. If the original
+import only counted pending entries, import those dates again.
+
+![The posted R$ 45 fuel purchase counts toward the card total. The pending R$ 152.90 purchase appears separately.](../screenshots/pending.png)
+
+### Balances by due date
+
+In **Dinheiro**, choose **A receber** for money owed to you or **A pagar** for what you owe. Expand the
+agreement count next to a person to see the individual charges. The columns separate overdue amounts,
+amounts due on the reference day or within the next seven days, later charges and amounts without a date.
+
+The figures are **current open balances**. The period end sets the reference day for the columns. **Total**
+uses today. **Chegou, a conferir** marks payments awaiting a decision. These amounts still count as open and
+sit outside the other columns until you confirm where the payment belongs.
+
 ### Documentos
 
 Open a document to compare the original with the fields, excerpts and remarks. The page also shows the messages
@@ -223,10 +240,30 @@ Choose **É este o pagamento** to record the payment, its evidence and, if neces
 explains when a movement is unavailable. A confirmed link appears under **Pagamento** with a link to its decision.
 Undoing it returns the question to **A conferir → Pagamentos**.
 
-### Find a person or an amount
+### Search and ask questions
 
-Use **Nome ou valor** in the navigation to search names and aliases, or type an exact amount such as `480,00`
-to find matching movements and documents. The search runs locally. The term stays out of the address.
+Use **Buscar ou perguntar** in the navigation. The magnifying glass searches names and aliases or finds
+movements and documents for an exact amount such as `480,00`. Press **?** to ask a question in Portuguese.
+The text stays out of the address.
+
+| Ask in the Friday demo | What you can check |
+| --- | --- |
+| **Quanto entrou no total?** | Both Pix deposits, R$ 5,800 in all. |
+| **Quanto recebi de Cliente Inventado?** | The deposits from this client. Under **Obra**, select *Reforma da cozinha* and choose **Atualizar** to see the R$ 5,000 for the work after excluding reimbursements. |
+| **Quem me deve?** | The R$ 150 outstanding from the client, with a link to their page. |
+
+Check the fields under **Entendi assim**. Change the subject, person, job or period and choose **Atualizar**.
+A named month refers to the current year. For **A receber** and **A pagar**, a period filters today's open
+balances by due date. It leaves out undated items. Choose **Total** to include those too. For messages in the practice data, try **O que foi dito sobre a brita?**.
+The app can interpret common phrases and calculate answers locally.
+
+For an optional second way to interpret the wording, start a signed-in server with
+`npm run serve -- --question-model '<model-slug>'`, replacing the placeholder with a model your account
+can access. Only **Ler com ChatGPT** sends the question text to OpenAI. Avoid putting sensitive details in
+that text. The model suggests filters. Work Ledger matches them against your records and computes the figures
+locally. This option is unavailable in the demo and dry runs.
+
+### Fontes
 
 Under **Fontes**, compare source coverage with the history of completed imports. Each row shows the period read
 and the counts of new, changed, missing and returning records. The import timestamp refers to the read itself.
@@ -261,6 +298,41 @@ that step also confirms its job.
 agreements and the payments applied to them. They stay separate. **Em dia** means everything agreed with that
 person has been paid. If there are no agreements, the balance stays blank.
 
+Under **Em dinheiro**, open **Registrar em dinheiro** for cash payments. Choose who paid, enter the amount,
+job and date, and optionally select an open agreement for that job in the same direction. The payment covers
+up to the open amount. Any excess remains available. The job shows how much you declared without bank
+confirmation. The payment and any allocation share one decision. **Desfazer** reverses both.
+
+### Review and close a statement
+
+On a recorded person's page, choose **Ver extrato**. The period at the top filters only the bank movements.
+Under **Fechamento**, check all agreements with this person, grouped by job and direction. Each group shows
+the amount agreed, the amount paid and the remainder. Follow a **Combinado** link to inspect its evidence.
+
+![The Friday client's statement compares R$ 5,950 agreed with R$ 5,800 received and R$ 150 still open.](../screenshots/statement.png)
+
+**Confirmar o fechamento** saves the displayed amounts as a version. You can review them under **Versões
+confirmadas**. To revise a closed statement, enter a reason and choose **Reabrir**. Check the current lines
+and confirm the new version. Earlier versions remain available. If the figures changed while you were on
+the page, review the current values before confirming again.
+
+### Combinados
+
+Switch between **A receber** and **A pagar**. Open an agreement to trace the amounts applied to it. A payment
+only reduces the balance once it has been applied to that agreement.
+
+Use **Novo combinado** to set a due date and choose the charging method. Register the people first. Enable
+additional choices under **Perfil do negócio**.
+
+| Choice | What you enter |
+| --- | --- |
+| **Único** | One amount with one due date. |
+| **Em etapas** | A total divided into monthly parts, the number of parts and the first due date. |
+| **Mensal** | A monthly amount, the number of months and the first due date. |
+| **Conta** | A purchase to add to the person's account for this job. |
+| **Pacote** | A price for the whole set and the number of units. |
+| **Rateio** | A total to share among at least two people. |
+
 ### Obras
 
 Open a job to see payments, obligations and registered receipts. The **Recibos registrados** section shows
@@ -279,6 +351,23 @@ the same, including `/obras`.
 Under **Como você trabalha**, enter the words for the client and closing. Choose which agreement shapes you use,
 optional modules and how often you close. Press **Salvar preferências** separately. Changing these choices preserves
 the ledger and the work word.
+
+### Agenda
+
+Enable **Agenda** under **Perfil do negócio → Como você trabalha**, save the preferences and start the
+server with a local UTF-8 iCalendar export. Replace the example path with your own.
+
+```sh
+npm run serve -- --agenda '/path/to/calendar.ics'
+```
+
+Open **Agenda** to see the week from Monday to Sunday. Each visit reads the file again, so replace the
+export to refresh it. Work Ledger leaves both the calendar and the ledger unchanged. UTC times appear in
+São Paulo time. Events with unsupported time zones, recurring events and duplicate event IDs are omitted.
+
+To link an appointment, use the exact job name as the event title or set `X-WORK-LEDGER-JOB` in the export.
+For example, `X-WORK-LEDGER-JOB:Reforma da cozinha` links to that job if it exists. The client and payment
+status come from the job's agreements. Several appointments for one job count its balance once in today's summary.
 
 ## Checking the connections
 

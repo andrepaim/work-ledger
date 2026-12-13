@@ -88,6 +88,22 @@ npm run mutate -- --concurrency 2 --mutate "src/core/balances.ts"
 During mutation runs, [test/setup.ts](../test/setup.ts) tells fast-check to stop at the first failure. In ordinary
 tests, fast-check shrinks the counterexample to help explain it.
 
+Run a targeted mutation check for a small change while writing tests. For instance, to exercise question parsing
+against its dedicated tests, run `npm run mutate -- --concurrency 2 --mutate "src/core/questions.ts" --testFiles "test/core/questions.test.ts"`.
+A surviving mutant may exercise a path covered by a different suite. Recheck it with all relevant tests.
+Each CI mutation job uses the full test suite to establish coverage for its part of the code.
+
+## Refresh the tour
+
+Use only invented data. Run `npm run demo` for the kitchen summary and the answer to **Quem me deve?**.
+Open **Combinados** and verify that the R$ 150 cement reimbursement is still open. Open **Cliente Inventado →
+Ver extrato** and capture the statement before confirming it. Check that **Quanto entrou no total?** gives R$ 5,800. These checks exercise the same people, agreements and payments across pages.
+
+Stop the demo and use [a new practice directory](usage.md#practice-with-invented-data). Capture the gravel
+receipt, **A conferir** and **Dinheiro → Total** under both **Entradas** and **No cartão**. Then register
+the R$ 480 gravel receipt and capture **A conferir → Pedidos**. Leave all source tools in dry-run mode.
+Check that screenshots are legible at README width and that links still resolve after renaming any file.
+
 ## Continuous integration
 
 [GitHub Actions](../.github/workflows/ci.yml) runs on pull requests, pushes to `main` and manual dispatch. The
