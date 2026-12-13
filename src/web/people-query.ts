@@ -118,3 +118,8 @@ export function entryDoneOf(search: string): EntryDone | undefined {
   const asked = new URLSearchParams(search).get("feito");
   return entryDones.find((done) => doneWords[done] === asked);
 }
+
+/** A person's statement uses the same code as their entry. */
+export function statementPath(entry: Someone): string {
+  return `/extrato/${addressCode(keyOf(entry))}`;
+}

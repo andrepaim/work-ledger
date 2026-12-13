@@ -240,7 +240,7 @@ const addressesIn = (page: string) =>
 
 /** Whether an address is a page of the application, to be followed. */
 const followed = (address: string) =>
-  /^\/(\?|$)|^\/(conferir|pessoas|combinados|obras|documentos|dinheiro|perfil)(\/|\?|$)/.test(address);
+  /^\/(\?|$)|^\/(conferir|pessoas|extrato|combinados|obras|documentos|dinheiro|perfil)(\/|\?|$)/.test(address);
 
 /**
  * A form sent with POST: its address, its version, the value of each of its buttons, the movement it names, if it
@@ -654,6 +654,7 @@ const paths = [
   `/conferir/aviso/${hex32}`,
   `/pessoas/${hex32}`,
   `/combinados/${hex32}`,
+  `/extrato/${hex32}`,
   `/obras/${hex32}`,
   "/documentos/[0-9a-f]{64}(?:#no-banco)?",
   "/arquivos/[0-9a-f]{64}",
@@ -682,6 +683,7 @@ function codesOf(records: Records, texts: Texts) {
   return {
     conferir: records.proposals.map(({ id }) => codeOf(id)),
     pessoas: everyone(records.people, appearances).map((entry) => codeOf(keyOf(entry))),
+    extrato: records.people.map(({ id }) => codeOf(`p:${id}`)),
     combinados: records.ledger.obligations.map(({ id }) => codeOf(id)),
     obras: [texts.job, texts.otherJob].map(codeOf),
   };
@@ -784,7 +786,7 @@ function check(seen: Seen, texts: Texts): void {
     }
     known.addresses.add(address);
     const { codes } = known;
-    const [, list, code] = /^\/(conferir|pessoas|combinados|obras)\/([0-9a-f]{32})/.exec(address) ?? [];
+    const [, list, code] = /^\/(conferir|pessoas|extrato|combinados|obras)\/([0-9a-f]{32})/.exec(address) ?? [];
     if (list !== undefined) {
       expect([address, codes[list as keyof typeof codes]]).toEqual([address, expect.arrayContaining([code])]);
     }
@@ -814,7 +816,7 @@ describe("accept-addresses-hold-no-names: every address the application writes i
       const quoteItem = `item-proposal:${contents.quote}`;
       const sandItem = `item-proposal:${contents.sand}`;
       const addresses = seen.written.map(({ address }) => address);
-      const lists = ["combinados", "conferir", "pessoas", "obras", "documentos"];
+      const lists = ["extrato", "combinados", "conferir", "pessoas", "obras", "documentos"];
 
       for (const list of lists) {
         expect([list, addresses.some((address) => address.startsWith(`/${list}/`))]).toEqual([list, true]);

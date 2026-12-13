@@ -590,6 +590,9 @@ export function undoRefusalWords(refusal: ProposalRefusal): string {
   if (why?.reason === "person-rested-on" && why.record === "obligation") {
     return cannotUndo.agreedSince;
   }
+  if (why?.reason === "in-settlement") {
+    return "Este registro faz parte de um fechamento já confirmado.";
+  }
   if (why?.reason === "obligation-rested-on") {
     return cannotUndo.settledSince;
   }

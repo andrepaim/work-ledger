@@ -36,6 +36,7 @@ import {
   removePerson,
   renameFrom,
 } from "./people.ts";
+import type { Settlement } from "./settlements.ts";
 
 /** One change to the ledger that a proposal asks for. */
 export type LedgerChange =
@@ -121,6 +122,7 @@ export type Books = {
   readonly bank: Bank;
   readonly people: People;
   readonly proposals: readonly Proposal[];
+  readonly settlements?: readonly Settlement[];
 };
 
 /** What a decision changes: the ledger and the people. */
@@ -145,6 +147,7 @@ export type ProposalRefusal =
 export type ReverseRefusal =
   | Refusal
   | EvidenceRefusal
+  | { readonly reason: "in-settlement" }
   | PeopleRefusal
   | { readonly reason: "person-referred-to"; readonly person: string; readonly proposal: string }
   | {
@@ -310,7 +313,7 @@ type Reverse = (changed: Changed) => Outcome<Changed, ReverseRefusal>;
 function undone(books: Books, proposal: Proposal): Outcome<Changed, ProposalRefusal> {
   const others = books.proposals.filter((each) => each !== proposal);
   const changes = lastApplied(proposal);
-  const reverses = changes.map((change) => reverseOf(change, others));
+  const reverses = changes.map((change) => reverseOf(change, others, books.settlements));
   const index = reverses.indexOf(undefined);
   const without = changes[index];
   if (without !== undefined) {
@@ -342,8 +345,13 @@ function undone(books: Books, proposal: Proposal): Outcome<Changed, ProposalRefu
  * business's side, which is there with or without a record of it.
  * Renaming a person is taken back by the rename the other way (`renameFrom`), from the name it gave to the name it
  * replaced, refused when the person no longer has the name it gave. Every other kind of change has none.
+ * An obligation or allocation used in any closed revision stays available as evidence even after reopening.
  */
-function reverseOf(change: Change, others: readonly Proposal[]): Reverse | undefined {
+function reverseOf(
+  change: Change,
+  others: readonly Proposal[],
+  settlements: readonly Settlement[] = [],
+): Reverse | undefined {
   switch (change.kind) {
     case "record-item":
       return (changed) => replaced(changed, "ledger", removeItem(changed.ledger, change.item.id));
@@ -358,8 +366,24 @@ function reverseOf(change: Change, others: readonly Proposal[]): Reverse | undef
       return (changed) =>
         replaced(changed, "people", renameFrom(changed.people, change.person, change.name, change.replaces));
     case "record-obligation":
+      if (
+        settlements.some((each) =>
+          each.closed.some((version) => version.lines.some((line) => line.obligation === change.obligation.id)),
+        )
+      ) {
+        return () => refused({ reason: "in-settlement" });
+      }
       return (changed) => replaced(changed, "ledger", removeObligation(changed.ledger, change.obligation));
     case "allocate":
+      if (
+        settlements.some((each) =>
+          each.closed.some((version) =>
+            version.lines.some((line) => line.allocations.some((share) => share.id === change.allocation.id)),
+          ),
+        )
+      ) {
+        return () => refused({ reason: "in-settlement" });
+      }
       return (changed) => replaced(changed, "ledger", removeAllocation(changed.ledger, change.allocation));
     case "assign-job":
       return (changed) => replaced(changed, "ledger", unassignJob(changed.ledger, change.payment, change.job));

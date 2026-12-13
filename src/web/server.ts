@@ -8,6 +8,7 @@ import { type Question, readLocally } from "../core/questions.ts";
 import type { Store } from "../store/store.ts";
 import { agreed, agreementAnswer } from "./agreeing.ts";
 import { agreedTold, agreeingToldAnswer, agreeingToldAt, agreeingToldOf } from "./agreeing-told.ts";
+import { closed, closingAnswer, closingOf } from "./closing.ts";
 import { askedOf, decided, decisionAnswer, decisionAt } from "./decision.ts";
 import { searchPage } from "./find.ts";
 import type { Fonts } from "./fonts.ts";
@@ -22,7 +23,7 @@ import { chosen, questionPage } from "./question-page.ts";
 import { registered, registeringOf, registrationAnswer, registrationAt } from "./registration.ts";
 import { reimbursed, reimbursingAnswer, reimbursingAt, reimbursingOf } from "./reimbursing.ts";
 import { renamed, renamingAnswer } from "./renaming.ts";
-import { type FileReader, frameOf, page, type Response, respond, type View } from "./respond.ts";
+import { after, type FileReader, frameOf, page, type Response, respond, type View } from "./respond.ts";
 import { settled, settlementAnswer } from "./settling.ts";
 import { questionPath, searchPath } from "./shell.ts";
 import { tellingAnswer, tellingAt, tellingOf, told } from "./telling.ts";
@@ -156,8 +157,8 @@ async function answerTo(
  * What takes the form of a POST to `path`, with the query `query`, at the instant `at`, if anything does: the answer to
  * the reimbursement asked whose code follows `/conferir/pedido/`, the payment told whose code follows
  * `/conferir/aviso/`, the agreement told whose code follows `/conferir/acordo/`, a decision on the proposal whose code
- * follows
- * `/conferir/`, the registration of the entry whose code follows `/pessoas/`, that it
+ * follows `/conferir/`, the closing or reopening of one settlement at `/extrato/` and the person's code,
+ * the registration of the entry whose code follows `/pessoas/`, that it
  * is the business's own, the rename of the person it is, what was agreed with them or that a payment is of one of their agreements, as the form's
  * `acao` says, the payment of the document whose hash follows
  * `/documentos/`, or the business's profile, at `/perfil`. Each reads its form, refused when it is not this page's or is malformed, and only then is taken, in
@@ -176,6 +177,20 @@ function takenAt(
   if (path === "/fontes") return view.takeImport;
   if (path === searchPath || path === questionPath) {
     return (body) => answerField(body, path, store, view, reader);
+  }
+  const statement = after(path, "/extrato/");
+  if (statement !== undefined) {
+    return (body) => {
+      const form = closingOf(body, view.keys.secret);
+      return form.ok
+        ? closingAnswer(
+            store.change((records) => closed(records, statement, form.value)),
+            statement,
+            query,
+            view,
+          )
+        : form.refusal;
+    };
   }
   if (path === profilePath) {
     return (body) => {

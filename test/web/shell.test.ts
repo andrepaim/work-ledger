@@ -115,7 +115,7 @@ function screenOf(path: string): Screen {
   if (/^\/conferir([?/]|$)/.test(path)) {
     return "A conferir";
   }
-  if (/^\/pessoas([?/]|$)/.test(path)) {
+  if (/^\/(pessoas|extrato)([?/]|$)/.test(path)) {
     return "Pessoas";
   }
   if (/^\/combinados([?/]|$)/.test(path)) {
@@ -139,7 +139,7 @@ function pageLinksIn(page: string): readonly string[] {
   return [...page.matchAll(/ href="(\/[^"]*)"/g)]
     .map((match) => String(match[1]).replaceAll("&amp;", "&"))
     .filter((path) =>
-      /^\/(\?|$)|^\/(combinados|obras|documentos|conferir|pessoas)(\/|$)|^\/(combinados|dinheiro|conferir|pessoas|fontes|perfil)(\?|$)/.test(
+      /^\/(\?|$)|^\/(extrato|combinados|obras|documentos|conferir|pessoas)(\/|$)|^\/(combinados|dinheiro|conferir|pessoas|fontes|perfil)(\?|$)/.test(
         path,
       ),
     );
@@ -202,6 +202,7 @@ const unknown = [
   "/letras/nada.woff2",
   "/obras/",
   "/combinados/nada",
+  "/extrato/nada",
   "/conferir/nada",
   "/conferir/",
   "/conferir/%E0%A4%A",

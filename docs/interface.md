@@ -274,6 +274,12 @@ Since slice 30a the page uses a *Conversa* section before *Dinheiro*. Both share
   line, each with its evidence link; a line "Fecha: sim" or "Falta R$ 60,00: frete sem recibo"; and **Confirmar o acerto**,
   which marks the period closed (state only).
 
+*As built in slice 32b.* Choose *Ver extrato* on a recorded person's page to see their bank movements and totals in
+the same period. The separate *Fechamento* section shows their undated agreements, grouped by job and direction,
+each linked to the evidence behind it. *Confirmar o fechamento* saves a version of the current amounts for that
+group. *Reabrir* requires a reason and starts the next version. The earlier figures stay available in *Versões
+confirmadas*. A warning appears if the current amounts or allocations differ from those last confirmed.
+
 ### 6.4 Combinados (`#combinados`) and one combinado
 
 *As built so far (slice 32a).* The navigation keeps *Combinados* (`/combinados`) beside the profile's word for jobs

@@ -254,9 +254,8 @@ export function recordObligation(ledger: Ledger, obligation: Obligation): Outcom
  * Takes out the obligation recorded as `obligation`, as undoing the decision that recorded it does. Refused when the
  * ledger holds no obligation of its id; when the one it holds is no longer exactly `obligation`; or when an allocation
  * names it, in force or withdrawn, since the ledger keeps every allocation ever made as its history, naming the first.
- * An allocation is the one record of the ledger that names an obligation: a refund names a payment. A closed settlement
- * names the obligations it closed over, but settlements are kept beside the ledger, not in it, and nothing records one
- * yet; one that closed over an obligation with no allocation would not stop it from being taken out.
+ * An allocation is the one record of the ledger that names an obligation: a refund names a payment. The proposal that recorded an
+ * obligation checks for closed settlement lines before taking it out, as settlements live beside the ledger.
  */
 export function removeObligation(ledger: Ledger, obligation: Obligation): Outcome<Ledger, Refusal> {
   const kept = ledger.obligations.find((each) => each.id === obligation.id);
@@ -412,8 +411,8 @@ export function withdraw(ledger: Ledger, allocationId: string): Outcome<Ledger, 
  * `withdraw`, which keeps it in the record for good. Refused when the ledger holds no allocation of its id; when the one
  * it holds is no longer exactly `allocation`, its payment, its obligation or its amount being another; and when it was
  * withdrawn, since a withdrawal is the one record of the ledger that names an allocation and the ledger's history of
- * it. A closed settlement names the allocations it closed with, but settlements are kept beside the ledger, not in it,
- * and nothing records one yet, so they are not looked at.
+ * it. The proposal that made an allocation checks for closed settlement lines before taking it out, as settlements
+ * live beside the ledger.
  */
 export function removeAllocation(ledger: Ledger, allocation: Allocation): Outcome<Ledger, Refusal> {
   const kept = ledger.allocations.find((each) => each.id === allocation.id);

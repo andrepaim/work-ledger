@@ -1,4 +1,4 @@
-import { type Allocation, activeAllocations, type Ledger } from "./ledger.ts";
+import { type Allocation, activeAllocations, type Ledger, type Obligation } from "./ledger.ts";
 import type { Centavos } from "./money.ts";
 import { accepted, type Outcome, refused } from "./outcome.ts";
 
@@ -85,16 +85,22 @@ export function close(
   if (outside !== undefined) {
     return refused({ reason: "not-in-job", id: outside });
   }
-  const allocations = activeAllocations(ledger);
-  const lines = ids
-    .flatMap((id) => inJob.filter((obligation) => obligation.id === id))
-    .map((obligation) => ({
-      obligation: obligation.id,
-      amount: obligation.amount,
-      allocations: allocations.filter((allocation) => allocation.obligation === obligation.id),
-    }));
+  const lines = linesOf(
+    ledger,
+    ids.flatMap((id) => inJob.filter((obligation) => obligation.id === id)),
+  );
   const revision = { number: settlement.revision, reason: settlement.reason, lines };
   return accepted({ ...settlement, state: state.value, closed: [...settlement.closed, revision] });
+}
+
+/** A statement's lines as closing it now would keep them, with only the allocations in force. */
+export function linesOf(ledger: Ledger, obligations: readonly Obligation[]): readonly Line[] {
+  const allocations = activeAllocations(ledger);
+  return obligations.map((obligation) => ({
+    obligation: obligation.id,
+    amount: obligation.amount,
+    allocations: allocations.filter((allocation) => allocation.obligation === obligation.id),
+  }));
 }
 
 /** Opens a new revision of a closed settlement, for the reason given. The closed versions stay as they were. */

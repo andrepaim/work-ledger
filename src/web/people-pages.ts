@@ -46,9 +46,10 @@ import {
   type PeopleFilter,
   peopleAddress,
   peopleFilters,
+  statementPath,
 } from "./people-query.ts";
 import { notValidLine, periodControl } from "./period-control.ts";
-import type { PeriodQuery } from "./period-query.ts";
+import { addressOf, type PeriodQuery, periodPairs } from "./period-query.ts";
 import { daysTold } from "./reimbursements.ts";
 import { undoForm } from "./review-page.ts";
 import { proposalCode, reviewAddress } from "./review-query.ts";
@@ -326,7 +327,7 @@ function pageOf(records: Records, entry: Someone, waiting: readonly Waiting[], s
       `${balanceFigure(entryBalance(records.ledger, entry))}</div>` +
       `${alert}${registerForm(records, entry, asking, shown)}${renameForm(entry, shown)}` +
       `${appearing(entry)}${agreementsOf(records, entry, shown)}${periodParts(records, entry, shown.query)}` +
-      `${documentsPart(records, entry)}`,
+      `${statementLink(entry, shown.query)}${documentsPart(records, entry)}`,
   };
 }
 
@@ -603,4 +604,8 @@ function tintOf(name: string): string {
 /** A count with the word that agrees with it. */
 function counted(count: number, one: string, many: string): string {
   return `${count} ${count === 1 ? one : many}`;
+}
+function statementLink(entry: Someone, query: PeriodQuery): string {
+  if (entry.as !== "person" || isOwnEntry(entry)) return "";
+  return `<p class="after"><a class="btn" href="${escapeHtml(addressOf(statementPath(entry), periodPairs(query)))}">Ver extrato</a></p>`;
 }

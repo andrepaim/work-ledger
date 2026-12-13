@@ -423,6 +423,17 @@ h1:has(+ .deal-about) { overflow-wrap: anywhere; }
 :is(.deals, .deal-state) progress::-moz-progress-bar { background: var(--accent); }
 .deal-state { display: flex; align-items: center; gap: 12px; margin: 16px 0 24px; color: var(--ink-2); font-size: 14px; }
 .deal-state progress { flex: 1; margin: 0; }
+.closing { display: grid; gap: 12px; overflow-wrap: anywhere; }
+.closing h3, .closing h4, .closing ul, .closing .line, .closing .note { margin: 0; }
+.closing h3 { color: var(--ink); font-size: 16px; }
+.closing ul { display: grid; padding: 0; list-style: none; font-size: 14px; }
+.closing li { padding: 10px 0; border-top: 1px solid var(--rule); }
+.closing .line { color: var(--ink); font-weight: 500; }
+.closing form { display: flex; align-items: end; flex-wrap: wrap; gap: 12px; }
+.closing label { display: grid; gap: 6px; min-width: 0; flex: 1 1 240px; }
+.closing .input { min-width: 0; }
+.closing summary { cursor: pointer; color: var(--accent); }
+.closing h4 { margin: 16px 0 8px; }
 .deal-payments .settled-lines { gap: 8px; font-size: 14px; }
 @media (max-width: 1099px) {
   table.deals, table.deals tbody { display: block; }

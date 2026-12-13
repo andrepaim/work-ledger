@@ -112,7 +112,7 @@ async function everyPage(fetched: Fetch = get): Promise<ReadonlyMap<string, stri
       pages.set(path, body);
       waiting.push(
         ...addressesIn(body).filter((each) =>
-          /^\/(combinados|obras|documentos|dinheiro|conferir|pessoas)|^\/(\?|$)/.test(each),
+          /^\/(extrato|combinados|obras|documentos|dinheiro|conferir|pessoas)|^\/(\?|$)/.test(each),
         ),
       );
     }

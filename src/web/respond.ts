@@ -44,6 +44,7 @@ import {
 } from "./review-query.ts";
 import { type Frame, type Page, questionPath, searchPath, shell } from "./shell.ts";
 import { sourcesPage } from "./sources.ts";
+import { statementPage } from "./statement-page.ts";
 import { stylesheet } from "./stylesheet.ts";
 
 /** A request: its method, its path and its query, `?periodo=mes` or empty, as the address writes them. */
@@ -141,6 +142,11 @@ function detailAnswer(records: Records, view: View, frame: Frame, request: Reque
       frame,
       sourcesPage(records, view.today, request.query, view.takeImport === undefined ? undefined : view.keys.secret),
     );
+  const statement = after(path, "/extrato/");
+  if (statement !== undefined) {
+    const content = statementPage(records, statement, periodQueryOf(request.query, view.today, "total"), view.keys);
+    return content === undefined ? notFound(frame) : page(frame, content);
+  }
   if (path === "/combinados") {
     return page(
       frame,
