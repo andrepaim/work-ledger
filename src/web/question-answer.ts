@@ -78,13 +78,21 @@ function moved(records: Records, { entry, period, job, label, openPerson }: Answ
   return `<h2>${label}</h2>${source}${figures(amounts, "h3")}${warn}${table}<p>${openPerson ?? link(path, "Abrir em Dinheiro")}</p>`;
 }
 
-/** The ledger does not yet record due dates. Never substitute a payment or import date. */
+/** Periods filter the maturity of a current balance. Payments and imports never stand in for a due date. */
 function outstanding(records: Records, { what, entry, job, period, label, openPerson }: Answer): string {
-  if (period !== undefined)
+  const obligations = records.ledger.obligations.filter((o) => job === undefined || o.job === job);
+  const dated = obligations.filter((o) => o.plan !== undefined);
+  if (period !== undefined && dated.length === 0)
     return '<p class="sheet empty">Sem datas de vencimento nos registros. Escolha Total para ver o que está em aberto.</p>';
-  const ledger = records.ledger;
-  const scoped =
-    job === undefined ? ledger : { ...ledger, obligations: ledger.obligations.filter((each) => each.job === job) };
+  const scope =
+    period === undefined
+      ? obligations
+      : dated.filter(({ plan }) => plan && plan.due >= period.from && plan.due <= period.to);
+  const scoped = { ...records.ledger, obligations: scope };
+  const note =
+    period === undefined
+      ? ""
+      : '<p class="note">Saldos atuais com vencimento no período. Os combinados sem data ficam de fora.</p>';
   const people = entry === undefined ? records.people : entry.as === "person" ? [entry.person] : [];
   const each = balances(scoped, people);
   const side = what === "receber" ? "toReceive" : "toPay";
@@ -98,7 +106,7 @@ function outstanding(records: Records, { what, entry, job, period, label, openPe
   const list =
     rows.length === 0 ? '<p class="sheet empty">Nada em aberto.</p>' : `<ul class="sheet rows">${rows.join("")}</ul>`;
   const next = openPerson ?? link(peopleAddress("balance"), "Ver saldos em Pessoas");
-  return `<section class="sheet"><h2>${label}</h2><p class="figure">${amount(total)}</p></section>${list}<p>${next}</p>`;
+  return `<section class="sheet"><h2>${label}</h2><p class="figure">${amount(total)}</p></section>${note}${list}<p>${next}</p>`;
 }
 
 /** Quote the current messages in full, grouping by conversation without revealing any source id. */

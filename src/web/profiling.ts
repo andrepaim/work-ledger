@@ -92,8 +92,11 @@ export function profilingAnswer(outcome: Outcome<Records, NotSaved>, view: View)
 }
 
 function preferences(form: URLSearchParams): Outcome<Profiling, Response> {
-  const client = wordOf(form.get("cliente") ?? "");
-  const closing = wordOf(form.get("fechamento") ?? "");
+  const rawClient = form.get("cliente");
+  const rawClosing = form.get("fechamento");
+  if (rawClient === null || rawClosing === null) return refused(malformed);
+  const client = wordOf(rawClient);
+  const closing = wordOf(rawClosing);
   const rhythm = form.get("ritmo");
   if (!client || !closing || rhythm === null || !Object.hasOwn(rhythms, rhythm)) return refused(malformed);
   const on = (name: string) => form.get(name) === "sim";

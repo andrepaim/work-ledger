@@ -114,6 +114,28 @@ describe("accept-answer-money: computed answers use the same bank movements and 
     expect(answer("Quem me deve?", example(), { job: "suite" })).toContain("Obra Banho &amp; suíte");
     expect(answer("Quanto devo a Lia?")).toContain("Nada em aberto.");
   });
+  it("answers by the agreed day, including both boundary days, and labels the missing dates", () => {
+    const recorded = example();
+    const dates = ["2026-01-01", "2026-01-31", "2026-02-01", "2025-12-31"];
+    const obligations = recorded.ledger.obligations.map((o, i) => ({
+      ...o,
+      plan: { shape: "single" as const, due: String(dates[i]), group: o.id, part: 1, count: 1 },
+    }));
+    const dated = { ...recorded, ledger: { ...recorded.ledger, obligations } };
+    const q = "Quem não pagou janeiro?";
+    const page = answer(q, dated);
+    expect(page).toContain(amountOf("R$ 85,00"));
+    expect(page).not.toContain(amountOf("R$ 20,00"));
+    expect(page).toContain("Saldos atuais com vencimento no período.");
+    expect(answer(q, dated, { what: "pagar" })).toContain("Nada em aberto.");
+    expect(answer(q, dated, { job: "kitchen" })).toContain(amountOf("R$ 80,00"));
+    const mixed = answer(q, {
+      ...dated,
+      ledger: { ...dated.ledger, obligations: [...obligations, owed("undated", 55, { creditor: ownSide })] },
+    });
+    expect(mixed).toContain("Os combinados sem data ficam de fora.");
+    expect(mixed).toContain(amountOf("R$ 85,00"));
+  });
   it("never uses transaction dates in place of missing due dates", () => {
     const page = answer("Quem não pagou janeiro?");
     expect(page).toContain("Sem datas de vencimento nos registros. Escolha Total para ver o que está em aberto.");

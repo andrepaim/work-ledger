@@ -7,11 +7,11 @@ import { accepted } from "../core/support.ts";
 import { bankOf, invented } from "./money-support.ts";
 import { gravel, holding, keys, mainOf, withoutIcons } from "./support.ts";
 
-async function sources(records: Records) {
+async function sources(records: Records, query = "") {
   const result = await respond(
     records,
     { today: "2026-01-13", business: undefined, keys, file: holding({}) },
-    { path: "/fontes", query: "", method: "GET" },
+    { path: "/fontes", query, method: "GET" },
   );
   expect(result.status).toBe(200);
   expect(result.body).toContain("<title>Fontes · Work Ledger</title>");
@@ -21,6 +21,7 @@ async function sources(records: Records) {
 describe("accept-sources-page: source coverage and import history are visible without revealing raw identifiers", () => {
   it("explains the two read-only sources, AI disclosure and first import when nothing has been read", async () => {
     const page = await sources(emptyRecords);
+    expect(await sources(emptyRecords, "?resultado=ok")).toBe(page);
     expect(page).toContain('<div class="head"><h1>Fontes</h1></div><div class="stack source-page"><div class="cols">');
     expect(page).toContain("<h2>Como atualizar</h2>");
     expect(page).toContain('</section></div><p class="sheet empty">Nenhuma importação registrada.</p></div></main>');
