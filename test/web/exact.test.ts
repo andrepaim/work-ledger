@@ -106,7 +106,7 @@ describe("accept-exact-payments: only unique matches in the same job can be conf
       });
     const home = await read("");
     expect(home).toContain("2 pagamentos batem exatamente");
-    expect(home).toContain("2 decisões esperam por você.");
+    expect(home).toContain('<p class="lead-line">2 decisões esperam por você.</p>');
     expect(home).toContain('href="/conferir?tipo=pagamentos"');
     const page = await read("conferir");
     expect(page).toContain('class="exact sheet"');

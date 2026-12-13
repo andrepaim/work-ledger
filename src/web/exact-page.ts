@@ -6,7 +6,7 @@ import { paymentLine, terms } from "./agreements.ts";
 import { type FormKeys, hiddenField, requestFields } from "./form-fields.ts";
 import { escapeHtml } from "./markup.ts";
 
-export const exactPath = "/conferir/exatos";
+export const exactPath = () => "/conferir/exatos";
 
 export function stamp(matches: readonly Match[]): string {
   return addressCode(JSON.stringify(matches));
@@ -27,7 +27,7 @@ export function exactBanner(records: Records, matches: readonly Match[], keys: F
   return (
     '<section class="exact sheet">' +
     `<h2>${exactTitle(lines.length)}</h2><details><summary>Ver um por um</summary><ol>${lines.join("")}</ol></details>` +
-    `<form method="post" action="${exactPath}">` +
+    `<form method="post" action="${exactPath()}">` +
     requestFields(keys) +
     hiddenField("lote", stamp(matches)) +
     `<button class="btn primary">${lines.length === 1 ? "Confirmar pagamento" : `Confirmar os ${lines.length}`}</button></form></section>`

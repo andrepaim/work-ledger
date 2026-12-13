@@ -178,7 +178,7 @@ function takenAt(
   view: View,
   reader: ServeOptions["questionReader"],
 ): ((body: Uint8Array) => Response | Promise<Response>) | undefined {
-  if (path === exactPath) return (body) => confirmExact(store, body, view.keys.secret, at);
+  if (path === exactPath()) return (body) => confirmExact(store, body, view.keys.secret, at);
   const pack = after(path, "/combinados/");
   if (pack !== undefined) return (body) => takeUse(store, body, view.keys.secret, view.today, pack);
   if (path === "/combinados") return (body) => takePlan(store, body, view.keys.secret, at);
