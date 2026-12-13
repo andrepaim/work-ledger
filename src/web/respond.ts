@@ -110,7 +110,7 @@ export async function respond(records: Records, view: View, request: Request): P
     case "/agenda":
       return frame.agenda ? page(frame, agendaPage(records, view.today, request.query, view.agenda)) : notFound(frame);
     case questionPath:
-      return page(frame, questionPage(records, "", view.today, undefined, false, undefined));
+      return page(frame, questionPage(records, "", view.today, undefined));
     case searchPath:
       return page(frame, searchPage(records, ""));
   }

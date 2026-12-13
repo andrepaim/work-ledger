@@ -148,8 +148,8 @@ export function questionPage(
   text: string,
   today: string,
   filters: Question | undefined,
-  byCode: boolean,
-  secret: string | undefined,
+  byCode = false,
+  secret?: string,
 ): Page {
   const heading = text === "" ? "Perguntar" : `“${escapeHtml(text)}”`;
   const result = filters === undefined ? examples(text) : interpretation(records, text, today, filters, byCode);

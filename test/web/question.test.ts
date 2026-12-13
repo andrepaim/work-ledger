@@ -42,7 +42,7 @@ function example(): Records {
   };
 }
 
-function answer(text: string, records = example(), edits?: Partial<Question>, byCode = false) {
+function answer(text: string, records = example(), edits?: Partial<Question>, byCode?: boolean) {
   const q = readLocally(text);
   const filters = q === undefined ? undefined : { ...q, ...edits };
   return questionPage(records, text, today, filters, byCode, undefined).content;
@@ -238,6 +238,10 @@ describe("accept-ask-here: only an explicit authenticated reading can leave this
     expect(buttons).toHaveLength(4);
     for (const [, term] of buttons)
       expect(await (await post({ termo: String(term) })).text()).toContain("Entendi assim");
+    const named = await (await post({ termo: "Quanto a Marina pagou hoje?" })).text();
+    expect(named).toContain("Recebido · Marina &amp; Cia · 10/01/2026");
+    expect(named).toContain(amountOf("R$ 100,00"));
+    expect(named).not.toContain("Ler com ChatGPT");
     const failed = await (await post({ termo: " <dúvida> " })).text();
     expect(failed).toContain("<h1>“&lt;dúvida&gt;”</h1>");
     expect(failed).toContain("Não consegui ler essa pergunta.");
