@@ -22,9 +22,8 @@ function valid({ shape, count, people, due }: Schedule): boolean {
 export function planAgreement(books: Books, schedule: Schedule): Outcome<Books, "terms" | "conflict"> {
   if (!valid(schedule)) return refused("terms");
   const { shape, people, request, amount, count, due } = schedule;
-  const { multiple, parts, shares } = division(schedule);
-  if (amount < shares || !Number.isSafeInteger(shape === "recurring" ? amount * parts : amount))
-    return refused("terms");
+  const { multiple, parts, shares, total } = division(schedule);
+  if (amount < shares || !Number.isSafeInteger(total)) return refused("terms");
   let next = books;
   for (let index = 0; index < parts; index++) {
     const part = index + 1;
@@ -45,8 +44,13 @@ export function planAgreement(books: Books, schedule: Schedule): Outcome<Books, 
   return accepted(next);
 }
 
-function division({ shape, count }: Schedule) {
+function division({ shape, count, amount }: Schedule) {
   const multiple = shape === "staged" || shape === "recurring";
   const parts = multiple || shape === "pool" ? count : 1;
-  return { multiple, parts, shares: shape === "recurring" ? 1 : parts };
+  return {
+    multiple,
+    parts,
+    total: shape === "recurring" ? amount * parts : amount,
+    shares: shape === "recurring" ? 1 : parts,
+  };
 }

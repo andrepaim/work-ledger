@@ -232,6 +232,7 @@ describe("accept-shell-on-every-page: every page carries the navigation, marks i
           "/perfil",
           "/combinados",
           "/combinados?lado=pagar",
+          "/combinados?novo=1",
           "/obras",
           `/obras/${codeOf("Reforma da cozinha")}`,
           `/obras/${codeOf("cozinha")}`,

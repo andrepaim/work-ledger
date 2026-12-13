@@ -316,3 +316,4 @@ fails when a claim has no test or a test cites an identifier that is not listed 
 ## Agreement plans
 
 - A plan creates individual obligations payable through the usual allocation process. Monthly charges keep the original day when possible. Stages and shared prices conserve every centavo. A duplicate request is harmless and a refusal leaves every part unapplied. {#accept-agreement-plans}
+- The new agreement page shows every agreement shape, with action links for disabled choices. It accepts an enabled shape, direction, named parties, date and price only through a local form and lists each charge with its maturity. {#accept-planning-page}

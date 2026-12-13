@@ -470,6 +470,7 @@ async function agree(
     "/pessoas",
     "/combinados",
     "/combinados?lado=pagar",
+    "/combinados?novo=1",
     ...agreements,
     ...jobsAfter,
   ]) {
@@ -661,6 +662,7 @@ const paths = [
 /** The names and values of a query the application defines. */
 const parameters = [
   "lado=pagar",
+  "novo=1",
   "tipo=(?:itens|pagamentos|pedidos|pessoas|religar|outras|decididas)",
   `feito=(?:${hex32}|registrada|nome|combinado|ligado|dinheiro|sou-eu)`,
   "mostrar=(?:registradas|conversa|documentos|banco|saldo)",

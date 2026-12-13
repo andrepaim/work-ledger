@@ -28,6 +28,7 @@ import { pairCoded, pairsOf, waitingOf } from "./pairs.ts";
 import { entryPage, peoplePage } from "./people-pages.ts";
 import { entryDoneOf, ownedDoneOf, peopleFilterOf } from "./people-query.ts";
 import { periodQueryOf } from "./period-query.ts";
+import { newPlan } from "./plan-page.ts";
 import { profilePage, profilePath, savedOf } from "./profile-page.ts";
 import { questionPage } from "./question-page.ts";
 import { reimbursementCoded, reimbursementsOf } from "./reimbursements.ts";
@@ -141,11 +142,16 @@ function detailAnswer(records: Records, view: View, frame: Frame, request: Reque
       sourcesPage(records, view.today, request.query, view.takeImport === undefined ? undefined : view.keys.secret),
     );
   if (path === "/combinados") {
-    return page(frame, agreementList(records, request.query));
+    return page(
+      frame,
+      new URLSearchParams(request.query).get("novo") === "1"
+        ? newPlan(records, view.keys, view.today)
+        : agreementList(records, request.query, view.today),
+    );
   }
   const agreement = after(path, "/combinados/");
   if (agreement !== undefined) {
-    const content = agreementPage(records, agreement);
+    const content = agreementPage(records, agreement, view.today);
     return content === undefined ? notFound(frame) : page(frame, content);
   }
   if (path === profilePath) {

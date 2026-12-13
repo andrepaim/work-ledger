@@ -1,7 +1,7 @@
 import { agreementOf, settlementOf } from "../core/agreements.ts";
 import { type Appearances, appearancesOf } from "../core/appearances.ts";
 import { cashOf } from "../core/cash.ts";
-import { dayIn, jobTimeZone } from "../core/days.ts";
+import { jobTimeZone } from "../core/days.ts";
 import {
   appearancesIn,
   documentRoles,

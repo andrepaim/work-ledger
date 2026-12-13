@@ -15,6 +15,7 @@ import { type Importer, type TakeImport, takeImports } from "./import-form.ts";
 import { bodyLimit, formFrom, malformed, refusedUnread, tooLarge } from "./own-form.ts";
 import { owned, owningAnswer } from "./owning.ts";
 import { paid, payingOf, paymentAnswer, paymentAt } from "./payment.ts";
+import { takePlan } from "./planning.ts";
 import { profilePath } from "./profile-page.ts";
 import { profilingAnswer, profilingOf, saved } from "./profiling.ts";
 import { chosen, questionPage } from "./question-page.ts";
@@ -171,6 +172,7 @@ function takenAt(
   view: View,
   reader: ServeOptions["questionReader"],
 ): ((body: Uint8Array) => Response | Promise<Response>) | undefined {
+  if (path === "/combinados") return (body) => takePlan(store, body, view.keys.secret, at);
   if (path === "/fontes") return view.takeImport;
   if (path === searchPath || path === questionPath) {
     return (body) => answerField(body, path, store, view, reader);

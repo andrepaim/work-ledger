@@ -1,0 +1,66 @@
+import { ownSide } from "../core/ledger.ts";
+import { accepted, type Outcome, refused } from "../core/outcome.ts";
+import { planAgreement } from "../core/plans.ts";
+import { defaults } from "../core/profile.ts";
+import type { Records } from "../store/rows.ts";
+import type { Store } from "../store/store.ts";
+import { coded } from "./address-code.ts";
+import { amountOf, jobOf } from "./correction-fields.ts";
+import { formFrom, malformed, requestIdOf, seeOther } from "./own-form.ts";
+import type { Response } from "./respond.ts";
+
+export function takePlan(store: Store, body: Uint8Array, secret: string, at: string): Response {
+  const form = formFrom(body, secret);
+  if (!form.ok) return form.refusal;
+  const side = form.value.get("lado");
+  if (side !== "pagar" && side !== "receber") return malformed;
+  const result = store.change((records) => planned(records, form.value, at, side === "pagar"));
+  return result.ok ? seeOther(side === "pagar" ? "/combinados?lado=pagar" : "/combinados") : result.refusal;
+}
+
+function planned(records: Records, form: URLSearchParams, at: string, out: boolean): Outcome<Records, Response> {
+  const request = requestIdOf(form);
+  const shape = (records.profile.settings ?? defaults).shapes.find((s) => s === form.get("forma"));
+  const rawJob = form.get("obra");
+  const rawAmount = form.get("valor");
+  const due = form.get("data");
+  if (!shape || !request || rawJob === null || rawAmount === null || due === null) return refused(malformed);
+  const job = jobOf(rawJob);
+  const amount = amountOf(rawAmount);
+  if (!job.ok || !amount.ok) return refused(malformed);
+  const people = [];
+  for (const code of form.getAll("pessoa")) {
+    const person = coded(records.people, code, (p) => p.id);
+    if (!person || person.id === ownSide) return refused(malformed);
+    people.push(person);
+  }
+  const count = numberOf(shape, people.length, form);
+  const result = planAgreement(records, {
+    shape,
+    people,
+    count,
+    due,
+    request,
+    author: "owner",
+    at,
+    payer: out ? "own-side" : "person",
+    job: job.value,
+    amount: amount.value,
+  });
+  if (result.ok) return accepted({ ...records, ...result.value });
+  return refused(
+    result.refusal === "terms"
+      ? malformed
+      : {
+          status: 409,
+          type: "text/plain; charset=utf-8",
+          body: "O combinado mudou. Confira os dados antes de tentar de novo.",
+        },
+  );
+}
+
+function numberOf(shape: string, people: number, form: URLSearchParams) {
+  if (shape === "pool") return people;
+  if (shape === "single" || shape === "tab") return 1;
+  return Number(form.get("quantidade"));
+}

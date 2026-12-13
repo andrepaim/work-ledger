@@ -178,6 +178,7 @@ describe("accept-nothing-from-outside: a page asks no other machine for anything
           "/?periodo=outro",
           "/combinados",
           "/combinados?lado=pagar",
+          "/combinados?novo=1",
           "/obras",
           `/obras/${codeOf("Reforma da cozinha")}`,
           `/obras/${codeOf("cozinha")}`,

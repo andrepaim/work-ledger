@@ -18,7 +18,7 @@ const kitchen = `/obras/${codeOf("cozinha")}`;
 const value = (n: string) => `<span class="amt"><span class="cur">R$ </span>${n}</span>`;
 const tag = '<span class="tag">Único</span>';
 const head =
-  '<div class="head"><h1>Combinados</h1><a class="btn primary" href="/pessoas">Novo combinado</a></div>' +
+  '<div class="head"><h1>Combinados</h1><a class="btn primary" href="/combinados?novo=1">Novo combinado</a></div>' +
   '<p class="lead">Tudo o que foi combinado com clientes e fornecedores.</p>';
 const chips = (incoming: number, outgoing: number, out = false) =>
   '<div class="chips" role="group" aria-label="Filtrar combinados">' +
