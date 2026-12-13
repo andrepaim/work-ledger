@@ -220,13 +220,26 @@ function startOf(midnight: number, zone: string): number {
   return earlier + offsetAt(zone, earlier) === midnight ? earlier : Math.max(before, after);
 }
 
+// Building a format costs far more than using one, and a page converts many dates: each zone's is built once.
+const offsetFormats = new Map<string, Intl.DateTimeFormat>();
+
+/** The format that writes the offset of `zone` from UTC, as `GMT-03:00`. */
+function offsetFormatOf(zone: string): Intl.DateTimeFormat {
+  return (
+    offsetFormats.get(zone) ??
+    (offsetFormats
+      .set(zone, new Intl.DateTimeFormat("en-US", { timeZone: zone, timeZoneName: "longOffset" }))
+      .get(zone) as Intl.DateTimeFormat)
+  );
+}
+
 /**
  * How far the wall clock of `zone` is ahead of UTC at the instant `time`, in milliseconds, by the zone's own rules:
  * minus three hours in São Paulo now, minus two in its summer time of 2018, minus 3:06:28 in its local mean time of
  * 1900. `Intl` writes it as `GMT`, or as `GMT` and the offset: `GMT-03:00`, `GMT+05:30`, `GMT-03:06:28`.
  */
 function offsetAt(zone: string, time: number): number {
-  const parts = new Intl.DateTimeFormat("en-US", { timeZone: zone, timeZoneName: "longOffset" }).formatToParts(time);
+  const parts = offsetFormatOf(zone).formatToParts(time);
   // A format asked for the name of its time zone always holds one.
   const written = (parts.find((part) => part.type === "timeZoneName") as Intl.DateTimeFormatPart).value;
   const [hours = 0, minutes = 0, seconds = 0] = written.slice(4).split(":").map(Number);

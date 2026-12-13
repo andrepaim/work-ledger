@@ -70,10 +70,22 @@ export function writtenAtUtc(instant: string): string | undefined {
   return written.length === 24 && isDay(dayIn(written, jobTimeZone)) ? written : undefined;
 }
 
+// Building a format costs far more than using one, and a page writes many times: each zone's is built once.
+const timeFormats = new Map<string, Intl.DateTimeFormat>();
+
+/** The format that writes the time of day in `zone`, as `12:05`. */
+function timeFormatOf(zone: string): Intl.DateTimeFormat {
+  return (
+    timeFormats.get(zone) ??
+    (timeFormats
+      .set(zone, new Intl.DateTimeFormat("pt-BR", { timeZone: zone, hour: "2-digit", minute: "2-digit" }))
+      .get(zone) as Intl.DateTimeFormat)
+  );
+}
+
 /** The time of an instant as a source or the clock writes it, in the job's time zone: `12:05`. */
 export function formatTime(instant: string): string {
-  const time = new Intl.DateTimeFormat("pt-BR", { timeZone: jobTimeZone, hour: "2-digit", minute: "2-digit" });
-  return time.format(new Date(instant));
+  return timeFormatOf(jobTimeZone).format(new Date(instant));
 }
 
 /**

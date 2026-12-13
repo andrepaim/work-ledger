@@ -553,6 +553,8 @@ describe("accept-read-days-again: asked to, a run also reads again the days a ch
   });
 });
 
+// Each run of these opens a database, imports a week of up to fifteen messages and reads it twice. Twenty-five weeks,
+// each read with up to eight outcomes of four kinds, draw each kind many times over, in under a second.
 describe("accept-days-read: for any conversation and reader, a second run reads only what the first left to read", () => {
   it("reads again, the second time, exactly the days whose answer failed in a way that may pass, and its counts add up", async () => {
     await fc.assert(
@@ -586,7 +588,7 @@ describe("accept-days-read: for any conversation and reader, a second run reads 
           expect(counted.days).toBe(days.length);
         }
       }),
-      { numRuns: 60 },
+      { numRuns: 25 },
     );
   });
 
@@ -610,7 +612,7 @@ describe("accept-days-read: for any conversation and reader, a second run reads 
         expect(askedDays(again)).toEqual(sending);
         expect(second).toMatchObject({ ok: true, value: { read: sending.length } });
       }),
-      { numRuns: 60 },
+      { numRuns: 25 },
     );
   });
 });

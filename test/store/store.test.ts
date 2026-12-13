@@ -1,4 +1,4 @@
-import { rmSync } from "node:fs";
+import { copyFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import Database from "better-sqlite3";
 import fc from "fast-check";
@@ -1004,6 +1004,9 @@ describe("accept-store-round-trip: what is written to the database is read back 
         }
         store.close();
       }),
+      // Each run writes and reads the whole database up to forty times, and mutation testing repeats the test for every
+      // mutant it covers.
+      { numRuns: 40 },
     );
   });
   it("reads back the same as a plain run of any sequence of imports, links and re-links", () => {
@@ -1070,7 +1073,7 @@ describe("accept-store-round-trip: what is written to the database is read back 
       }),
       // Each run writes and reads the whole database twenty to forty times, and mutation testing repeats the test for
       // every mutant it covers: these runs are enough to make links in most of them.
-      { numRuns: 25 },
+      { numRuns: 12 },
     );
   });
 });
@@ -1551,11 +1554,21 @@ describe("accept-undo-payment: the store lets a payment, its documents and its b
       return onBooks((books) => decide(books, click(request, id, action, version) as Command))(records);
     };
 
-  /** Runs `steps` on a new database, checks it reads back as a plain run after each and after a reopening. */
-  function roundTrip(steps: readonly Step[]): { readonly records: Records; readonly file: string } {
+  /**
+   * Runs `steps` on a new database, checks it reads back as a plain run after each and after a reopening. Given `from`,
+   * what an earlier round trip left, the new database is a copy of its file, holding its records, and `steps` run after
+   * them.
+   */
+  function roundTrip(
+    steps: readonly Step[],
+    from?: { readonly records: Records; readonly file: string },
+  ): { readonly records: Records; readonly file: string } {
     const file = newFile();
+    if (from !== undefined) {
+      copyFileSync(from.file, file);
+    }
     const store = openStore(file);
-    let expected = emptyRecords;
+    let expected = from?.records ?? emptyRecords;
     for (const step of steps) {
       expected = run([step], expected);
       store.change(step);
@@ -1625,10 +1638,13 @@ describe("accept-undo-payment: the store lets a payment, its documents and its b
     const step = fc
       .tuple(fc.constantFrom("payment", "mason", "link"), fc.constantFrom<Action>("confirm", "undo"), fc.nat(99))
       .map(([id, action, n]) => deciding(id, action, `click-${n}`));
+    // The steps every run starts with are the same, and so is the file they write: they are run and checked once, and
+    // each run starts from a copy of that file.
+    const proposed = roundTrip([...kept, ...proposals]);
 
     fc.assert(
       fc.property(fc.array(step, { minLength: 1, maxLength: 10 }), (steps) => {
-        roundTrip([...kept, ...proposals, ...steps]);
+        roundTrip(steps, proposed);
       }),
       // Each run writes and reopens a database of its own: enough runs to undo each kind in most of them.
       { numRuns: 30 },

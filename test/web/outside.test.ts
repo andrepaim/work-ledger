@@ -89,11 +89,14 @@ function get(address: string, ...fonts: [Fonts | undefined] | []): Promise<Respo
   return respond(everything(), view, { method: "GET", path, query });
 }
 
+/** The answer to a GET of an address, the fonts given. */
+type Fetch = (address: string) => Promise<Response>;
+
 /**
  * Every page there is, by its address: the pages a link of a page leads to, from Hoje, from one not found and from Hoje
  * and the money page of two days, in order and not.
  */
-async function everyPage(): Promise<ReadonlyMap<string, string>> {
+async function everyPage(fetched: Fetch = get): Promise<ReadonlyMap<string, string>> {
   const pages = new Map<string, string>();
   const waiting = [
     "/",
@@ -105,7 +108,7 @@ async function everyPage(): Promise<ReadonlyMap<string, string>> {
   ];
   for (let path = waiting.shift(); path !== undefined; path = waiting.shift()) {
     if (!pages.has(path)) {
-      const body = String((await get(path)).body);
+      const body = String((await fetched(path)).body);
       pages.set(path, body);
       waiting.push(
         ...addressesIn(body).filter((each) => /^\/(obras|documentos|dinheiro|conferir|pessoas)|^\/(\?|$)/.test(each)),
@@ -133,12 +136,26 @@ const ownAddress = (address: string) => /^\/(?!\/)/.test(address) || /^#[a-z]+$/
 const fontPath = (name: string) => `/letras/${name}.woff2`;
 
 /**
- * Checks that `address`, written in `page`, answers: a path with 200, and a place, in `page` or in the page of the path
- * before it, with an element that has its id.
+ * `get`, answering each address once: the same records, files and fonts give the same answer to the same path and
+ * query, and the pages link to the same few addresses, the navigation's among them, again and again.
  */
-async function expectAnswered(address: string, page: string): Promise<void> {
+function once(): Fetch {
+  const answers = new Map<string, Promise<Response>>();
+  return (address) => {
+    const asked = String(address.split("#")[0]);
+    const answer = answers.get(asked) ?? get(asked);
+    answers.set(asked, answer);
+    return answer;
+  };
+}
+
+/**
+ * Checks that `address`, written in `page`, answers, as `fetched` gives it: a path with 200, and a place, in `page` or
+ * in the page of the path before it, with an element that has its id.
+ */
+async function expectAnswered(address: string, page: string, fetched: Fetch): Promise<void> {
   const [, place] = address.split("#");
-  const answer = address.startsWith("#") ? undefined : await get(address);
+  const answer = address.startsWith("#") ? undefined : await fetched(address);
   expect([address, answer?.status ?? 200]).toEqual([address, 200]);
   if (place !== undefined) {
     const target = answer === undefined ? page : String(answer.body);
@@ -150,7 +167,8 @@ describe("accept-nothing-from-outside: a page asks no other machine for anything
   it(
     "gives only the application's own addresses in every page, and each of them answers",
     async () => {
-      const pages = await everyPage();
+      const fetched = once();
+      const pages = await everyPage(fetched);
 
       expect([...pages.keys()]).toEqual(
         expect.arrayContaining([
@@ -187,7 +205,7 @@ describe("accept-nothing-from-outside: a page asks no other machine for anything
       for (const [path, page] of pages) {
         for (const address of addressesIn(page)) {
           expect([path, ownAddress(address)]).toEqual([path, true]);
-          await expectAnswered(address, page);
+          await expectAnswered(address, page, fetched);
         }
       }
     },

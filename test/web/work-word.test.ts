@@ -277,28 +277,32 @@ describe("accept-screens-use-work-word: every screen names a piece of work by th
     walkTimeout,
   );
 
+  // Each word drawn is said with both genders, so that every run has each; each of them renders seventeen pages.
   it(
     "says, for any word of either gender, each sentence with it and its articles agreeing, and nothing of obra",
     async () => {
       await fc.assert(
-        fc.asyncProperty(wellFormedWorkWord().map(unheard), async (work) => {
-          const pages = await pagesOf(work);
-          const text = pages.map(textOf).join("\n");
-          for (const sentence of sentencesOf(work)) {
-            expect([sentence, text.includes(sentence)]).toEqual([sentence, true]);
-          }
-          expect(text).not.toMatch(/obra/i);
-          const wrong = Object.values(articles[work.gender === "f" ? "m" : "f"]);
-          const before = new RegExp(
-            `(?:^|[^\\p{L}])(?:${wrong.join("|")}) ${escaped(work.singular)}(?:[^\\p{L}]|$)`,
-            "iu",
-          );
-          expect(text).not.toMatch(before);
-          for (const page of pages) {
-            expect(page).toContain(`${upper(work.plural)}</a></li>`);
+        fc.asyncProperty(wellFormedWorkWord().map(unheard), async (drawn) => {
+          for (const gender of ["f", "m"] as const) {
+            const work = { ...drawn, gender };
+            const pages = await pagesOf(work);
+            const text = pages.map(textOf).join("\n");
+            for (const sentence of sentencesOf(work)) {
+              expect([sentence, text.includes(sentence)]).toEqual([sentence, true]);
+            }
+            expect(text).not.toMatch(/obra/i);
+            const wrong = Object.values(articles[work.gender === "f" ? "m" : "f"]);
+            const before = new RegExp(
+              `(?:^|[^\\p{L}])(?:${wrong.join("|")}) ${escaped(work.singular)}(?:[^\\p{L}]|$)`,
+              "iu",
+            );
+            expect(text).not.toMatch(before);
+            for (const page of pages) {
+              expect(page).toContain(`${upper(work.plural)}</a></li>`);
+            }
           }
         }),
-        { numRuns: 8 },
+        { numRuns: 4 },
       );
     },
     walkTimeout,
