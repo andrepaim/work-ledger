@@ -449,4 +449,5 @@ export const migrations: readonly string[] = [
   ) STRICT;
   `,
   `ALTER TABLE profile ADD COLUMN settings TEXT CHECK (settings IS NULL OR json_valid(settings));`,
+  `ALTER TABLE obligations ADD COLUMN plan TEXT CHECK (plan IS NULL OR json_valid(plan));`,
 ];

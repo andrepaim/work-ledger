@@ -310,3 +310,7 @@ fails when a claim has no test or a test cites an identifier that is not listed 
 ## Business preferences
 
 - The owner can change the client and closing labels, closing rhythm, active agreement shapes and optional modules separately from the job word. Old profiles keep their word and use the defaults. Invalid settings are refused. Saving preferences never changes the ledger. {#accept-business-settings}
+
+## Agreement plans
+
+- A plan creates individual obligations payable through the usual allocation process. Monthly charges keep the original day when possible. Stages and shared prices conserve every centavo. A duplicate request is harmless and a refusal leaves every part unapplied. {#accept-agreement-plans}

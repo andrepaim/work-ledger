@@ -28,6 +28,7 @@ export type Payer = "person" | "own-side";
  */
 export type Agreement = {
   readonly person: Person;
+  readonly plan?: Obligation["plan"];
   readonly payer: Payer;
   readonly amount: Centavos;
   readonly job: string;
@@ -59,12 +60,13 @@ export function agreementObligationId(request: string): string {
  * owes the business's own side for the contract; when the business pays, its own side owes the person for a service.
  */
 export function agreedObligation(
-  agreement: Pick<Agreement, "person" | "payer" | "amount" | "job" | "request">,
+  agreement: Pick<Agreement, "person" | "payer" | "amount" | "job" | "request" | "plan">,
 ): Obligation {
   const { person, payer, amount, job, request } = agreement;
   const pays = payer === "person";
   return {
     id: agreementObligationId(request),
+    ...(agreement.plan === undefined ? {} : { plan: agreement.plan }),
     debtor: pays ? person.id : ownSide,
     creditor: pays ? ownSide : person.id,
     amount,

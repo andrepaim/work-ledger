@@ -226,7 +226,7 @@ describe("accept-profile-kept: a database of the last version is brought forward
     expect(schemaOf(created).map((each) => (each as { readonly name: string }).name)).toContain("profile");
     const database = new Database(file);
 
-    expect(database.pragma("user_version", { simple: true })).toBe(16);
+    expect(database.pragma("user_version", { simple: true })).toBe(17);
     database.close();
   });
 });

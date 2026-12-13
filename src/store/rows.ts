@@ -85,6 +85,7 @@ type ItemRow = {
 type ItemEvidenceRow = { readonly item: string; readonly hash: string };
 
 type ObligationRow = {
+  readonly plan: string | null;
   readonly id: string;
   readonly debtor: string;
   readonly creditor: string;
@@ -329,8 +330,18 @@ export function toRows(records: Records): Rows {
     item_evidence: ledger.items.flatMap(({ id, evidence }) => evidence.map((hash) => ({ item: id, hash }))),
     obligations: ledger.obligations.map(({ purpose, ...obligation }) =>
       purpose.kind === "reimbursement"
-        ? { ...obligation, purpose: purpose.kind, item: purpose.item }
-        : { ...obligation, purpose: purpose.kind, item: null },
+        ? {
+            ...obligation,
+            plan: obligation.plan === undefined ? null : JSON.stringify(obligation.plan),
+            purpose: purpose.kind,
+            item: purpose.item,
+          }
+        : {
+            ...obligation,
+            plan: obligation.plan === undefined ? null : JSON.stringify(obligation.plan),
+            purpose: purpose.kind,
+            item: null,
+          },
     ),
     allocations: ledger.allocations,
     withdrawals: ledger.withdrawals.map((allocation) => ({ allocation })),
@@ -409,6 +420,7 @@ export function fromRows(rows: Rows): Records {
         creditor,
         amount: centavos(amount),
         job,
+        ...(row.plan === null ? {} : { plan: JSON.parse(row.plan) }),
         purpose: row.purpose === "reimbursement" ? { kind: row.purpose, item: row.item } : { kind: row.purpose },
       })),
       allocations: rows.allocations.map((allocation) => ({ ...allocation, amount: centavos(allocation.amount) })),

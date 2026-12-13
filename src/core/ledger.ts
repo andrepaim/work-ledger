@@ -3,6 +3,7 @@ import { sha256 } from "./conversation.ts";
 import { isDay } from "./days.ts";
 import { type Centavos, centavos, sum } from "./money.ts";
 import { accepted, type Outcome, refused } from "./outcome.ts";
+import type { Plan } from "./plan.ts";
 import { longestDescription, longestName } from "./reading.ts";
 
 /**
@@ -40,6 +41,7 @@ export const ownSide = "own-side";
 
 /** What the debtor owes the creditor, within one job. */
 export type Obligation = {
+  readonly plan?: Plan;
   readonly id: string;
   readonly debtor: string;
   readonly creditor: string;
@@ -483,6 +485,7 @@ function samePayment(left: Payment, right: Payment): boolean {
  */
 export function sameObligation(left: Obligation, right: Obligation): boolean {
   return (
+    JSON.stringify(left.plan) === JSON.stringify(right.plan) &&
     left.debtor === right.debtor &&
     left.creditor === right.creditor &&
     left.amount === right.amount &&

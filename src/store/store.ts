@@ -71,7 +71,7 @@ function tables(): Readonly<Record<keyof Rows, Columns>> {
     item_evidence: { key: ["item", "hash"], rest: [], removable: true },
     obligations: {
       key: ["id"],
-      rest: ["debtor", "creditor", "amount", "job", "purpose", "item"],
+      rest: ["debtor", "creditor", "amount", "job", "purpose", "item", "plan"],
       removable: true,
     },
     allocations: { key: ["id"], rest: ["payment", "obligation", "amount"], removable: true },
