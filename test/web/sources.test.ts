@@ -38,7 +38,7 @@ describe("accept-sources-page: source coverage and import history are visible wi
     expect(page).toContain("nada importado ainda");
     expect(page).toContain("Nenhuma importação registrada.");
     expect(page).toContain("Nada é enviado nem marcado como lido.");
-    expect(page).toContain("Nenhum pagamento é feito.");
+    expect(page).toContain("Nenhum pagamento é feito.</dd><dt>Leitura com ChatGPT</dt>");
     expect(page).toContain("Os documentos e as mensagens são enviados à OpenAI sem ocultar dados.");
     expect(page).toContain("npm run conversations");
     expect(page).toContain("npm run import:bank");
@@ -99,18 +99,20 @@ describe("accept-source-details: local coverage for each conversation and accoun
       ),
     );
     const later = { ...gravel, at: "2026-01-09T22:00:00Z", message: "later" };
-    const again = accepted(recordConversationImport(other, chatReading("backfill", [later, gravel], { at })));
+    const earlier = { ...gravel, at: "2026-01-09T09:00:00Z", message: "earlier" };
+    const again = accepted(recordConversationImport(other, chatReading("backfill", [later, gravel, earlier], { at })));
     const page = await sources({ ...emptyRecords, conversations: again });
     expect(page).toContain("<h2>Cobertura por conversa e conta</h2>");
     expect(page).toContain("Os números identificam as fontes nesta página.");
     expect(page).toContain('<ul class="read-history"><li>');
     expect(page).toContain("</li></ul></section>");
     expect(page.match(/<strong>Conversa/g)).toHaveLength(2);
-    expect(page).toContain("<strong>Conversa 1</strong><span>Até 09/01/2026</span>");
-    expect(page).toContain("Última mensagem em 09/01/2026 às 19:00");
-    expect(page).toContain("<strong>Conversa 2</strong><span>Até 13/01/2026</span>");
-    expect(page).toContain("Sem mensagens");
-    expect(page).toContain("Sincronização em 13/01/2026 às 07:58");
+    expect(page).toContain(
+      "<li><div><strong>Conversa 1</strong><span>Até 09/01/2026</span></div>" +
+        `<div>Última mensagem em 09/01/2026 às 19:00</div><span>${warning}</span></li>` +
+        "<li><div><strong>Conversa 2</strong><span>Até 13/01/2026</span></div>" +
+        "<div>Sem mensagens</div><span><span>Sincronização em 13/01/2026 às 07:58</span></span></li>",
+    );
     expect(page.match(/Falta ler hoje/g)).toHaveLength(1);
     expect(page).toContain(warning);
     expect(page).toContain("<span>Conversa 2</span>");
@@ -164,7 +166,9 @@ describe("accept-source-details: local coverage for each conversation and accoun
     const scope = (availableUpTo: string | undefined) =>
       sources({ ...emptyRecords, bank: bankOf([], { ...today, availableUpTo }) });
     const stale = await scope("2026-01-13T02:59:00Z");
-    expect(stale).toContain("<strong>Todas as contas</strong><span>Até 13/01/2026</span>");
+    expect(stale).toContain(
+      "<strong>Todas as contas</strong><span>Até 13/01/2026</span></div><div>Sem lançamentos</div>",
+    );
     expect(stale).toContain('<strong class="line warn">Sincronização anterior a hoje</strong>');
     expect(stale).toContain("Sincronização em 12/01/2026 às 23:59");
     expect(await scope("2026-01-13T00:00:00-03:00")).not.toContain("anterior a hoje");
