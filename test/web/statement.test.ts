@@ -51,6 +51,8 @@ describe("accept-person-statement-page: bank movements in the chosen period besi
     expect(monthly).toContain(`<a class="back" href="${person}">DEPOSITO EXEMPLO</a><h1>Extrato</h1>`);
     expect(monthly).toContain(`href="${path}?periodo=semana"`);
     expect(monthly).toContain("15/01/2026");
+    expect(monthly).toContain('</h2><p class="muted">');
+    expect(monthly).toContain("Versão 1 · Aberta</p><ul><li>");
     expect(monthly).toContain("Fechamento");
     expect(
       await page({
@@ -168,6 +170,13 @@ describe("accept-close-statement: review a job's current amounts, close a versio
       expect(last).not.toContain("Os valores mudaram desde o fechamento.");
       expect(last).toContain("Motivo: &lt;i&gt;Ajuste&lt;/i&gt;");
       expect(last).not.toContain("<i>Ajuste</i>");
+      const stored = store.read();
+      const added = owed("frete", 25, { job: "cozinha", debtor: ownSide, creditor: depot });
+      const updated = await page({
+        ...stored,
+        ledger: { ...stored.ledger, obligations: [...stored.ledger.obligations, added] },
+      });
+      expect(updated).toContain("Os valores mudaram desde o fechamento.");
       const second = [...last.matchAll(/name="acerto" value="([0-9a-f]{32})"/g)][1]?.[1];
       if (!second) throw new Error("second settlement absent");
       const another = await send(second, {}, origin + path);
