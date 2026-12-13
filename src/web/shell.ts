@@ -23,6 +23,7 @@ function navigation(work: WorkWord) {
     ],
     bottom: [
       { screen: "documents", label: "Documentos", path: "/documentos", icon: "documents" },
+      { screen: "sources", label: "Fontes", path: "/fontes", icon: "link" },
       { screen: "profile", label: "Perfil do negócio", path: "/perfil", icon: "person" },
     ],
   } as const satisfies Readonly<Record<"main" | "bottom", readonly Item[]>>;

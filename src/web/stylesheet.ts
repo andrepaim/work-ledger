@@ -415,6 +415,19 @@ function home(): string {
 .sheet-head a { font-size: 14px; font-weight: 500; text-decoration: none; }
 .sheet-head a:hover { text-decoration: underline; }
 .lead-line { padding: 16px 24px 12px; font-weight: 500; }
+.source-help { margin: 16px 0 0; display: grid; gap: 4px; font-size: 14px; line-height: 1.5; }
+.source-help dt { font-weight: 600; }
+.source-help dd { margin: 0 0 8px; color: var(--ink-2); overflow-wrap: anywhere; }
+.read-history { list-style: none; padding: 0; margin: 16px 0 0; }
+.read-history li {
+  display: grid; grid-template-columns: 1fr 1fr 2fr; align-items: center; gap: 16px; padding: 14px 0;
+  border-top: 1px solid var(--rule); font-size: 14px; font-variant-numeric: tabular-nums;
+}
+.read-history span { display: block; color: var(--ink-2); }
+@media (max-width: 760px) {
+  .read-history li { grid-template-columns: 1fr 1fr; gap: 8px; }
+  .read-history li > span { grid-column: 1 / -1; }
+}
 .kinds, .sources, .latest { margin: 0; padding: 0; list-style: none; }
 .kinds { padding-bottom: 8px; }
 .kinds li, .kinds li > a {

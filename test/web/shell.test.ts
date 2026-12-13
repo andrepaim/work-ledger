@@ -58,12 +58,25 @@ const documentsIcon = iconOf(
   '<path d="M7 3.5h7l4 4V19a1.5 1.5 0 0 1-1.5 1.5h-9.5A1.5 1.5 0 0 1 5.5 19V5A1.5 1.5 0 0 1 7 3.5z"/>' +
     '<path d="M13.5 3.5V8h4.5M8.5 12h7M8.5 15.5h5"/>',
 );
+const sourcesIcon = iconOf(
+  '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/>' +
+    '<path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
+);
 const personIcon = iconOf('<circle cx="12" cy="8.5" r="3.5"/><path d="M5 20c.8-3.6 3.6-5.6 7-5.6s6.2 2 7 5.6"/>');
 const lockIcon = iconOf(
   '<rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/>',
 );
 
-type Screen = "Hoje" | "A conferir" | "Pessoas" | "Obras" | "Dinheiro" | "Documentos" | "Perfil do negócio" | undefined;
+type Screen =
+  | "Hoje"
+  | "A conferir"
+  | "Pessoas"
+  | "Obras"
+  | "Dinheiro"
+  | "Documentos"
+  | "Fontes"
+  | "Perfil do negócio"
+  | undefined;
 
 /**
  * The navigation as every page carries it, `current` marked as the page's screen, A conferir with the count of what
@@ -79,6 +92,7 @@ function navigationOf(current: Screen, waiting = 1): string {
     `<li><a href="/obras"${marked("Obras")}>${jobsIcon}Obras</a></li>` +
     `<li><a href="/dinheiro"${marked("Dinheiro")}>${moneyIcon}Dinheiro</a></li></ul>` +
     `<ul class="nav bottom"><li><a href="/documentos"${marked("Documentos")}>${documentsIcon}Documentos</a></li>` +
+    `<li><a href="/fontes"${marked("Fontes")}>${sourcesIcon}Fontes</a></li>` +
     `<li><a href="/perfil"${marked("Perfil do negócio")}>${personIcon}Perfil do negócio</a></li></ul></nav>`
   );
 }
@@ -104,6 +118,7 @@ function screenOf(path: string): Screen {
   if (path === "/dinheiro" || path.startsWith("/dinheiro?")) {
     return "Dinheiro";
   }
+  if (path === "/fontes") return "Fontes";
   if (path === "/perfil" || path.startsWith("/perfil?")) {
     return "Perfil do negócio";
   }
@@ -115,7 +130,9 @@ function pageLinksIn(page: string): readonly string[] {
   return [...page.matchAll(/ href="(\/[^"]*)"/g)]
     .map((match) => String(match[1]).replaceAll("&amp;", "&"))
     .filter((path) =>
-      /^\/(\?|$)|^\/(obras|documentos|conferir|pessoas)(\/|$)|^\/(dinheiro|conferir|pessoas|perfil)(\?|$)/.test(path),
+      /^\/(\?|$)|^\/(obras|documentos|conferir|pessoas)(\/|$)|^\/(dinheiro|conferir|pessoas|fontes|perfil)(\?|$)/.test(
+        path,
+      ),
     );
 }
 
@@ -201,6 +218,7 @@ describe("accept-shell-on-every-page: every page carries the navigation, marks i
           "/",
           ...["dia", "semana", "15dias", "mes", "total", "outro"].map((period) => `/?periodo=${period}`),
           "/documentos",
+          "/fontes",
           "/perfil",
           "/obras",
           `/obras/${codeOf("Reforma da cozinha")}`,

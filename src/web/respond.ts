@@ -40,6 +40,7 @@ import {
   toldPlace,
 } from "./review-query.ts";
 import { type Frame, type Page, searchPath, shell } from "./shell.ts";
+import { sourcesPage } from "./sources.ts";
 import { stylesheet } from "./stylesheet.ts";
 
 /** A request: its method, its path and its query, `?periodo=mes` or empty, as the address writes them. */
@@ -123,6 +124,7 @@ export async function respond(records: Records, view: View, request: Request): P
     const said = ownerSaid(records.people, records.bank);
     return page(frame, moneyPage(records.bank, said, query, movementLine(records)));
   }
+  if (path === "/fontes") return page(frame, sourcesPage(records));
   if (path === profilePath) {
     return page(
       frame,
