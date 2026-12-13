@@ -645,6 +645,7 @@ const paths = [
   "/dinheiro",
   "/documentos",
   "/perfil",
+  "/buscar",
   `/conferir/${hex32}`,
   `/conferir/par/${hex32}`,
   `/conferir/pedido/${hex32}`,

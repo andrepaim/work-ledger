@@ -145,7 +145,13 @@ function expectShell(page: string, screen: Screen, business: string | undefined,
   );
   expect(page).toContain(
     '<header class="rail"><div class="brand"><p class="product"><a href="/">Work Ledger</a></p>' +
-      `${business === undefined ? "" : `<p class="business">${business}</p>`}</div>${navigationOf(screen, waiting)}` +
+      `${business === undefined ? "" : `<p class="business">${business}</p>`}</div>` +
+      '<form role="search" method="post" action="/buscar" autocomplete="off">' +
+      '<input type="search" name="termo" value="" aria-label="Buscar por nome ou valor" placeholder="Nome ou valor" maxlength="200">' +
+      '<button type="submit" aria-label="Buscar">' +
+      iconOf('<circle cx="10" cy="10" r="6.5"/><path d="m15 15 5 5"/>') +
+      "</button></form>" +
+      navigationOf(screen, waiting) +
       "</header>" +
       '<main id="conteudo">',
   );

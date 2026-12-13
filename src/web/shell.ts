@@ -34,7 +34,12 @@ type Navigation = ReturnType<typeof navigation>;
 export type Screen = Navigation[keyof Navigation][number]["screen"];
 
 /** What a page holds: its title, the screen it belongs to, if any, and its content. */
-export type Page = { readonly title: string; readonly screen: Screen | undefined; readonly content: string };
+export type Page = {
+  readonly title: string;
+  readonly screen: Screen | undefined;
+  readonly search?: string;
+  readonly content: string;
+};
 
 /**
  * What the shell shows around every page: the business, when one is named, how many decisions wait for the owner, and
@@ -56,6 +61,7 @@ export function shell(page: Page, { business, waiting, work }: Frame): string {
     '<body><a class="skip" href="#conteudo">Pular para o conteúdo</a>' +
     '<header class="rail"><div class="brand"><p class="product"><a href="/">Work Ledger</a></p>' +
     `${businessOf(business)}</div>` +
+    searchForm(page.search ?? "") +
     `<nav aria-label="Principal"><ul class="nav">${items(main)}</ul>` +
     `<ul class="nav bottom">${items(bottom)}</ul></nav></header>` +
     `<main id="conteudo">${page.content}</main>` +
@@ -80,4 +86,16 @@ function itemOf(item: Item, current: Screen | undefined, waiting: number): strin
       ? `<span class="count"><span class="sr-only">, </span>${waiting}</span>`
       : "";
   return `<li><a href="${item.path}"${marked}>${icon(item.icon)}${item.label}${count}</a></li>`;
+}
+
+export const searchPath = "/buscar";
+
+/** A read-only POST to keep names and amounts out of addresses. */
+function searchForm(text: string): string {
+  return (
+    `<form role="search" method="post" action="${searchPath}" autocomplete="off">` +
+    `<input type="search" name="termo" value="${escapeHtml(text)}" aria-label="Buscar por nome ou valor" placeholder="Nome ou valor" maxlength="200">` +
+    '<button type="submit" aria-label="Buscar"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false">' +
+    '<circle cx="10" cy="10" r="6.5"/><path d="m15 15 5 5"/></svg></button></form>'
+  );
 }

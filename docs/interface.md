@@ -365,6 +365,12 @@ shapes, the modules, the rhythm) is still the design, not built.
 
 ### 6.9 Buscar ou perguntar (the field in the rail, and `#pergunta`)
 
+**As built in slice 30b.** Enter a name or amount in *Nome ou valor* and press Enter or the magnifier.
+The application shows the results at `/buscar`, keeping the text in the field for corrections. Search runs on
+this machine. A name can match a previous name from a conversation, the bank or a document. An amount
+matches the exact total, including an owner's correction. The same field sits above navigation on a narrow
+screen. The live panel and asking questions below are still planned.
+
 A question bar, **not a chat**. The screens stay the product; asking is a faster way into them. Four rules:
 
 1. **The answer is computed, never written.** Reading the question only turns it into filters. The figure and the rows

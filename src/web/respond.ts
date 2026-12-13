@@ -15,6 +15,7 @@ import { documentAskedLine } from "./asked-lines.ts";
 import { type BankShown, bankSection, paidOf } from "./document-bank.ts";
 import { documentPage, documentsPage, movementLine, sendersOf } from "./document-pages.ts";
 import { documentsOf } from "./documents.ts";
+import { searchPage } from "./find.ts";
 import { type FontName, type Fonts, fontFaces, fontPath } from "./fonts.ts";
 import type { FormKeys } from "./form-fields.ts";
 import { homePage } from "./home-page.ts";
@@ -38,7 +39,7 @@ import {
   reviewFilterOf,
   toldPlace,
 } from "./review-query.ts";
-import { type Frame, type Page, shell } from "./shell.ts";
+import { type Frame, type Page, searchPath, shell } from "./shell.ts";
 import { stylesheet } from "./stylesheet.ts";
 
 /** A request: its method, its path and its query, `?periodo=mes` or empty, as the address writes them. */
@@ -95,6 +96,9 @@ export async function respond(records: Records, view: View, request: Request): P
   }
   if (path === "/") {
     return page(frame, homePage(records, periodQueryOf(request.query, view.today), view.today));
+  }
+  if (path === searchPath) {
+    return page(frame, searchPage(records, ""));
   }
   if (path === "/pessoas") {
     const shown = { owned: ownedDoneOf(request.query), keys: view.keys };

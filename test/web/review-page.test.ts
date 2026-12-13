@@ -1166,17 +1166,17 @@ describe("accept-decide-from-screen: each question that can be decided here carr
     }
   });
 
-  it("has a form on a page only for the proposal in its detail, its bar and, for a receipt's item, the form that corrects it, and a button nowhere else", async () => {
+  it("has forms only for the rail search and the proposal in its detail, with a button nowhere else", async () => {
     for (const address of ["/conferir", ...[...Object.values(proposals)].map((proposal) => at(proposal.id))]) {
       const body = await bodyAt(address);
       const forms = body.match(/<form[\s\S]*?<\/form>/g) ?? [];
-      const kinds = forms.map((form) => /^<form class="([^"]*)"/.exec(form)?.[1]);
+      const kinds = forms.map((form) => /^<form (?:class|role)="([^"]*)"/.exec(form)?.[1]);
       const item = address === "/conferir" || address === at(proposals.gravel.id);
       const none = [proposals.relink, proposals.mixed].some((proposal) => address === at(proposal.id));
 
       expect([address, kinds]).toEqual([
         address,
-        item ? ["disclosed correct-form", "q-actions"] : none ? [] : ["q-actions"],
+        item ? ["search", "disclosed correct-form", "q-actions"] : none ? ["search"] : ["search", "q-actions"],
       ]);
       expect(forms.join("").match(/<button/g)?.length ?? 0).toBe(body.match(/<button/g)?.length ?? 0);
       expect(body).not.toMatch(/<select|<textarea/);
@@ -1415,7 +1415,7 @@ describe("accept-undo-from-screen: the line of what was decided, and a decided p
     );
   });
 
-  it("shows under a decided proposal the form that undoes it, the one form of the page, at the version now", async () => {
+  it("shows under a decided proposal the form that undoes it, the only form beside search, at the version now", async () => {
     const records = takenOn(queue(), proposals.pair.id, "confirm");
     const body = await bodyAt(at(proposals.pair.id, "?tipo=decididas"), records);
 
@@ -1423,8 +1423,9 @@ describe("accept-undo-from-screen: the line of what was decided, and a decided p
       '<p class="decided-line">Já decidida: confirmada em 10/12/2026 às 14:05</p>' +
         `${undoFormOf(keptOf(records, proposals.pair.id), at(proposals.pair.id, "?tipo=decididas"))}</section>`,
     );
-    expect(body.match(/<form/g)).toHaveLength(1);
-    expect(body.match(/<button/g)).toHaveLength(1);
+    expect(body.match(/<form/g)).toHaveLength(2);
+    expect(body.match(/<button/g)).toHaveLength(2);
+    expect(body).toContain('<form role="search"');
   });
 
   it("says in one muted line why a decided proposal cannot be undone: a record resting on it, a change with no reverse, or a proposal of no screen of its own, even a rejection", async () => {

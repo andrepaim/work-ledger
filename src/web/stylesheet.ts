@@ -113,6 +113,18 @@ function shell(): string {
 .brand { padding: 6px 12px 0; margin-bottom: 24px; }
 .product a { color: var(--ink); font-weight: 600; font-size: 15px; text-decoration: none; }
 .business { font-size: 12px; color: var(--ink-2); overflow-wrap: anywhere; }
+.rail [role="search"] {
+  display: flex; flex: none; align-items: center; margin: 0 0 16px; padding-left: 12px; min-width: 0;
+  background: var(--sheet); border: 1px solid var(--rule-strong); border-radius: var(--r-ctl);
+}
+.rail input { font: inherit; color: var(--ink); border: 0; background: transparent; padding: 0; min-width: 0; flex: 1; }
+.rail input::placeholder { color: var(--ink-2); }
+.rail button {
+  display: grid; place-items: center; border: 0; background: transparent; color: var(--accent);
+  width: 40px; height: 40px; border-radius: var(--r-ctl); cursor: pointer;
+}
+.rail button:hover { background: var(--accent-soft); }
+.results { overflow-wrap: anywhere; }
 nav[aria-label="Principal"] { flex: 1 1 auto; display: flex; flex-direction: column; }
 .nav { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
 .nav a {
@@ -902,6 +914,9 @@ function narrow(): string {
     position: sticky; bottom: auto; width: auto; flex-direction: row; align-items: center; gap: 8px;
     padding: 4px 8px 4px 16px; overflow: visible; border-right: 0; border-bottom: 1px solid var(--rule);
   }
+  .rail { flex-wrap: wrap; row-gap: 0; }
+  .rail [role="search"] { flex: 1; margin: 4px 0 0; }
+  .rail nav[aria-label="Principal"] { flex-basis: 100%; }
   .brand { flex: none; max-width: 40%; padding: 0; margin: 0; }
   .product a { white-space: nowrap; }
   .business { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

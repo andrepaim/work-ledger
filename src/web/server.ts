@@ -8,8 +8,9 @@ import type { Store } from "../store/store.ts";
 import { agreed, agreementAnswer } from "./agreeing.ts";
 import { agreedTold, agreeingToldAnswer, agreeingToldAt, agreeingToldOf } from "./agreeing-told.ts";
 import { askedOf, decided, decisionAnswer, decisionAt } from "./decision.ts";
+import { searchPage } from "./find.ts";
 import type { Fonts } from "./fonts.ts";
-import { bodyLimit, refusedUnread, tooLarge } from "./own-form.ts";
+import { bodyLimit, malformed, refusedUnread, tooLarge } from "./own-form.ts";
 import { owned, owningAnswer } from "./owning.ts";
 import { paid, payingOf, paymentAnswer, paymentAt } from "./payment.ts";
 import { profilePath } from "./profile-page.ts";
@@ -17,8 +18,9 @@ import { profilingAnswer, profilingOf, saved } from "./profiling.ts";
 import { registered, registeringOf, registrationAnswer, registrationAt } from "./registration.ts";
 import { reimbursed, reimbursingAnswer, reimbursingAt, reimbursingOf } from "./reimbursing.ts";
 import { renamed, renamingAnswer } from "./renaming.ts";
-import { type FileReader, type Response, respond, type View } from "./respond.ts";
+import { type FileReader, frameOf, page, type Response, respond, type View } from "./respond.ts";
 import { settled, settlementAnswer } from "./settling.ts";
+import { searchPath } from "./shell.ts";
 import { tellingAnswer, tellingAt, tellingOf, told } from "./telling.ts";
 
 /** The application while it is serving. */
@@ -109,8 +111,7 @@ function headersOf(answer: Response): Readonly<Record<string, string>> {
  * of its own at this machine is refused before anything is read. A POST to the address of a reimbursement asked or of a
  * payment told is its answer, one to a proposal's address is a decision, one to
  * an entry's address of Pessoas a registration or a rename, one to a document's address a payment, and one to `/perfil`
- * the profile; every other request is
- * answered by `respond`, which refuses all but a GET.
+ * the profile. A POST to /buscar searches the records and never writes. Every other request is answered by `respond`, which refuses all but a GET.
  */
 async function answerTo(
   request: IncomingMessage,
@@ -151,7 +152,8 @@ async function answerTo(
  * is the business's own, the rename of the person it is, what was agreed with them or that a payment is of one of their agreements, as the form's
  * `acao` says, the payment of the document whose hash follows
  * `/documentos/`, or the business's profile, at `/perfil`. Each reads its form, refused when it is not this page's or is malformed, and only then is taken, in
- * one transaction of the store that reads, takes and writes.
+ * one transaction of the store that reads, takes and writes. Search uses the same header and body limits, then
+ * reads the records once without opening a write transaction.
  */
 function takenAt(
   path: string,
@@ -160,6 +162,16 @@ function takenAt(
   store: Store,
   view: View,
 ): ((body: Uint8Array) => Response | Promise<Response>) | undefined {
+  if (path === searchPath) {
+    return (body) => {
+      const term = new URLSearchParams(new TextDecoder().decode(body)).get("termo");
+      if (term === null) {
+        return malformed;
+      }
+      const records = store.read();
+      return page(frameOf(records, view), searchPage(records, term));
+    };
+  }
   if (path === profilePath) {
     return (body) => {
       const form = profilingOf(body, view.keys.secret);

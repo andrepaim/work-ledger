@@ -201,7 +201,8 @@ describe("accept-register-from-screen: the post's answers", () => {
     expect(answer.status).toBe(409);
     expect(page).toContain("Isto mudou enquanto você olhava. Confira de novo.");
     expect(page).toContain(`<a href="/conferir/${codeOf("registered:pedido-1")}">Responder em A conferir</a>`);
-    expect(page).not.toContain("<form");
+    expect(page.match(/<form/g)).toHaveLength(1);
+    expect(page).toContain('<form role="search"');
   });
 
   it("takes the same request again once its question is refused as any other, refused with 409 since its id is taken, writing nothing", () => {
