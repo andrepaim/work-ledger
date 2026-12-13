@@ -112,10 +112,10 @@ function screenOf(path: string): Screen {
   if (path === "/" || path.startsWith("/?")) {
     return "Hoje";
   }
-  if (path === "/conferir" || path.startsWith("/conferir?") || path.startsWith("/conferir/")) {
+  if (/^\/conferir([?/]|$)/.test(path)) {
     return "A conferir";
   }
-  if (path === "/pessoas" || path.startsWith("/pessoas?") || path.startsWith("/pessoas/")) {
+  if (/^\/pessoas([?/]|$)/.test(path)) {
     return "Pessoas";
   }
   if (/^\/combinados([?/]|$)/.test(path)) {
