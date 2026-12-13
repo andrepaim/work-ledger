@@ -629,15 +629,15 @@ Each line is one or more slices of [design.md](design.md), section 8, built and 
 
 ## 13. The engine behind the words
 
-| In the interface | In the engine today | Still missing |
+| In the interface | What the application can show | Limits |
 |---|---|---|
-| *Pessoa* | A person with the identifiers they appear under; `everyone`, which lists each party once; who is who, proposed | Roles; the business's own side among the parties |
-| *Combinado* and its parts | A job and its obligations: contract price, service, reimbursement | Shapes, a part's date or fact, agreements to pay, reading them from a chat |
-| *Movimento* | A bank movement kept (*No banco*); a payment of the ledger, declared or with a bank movement as its evidence | A payment made from a bank movement; a proof read from a document (*Comprovante*) |
-| *Ligação* | An allocation (*confirmada*); a change a proposal carries (*sugerida*) | Matching proposed between movements, proofs and parts |
-| *Custo* | An item bought, with the reading that supports it; a reimbursement obligation makes it *repassado* | The business's own costs told apart; payments to the team |
-| *Evidência* | Messages kept, files fetched, readings with their excerpts, bank movements | A calendar entry |
-| *Pendência* | A proposal waiting: an item, who is who, a payment's evidence to replace | The other kinds of question of section 6.2 |
+| *Pessoa* | Names, identifiers, balances, bank appearances, conversation, statement and the owner's own record | A person may participate in several jobs. There is no separate directory of job roles. |
+| *Combinado* | Agreements read from chat, manual charges in six shapes, due dates, running tabs, package use and split costs | Recurring charges have a fixed term. An undated agreement stays undated. |
+| *Movimento* | Bank movements, pending card purchases, cash declarations and evidence from documents | Pending card purchases stay outside the totals until posted. |
+| *Ligação* | Review proposed links, confirm an exact group or settle individual charges and undo a decision | An ambiguous match needs individual review. |
+| *Custo* | Receipts, reimbursements, work and team payments, and the result across stages | A result depends on classifying the payments for the job. |
+| *Evidência* | Messages, documents with excerpts, bank movements and a read-only local calendar export | The calendar gives context. It never creates a payment or a charge. |
+| *Pendência* | Decisions, suggested payments, upcoming and overdue charges, unexplained bank movements and stale sources | Use *Dinheiro* for movements with no proposed link. |
 
 ## 14. Open decisions
 
@@ -646,6 +646,6 @@ Each line is one or more slices of [design.md](design.md), section 8, built and 
 | Is the question bar (section 6.9) wanted? | Settled by the owner on 11 December 2026: seen in the prototype and approved as designed, "for now". |
 | How is cash recorded? | On the recorded person's page, open *Registrar em dinheiro*. Choose *Recebi desta pessoa* or *Paguei a esta pessoa*, enter amount, job and date, and optionally link an open agreement. The amount is marked *Informado por você* on the person and counted as declared on the job. The form links to the decision with undo. |
 | How do credit-card purchases enter? | Decided by the owner on 10 December 2026: a card is one of the owner's accounts. A purchase on it counts as paid on the day it was made; paying the card's bill is a movement between the owner's accounts and is not counted again; and movements between the owner's accounts, the redemption of an investment among them, are shown apart, never inside *Entrou* or *Saiu*. Since slice 12c a movement keeps the kind of its account, its rail and what the source takes it for, which is what tells these apart. Under *Tudo* and *No cartão*, *Compras pendentes no cartão* shows the purchases the source still marks as pending with their date, description, amount and *Pendente*. They stay outside the figures and receipt matches until posted. |
-| How does the business say "this is me"? | Settled on 11 December 2026, with the owner's agreement. Among the parties of a payment or an agreement the business is its own side, a fixed marker and not a name, shown as *você*. What says who the business is, is a record of the people under that same reserved id (slice 26a): its name is what the business is called, its identifiers are how it appears at the bank and in documents. The owner makes it by answering **Sou eu** to a who-is-who question or on an entry's page; it is left out of *Pessoas*, shown above the list as *Você*, and questions about it are asked in the second person. The profile (slice 7) will show and edit the same record. |
+| How does the business say "this is me"? | Settled on 11 December 2026, with the owner's agreement. Among the parties of a payment or an agreement the business is its own side, a fixed marker and not a name, shown as *você*. What says who the business is, is a record of the people under that same reserved id (slice 26a): its name is what the business is called, its identifiers are how it appears at the bank and in documents. The owner makes it by answering **Sou eu** to a who-is-who question or on an entry's page; it is left out of *Pessoas*, shown above the list as *Você*, and questions about it are asked in the second person. The profile links to the same record for editing. |
 | Is the application to be opened from a phone? | Settled by the owner on 11 December 2026: wanted, but not in the first version. The product answers on the loopback address only, so today no phone reaches it; reaching it from one means answering beyond the machine, with a sign-in. Until then a page must not break in a narrow window, and the phone layouts of this design get no review of their own. |
 | Which second real business tries the design? | Open. The kept data is one renovation seen from the client's side. |

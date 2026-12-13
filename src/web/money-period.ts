@@ -44,7 +44,7 @@ export function periodMoney(
   bank: Bank,
   said: OwnerSaid,
   query: MoneyQuery,
-  figures: (each: readonly [Figure, Figure]) => string,
+  figures: (each: readonly [Figure, Figure], rows: readonly MoneyRow[]) => string,
 ): PeriodMoney {
   const { importedTo } = bankReach(bank);
   if (importedTo === undefined) {
@@ -66,7 +66,7 @@ export function periodMoney(
       ? `<p class="line warn">${icon("clock")}O banco foi importado até ${formatDay(importedTo)}; depois disso nada ` +
         `aparece aqui. ${link(periodAddress("total", query.filter), "Ver tudo o que foi importado")}</p>`
       : "";
-  return { shown: `${figures(figuresOf(moved))}${ownLine(moved, query)}${beyond}`, moved };
+  return { shown: `${figures(figuresOf(moved), moved.rows)}${ownLine(moved, query)}${beyond}`, moved };
 }
 
 /** What a page with a period says, in the place of its money, for Outro with no days yet. */

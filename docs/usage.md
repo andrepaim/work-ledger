@@ -163,10 +163,14 @@ and IBM Plex fonts are served locally. Opening the app leaves wacli and OpenAI i
 
 ### Hoje
 
-Choose a period to see how much came in and went out. Select a total to open the relevant movements in
-**Dinheiro**. **Combinados em aberto** shows amounts recorded as owed in each direction and the number of
-people involved. Check the source dates to see how far the imports reach. The page also shows pending decisions
-by category and up to five recent movements that count toward the totals.
+Choose a period to see how much came in and went out. Each figure gives the number of movements still
+unexplained. Select the figure to open **Dinheiro** for the same dates. The reimbursement line shows only
+the part of incoming bank payments already allocated to expenses.
+
+When a charge has a due date, **A receber** and **A pagar** show current open amounts. **Próximos vencimentos**
+lists overdue charges and the next 14 days. Changing the bank period leaves these balances on today's date.
+If all open charges lack dates, **Combinados em aberto** gives the amounts by direction and the number of
+people involved. Check the source dates to see how far the imports reach.
 
 ### A conferir
 

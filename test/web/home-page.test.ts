@@ -91,7 +91,7 @@ const figuresOf = (period: string, moneyIn: string, countIn: string, moneyOut: s
   const figure = (label: string, filter: string, value: string, count: string) =>
     `<a class="sheet figure-link" href="/dinheiro?${period}&amp;filtro=${filter}"><span class="label">${label}</span>` +
     `<span class="sr-only">, </span><span class="figure">${amountOf(value)}</span><span class="sr-only">, </span>` +
-    `<span class="count">${count}</span><span class="sr-only">: ver em Dinheiro</span></a>`;
+    `<span class="count">${count}</span>${count === "nenhum movimento" ? "" : `<span class="count"> · ${count[0]} sem explicação</span>`}<span class="sr-only">: ver em Dinheiro</span></a>`;
   return (
     `<div class="figures two">${figure("Entrou", "entradas", moneyIn, countIn)}` +
     `${figure("Saiu", "saidas", moneyOut, countOut)}</div>`
@@ -296,8 +296,8 @@ describe("accept-home-money: Hoje's figures are the money page's, each a link to
     const links = [...page.matchAll(/<a class="sheet figure-link"[^>]*>.*?<\/a>/g)].map((match) => spoken(match[0]));
 
     expect(links).toEqual([
-      "Entrou, R$ 5.800,00, 2 movimentos: ver em Dinheiro",
-      "Saiu, R$ 134,90, 2 movimentos: ver em Dinheiro",
+      "Entrou, R$ 5.800,00, 2 movimentos · 2 sem explicação: ver em Dinheiro",
+      "Saiu, R$ 134,90, 2 movimentos · 2 sem explicação: ver em Dinheiro",
     ]);
   });
 

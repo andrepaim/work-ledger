@@ -51,7 +51,7 @@ Open a receipt or payment proof to see bank transactions close to its date for t
 
 | Open | What you can do |
 | --- | --- |
-| **Hoje** | See money in and out, decisions waiting for you and how recently each source was imported. |
+| **Hoje** | Check unexplained movements, review exact payment matches and see overdue charges and the next 14 days. |
 | **Pessoas** | Follow a conversation alongside documents and payments. Record cash, review a statement and save a version of the agreed figures. |
 | **Combinados** | Set up one payment, installments, monthly charges, a tab, a package or a shared cost. Trace paid amounts back to their evidence. |
 | **Dinheiro** | See what is overdue, what falls due next and what still needs confirmation. |

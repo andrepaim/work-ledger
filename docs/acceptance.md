@@ -347,3 +347,5 @@ fails when a claim has no test or a test cites an identifier that is not listed 
 ## Exact payments
 
 - Today and the payments queue offer a group for unambiguous, recorded payments whose available amount equals an open balance for the same job, person and direction. Earlier answers are respected. Confirmation checks the reviewed set again in a transaction and records an individually reversible decision for each match. {#accept-exact-payments}
+
+- Hoje counts unexplained movements by direction under the period totals. Reimbursement shares include only active allocations linked to incoming movements in that period, excluding transfers between own accounts. {#accept-home-movements}
