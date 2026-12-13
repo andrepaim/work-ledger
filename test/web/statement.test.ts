@@ -81,6 +81,22 @@ describe("accept-person-statement-page: bank movements in the chosen period besi
     expect(day.slice(day.indexOf("Fechamento"))).toContain("Falta R$ 70,00");
     expect(day).toContain(`method="post" action="${path}?periodo=dia"`);
   });
+  it("distinguishes an unchosen range from an empty day while keeping the closing visible", async () => {
+    const records = books();
+    const picking = await page(records, path, "?periodo=outro");
+    const empty = await page(records, path, "?periodo=dia");
+    for (const body of [picking, empty]) {
+      expect(body).toContain('<div class="head has-period part-head"><h2 class="section-title">Dinheiro</h2>');
+      expect(body).toContain("Combinado R$ 550,00 · Pago R$ 480,00 · Falta R$ 70,00");
+      expect(body).not.toContain("15/01/2026");
+    }
+    expect(picking).toContain(
+      '<p class="sheet empty">Escolha o primeiro e o último dia do período e clique em Ver.</p></section>',
+    );
+    expect(picking).not.toMatch(/Nenhum movimento neste período|<h3>Entrou/);
+    expect(empty).toContain('<p class="sheet empty">Nenhum movimento neste período.</p></section>');
+    expect(empty).toContain("<h3>Entrou</h3>");
+  });
   it("shows no close form without an agreement and excludes unknown and own records", async () => {
     const plain = paidStreet();
     const empty = await page(plain);
