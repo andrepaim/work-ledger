@@ -20,7 +20,7 @@ import {
 import { correctionField, jobList } from "./correction-form.ts";
 import { paidDocumentName } from "./document-pages.ts";
 import { type FormKeys, hiddenField, requestFields } from "./form-fields.ts";
-import { formatDay } from "./format.ts";
+import { formatDay, formatPlan } from "./format.ts";
 import { amount, escapeHtml, icon } from "./markup.ts";
 import { jobPath } from "./pages.ts";
 import { personPath } from "./people-query.ts";
@@ -92,6 +92,11 @@ export function withWhom(records: Records, { debtor, creditor }: Obligation): st
     : `<span class="agreed-with">com <a href="${personPath(person)}">${escapeHtml(person.name)}</a></span>`;
 }
 
+/** Keep the same identifying terms beside a payment offer and inside the cash selector. */
+function terms({ plan }: Obligation): string {
+  return plan ? ` · ${formatPlan(plan)} · vencimento ${formatDay(plan.due)}` : "";
+}
+
 /**
  * An agreement as a row: its tag, `A receber` when the other side owes the business and `A pagar` when the business
  * owes them; its amount; `what` it is, its job on a person's page and with whom on a job's; for a reimbursement, the
@@ -106,7 +111,7 @@ function row(records: Records, obligation: Obligation, what: string, below: stri
   return (
     `<li class="agreement"><span class="tag ${out ? "owe" : "due"}">${owedWords({ obligation })}</span>` +
     `<span class="agreed">${amount(obligation.amount)}</span>${what}${reimbursedItem(records, obligation)}` +
-    `<span class="progress">${paid} · ${left}</span>${below}</li>`
+    `<span class="progress">${paid} · ${left}${terms(obligation)}</span>${below}</li>`
   );
 }
 
@@ -295,7 +300,7 @@ function cashSection(
     .map((each) => {
       const code = addressCode(each.id);
       const side = each.debtor === ownSide ? "Pagar" : "Receber";
-      return `<option value="${code}"${cash?.agreement === code ? " selected" : ""}>${side} · ${escapeHtml(each.job)} · ${reais(openBalance(ledger, each))}</option>`;
+      return `<option value="${code}"${cash?.agreement === code ? " selected" : ""}>${side} · ${escapeHtml(each.job)}${terms(each)} · ${reais(openBalance(ledger, each))}</option>`;
     });
   const link =
     options.length === 0

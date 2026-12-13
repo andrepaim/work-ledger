@@ -1,3 +1,4 @@
+import { knownJobs, spelledAsKnown } from "../core/item-corrections.ts";
 import { ownSide } from "../core/ledger.ts";
 import { accepted, type Outcome, refused } from "../core/outcome.ts";
 import { recordUse } from "../core/plan.ts";
@@ -45,7 +46,7 @@ function planned(records: Records, form: URLSearchParams, at: string, out: boole
     author: "owner",
     at,
     payer: out ? "own-side" : "person",
-    job: job.value,
+    job: spelledAsKnown(job.value, knownJobs(records.ledger, records.proposals)),
     amount: amount.value,
   });
   if (result.ok) return accepted({ ...records, ...result.value });

@@ -1,12 +1,12 @@
 import { type Obligation, openBalance, ownSide } from "../core/ledger.ts";
 import { type Centavos, centavos } from "../core/money.ts";
-import { capitalised, shapes } from "../core/profile.ts";
+import { capitalised } from "../core/profile.ts";
 import { lastApplied } from "../core/proposals.ts";
 import type { Records } from "../store/rows.ts";
 import { addressCode, coded } from "./address-code.ts";
 import { allocatedPayments, jobLink, paymentLine, reimbursedItem, withWhom } from "./agreements.ts";
 import type { FormKeys } from "./form-fields.ts";
-import { formatDay } from "./format.ts";
+import { formatDay, formatPlan } from "./format.ts";
 import { amount, escapeHtml, icon } from "./markup.ts";
 import { packSection } from "./pack.ts";
 import { proposalCode, reviewAddress } from "./review-query.ts";
@@ -19,10 +19,7 @@ import { stageCosts } from "./stage-costs.ts";
 const receive = "/combinados";
 const pay = "/combinados?lado=pagar";
 function shape(o: Obligation) {
-  const p = o.plan;
-  if (!p) return '<span class="tag">Único</span>';
-  const count = p.shape === "pack" ? ` · ${p.count} unidades` : p.count === 1 ? "" : ` · ${p.part}/${p.count}`;
-  return `<span class="tag">${shapes[p.shape]}${count}</span>`;
+  return `<span class="tag">${o.plan ? formatPlan(o.plan) : "Único"}</span>`;
 }
 
 /** Combinados on one side of the ledger, newest first, with the count on both sides. */

@@ -1,5 +1,14 @@
 import { dayIn, dayOfWeek, isDay, jobTimeZone, type Period, timeOf } from "../core/days.ts";
 import type { Centavos } from "../core/money.ts";
+import type { Plan } from "../core/plan.ts";
+import { shapes } from "../core/profile.ts";
+
+/** A package is one charge for several units. Only a divided plan has an installment number. */
+export function formatPlan(plan: Plan): string {
+  const count =
+    plan.shape === "pack" ? ` · ${plan.count} unidades` : plan.count === 1 ? "" : ` · ${plan.part}/${plan.count}`;
+  return shapes[plan.shape] + count;
+}
 
 /** An amount as it is written in Brazil: `R$ 5.800,00`. */
 export function formatReais(amount: Centavos): string {

@@ -37,13 +37,13 @@ async function app(active = shapeKeys) {
   return {
     store,
     change: (path: string, values: Record<string, string>) =>
-      fetch(url.href + path, {
+      fetch(new URL(path, url), {
         method: "POST",
         headers: { origin: url.origin },
         body: new URLSearchParams(values),
         redirect: "manual",
       }),
-    get: async (path = "") => (await fetch(url.href + path)).text(),
+    get: async (path = "") => (await fetch(new URL(path, url))).text(),
     send: (values: Record<string, string>, other = false) => {
       const body = new URLSearchParams(values);
       if (other) body.append("pessoa", addressCode("b"));
@@ -63,7 +63,7 @@ describe("accept-planning-page: the owner chooses and records a payment schedule
     expect(page).toContain('name="data" value="2026-03-31" required');
     expect(page).toContain('name="obra" required');
     expect(page).toContain('name="valor" inputmode="decimal" required');
-    expect(page).toContain('name="pessoa" value="' + addressCode("b") + '">B');
+    expect(page).toContain(`name="pessoa" value="${addressCode("b")}">B`);
     expect(page).toContain('value="pagar">A pagar');
     expect(page).toContain('value="receber">A receber');
     expect(page).toContain('name="quantidade" min="2" max="60" required');
@@ -95,9 +95,48 @@ describe("accept-planning-page: the owner chooses and records a payment schedule
     expect(list).toContain("Em etapas · 1/3");
     expect(list).toContain("Vence hoje");
     expect(list).toContain("Vence em 30/04/2026");
-    const detail = await get("/" + addressCode("agreement:plan:abc:2"));
+    const detail = await get(`/combinados/${addressCode("agreement:plan:abc:2")}`);
     expect(detail).toContain("Em etapas · 2/3");
     expect(detail).toContain("Vence em 30/04/2026");
+  });
+  it("keeps an existing job's spelling when opening more charges for the same work", async () => {
+    const { store, send } = await app();
+    expect((await send({ ...fields, forma: "single", pedido: "first", obra: "Salão Azul" })).status).toBe(303);
+    expect((await send({ ...fields, obra: " SALAO   azul " })).status).toBe(303);
+    expect(store.read().ledger.obligations.map((each) => each.job)).toEqual(Array(4).fill("Salão Azul"));
+  });
+  it("identifies equal monthly charges in each settlement row and cash option by part and due date", async () => {
+    const { get, send, change } = await app();
+    expect((await send({ ...fields, forma: "recurring" })).status).toBe(303);
+    const path = `/pessoas/${addressCode("p:a")}`;
+    const cash = {
+      chave: "here",
+      acao: "dinheiro",
+      quem: "pessoa",
+      valor: "10,00",
+      obra: "sala",
+      pedido: "cash",
+      data: fields.data,
+      combinado: "",
+    };
+    expect((await change(path, cash)).status).toBe(303);
+    const person = await get(path);
+    const rows = person.split('<li class="agreement">').slice(1);
+    expect(rows).toHaveLength(3);
+    for (const [index, day] of ["31/03/2026", "30/04/2026", "31/05/2026"].entries()) {
+      const code = addressCode(`agreement:plan:abc:${index + 1}`);
+      const label = `Mensal · ${index + 1}/3 · vencimento ${day}`;
+      const row = rows[2 - index]?.split("</form>")[0];
+      expect(row).toContain(label);
+      expect(row).toContain(`name="combinado" value="${code}"`);
+      expect(person).toContain(`<option value="${code}">Receber · Sala · ${label} · R$ 10,00</option>`);
+    }
+    const first = { ...cash, pedido: "first", combinado: addressCode("agreement:plan:abc:1") };
+    expect((await change(path, first)).status).toBe(303);
+    const settled = await get(path);
+    expect(settled).toContain("Quitado · Mensal · 1/3 · vencimento 31/03/2026");
+    expect(settled).not.toContain(`<option value="${first.combinado}">`);
+    expect(settled).toContain("Receber · Sala · Mensal · 2/3 · vencimento 30/04/2026");
   });
   it("accepts a pool, a pack and a single payable, and lists past and future dates accurately", async () => {
     const { store, send, get } = await app();
@@ -107,6 +146,12 @@ describe("accept-planning-page: the owner chooses and records a payment schedule
     expect(await get("?lado=pagar")).toContain("Vencido em 30/03/2026");
     expect((await send({ ...fields, forma: "pack", pedido: "p" })).status).toBe(303);
     expect(await get()).toContain("Pacote · 3 unidades");
+    const aging = await get("/dinheiro?lado=receber");
+    expect(aging).toContain("Sala · Pacote · 3 unidades</a><span>31/03/2026");
+    expect(aging).not.toContain("parte 1 de 3");
+    const person = await get(`/pessoas/${addressCode("p:a")}`);
+    expect(person).toContain("Pagar · Sala · Único · vencimento 30/03/2026 · R$ 10,00");
+    expect(person).toContain("Receber · Sala · Pacote · 3 unidades · vencimento 31/03/2026 · R$ 10,00");
     expect(await get()).toContain("Rateio · 2/2");
     expect(store.read().ledger.obligations.map((o) => o.debtor)).toEqual(["a", "b", "own-side", "a"]);
   });
@@ -139,12 +184,12 @@ describe("accept-pack-use: a use changes the remaining units, independently of p
   it("shows the number left, protects a stale action and preserves corrections in the history", async () => {
     const { store, get, send, change } = await app();
     await send({ ...fields, forma: "pack", quantidade: "2" });
-    const path = "/" + addressCode("agreement:plan:abc:1");
     await send({ ...fields, forma: "single", pedido: "other" });
+    const path = `/combinados/${addressCode("agreement:plan:abc:1")}`;
     const original = store.read().ledger.obligations[0];
     const first = await get(path);
     expect(first).toContain("2 de 2 unidades disponíveis");
-    expect(first).toContain(`method="post" action="/combinados${path}"`);
+    expect(first).toContain(`method="post" action="${path}"`);
     expect(first).toContain('name="chave" value="here"');
     expect(first).toContain('name="versao" value="0"');
     expect(first).toContain('name="acao" value="usar">Registrar uso</button>');
@@ -166,7 +211,7 @@ describe("accept-pack-use: a use changes the remaining units, independently of p
       expect((await change(path, { ...form, ...values })).status).toBe(400);
     }
     expect((await change(path, { chave: "here", pedido: "p", acao: "usar" })).status).toBe(400);
-    const absent = await change("/nada", form);
+    const absent = await change("/combinados/nada", form);
     expect(absent.status).toBe(404);
     expect(absent.headers.get("content-type")).toBe("text/plain; charset=utf-8");
     expect(await absent.text()).toBe("Pacote não encontrado.");
@@ -176,7 +221,7 @@ describe("accept-pack-use: a use changes the remaining units, independently of p
     expect(await stale.text()).toBe("Confira o saldo do pacote e tente de novo.");
     const result = await change(path, form);
     expect(result.status).toBe(303);
-    expect(result.headers.get("location")).toBe(`/combinados${path}`);
+    expect(result.headers.get("location")).toBe(path);
     expect((await change(path, form)).status).toBe(303);
     expect((await change(path, { ...form, pedido: "another" })).status).toBe(409);
     expect((await change(path, { ...form, acao: "desfazer", versao: "1" })).status).toBe(409);
@@ -197,7 +242,7 @@ describe("accept-pack-use: a use changes the remaining units, independently of p
     const current = store.read().ledger.obligations[0];
     expect(current?.amount).toBe(original?.amount);
     expect(store.read().ledger.payments).toEqual([]);
-    const other = "/" + addressCode("agreement:plan:other:1");
+    const other = `/combinados/${addressCode("agreement:plan:other:1")}`;
     expect((await change(other, form)).status).toBe(404);
     expect(await get(other)).not.toContain("Registrar uso");
   });

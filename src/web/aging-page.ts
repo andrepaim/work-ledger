@@ -4,7 +4,7 @@ import { toldChanges } from "../core/notice-asks.ts";
 import { waits } from "../core/waiting.ts";
 import type { Records } from "../store/rows.ts";
 import { addressCode } from "./address-code.ts";
-import { formatDay } from "./format.ts";
+import { formatDay, formatPlan } from "./format.ts";
 import { amount, escapeHtml } from "./markup.ts";
 import { chooseDays } from "./money-period.ts";
 import { toldOf } from "./notices.ts";
@@ -84,7 +84,12 @@ function row(records: Records, group: Group): string {
 function detail(line: Line): string {
   const { obligation, waiting, open, age, due } = line;
   const { plan } = obligation;
-  const part = plan && plan.count > 1 ? ` · parte ${plan.part} de ${plan.count}` : "";
+  const part =
+    plan?.shape === "pack"
+      ? ` · ${formatPlan(plan)}`
+      : plan && plan.count > 1
+        ? ` · parte ${plan.part} de ${plan.count}`
+        : "";
   const label = waiting === open ? "A conferir" : labels[age];
   const date = due === undefined ? "" : `${formatDay(due)} · `;
   const ask = waiting === 0 ? "" : `<a href="/conferir">${amount(waiting)} a conferir</a>`;
