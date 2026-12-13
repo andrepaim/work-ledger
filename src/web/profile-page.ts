@@ -1,5 +1,14 @@
 import { ownRecord } from "../core/people.ts";
-import { type WorkWord, workPresets, workSaid } from "../core/profile.ts";
+import {
+  defaults,
+  rhythms,
+  type Settings,
+  shapeKeys,
+  shapes,
+  type WorkWord,
+  workPresets,
+  workSaid,
+} from "../core/profile.ts";
 import type { Records } from "../store/rows.ts";
 import { hiddenField } from "./form-fields.ts";
 import { escapeHtml, icon } from "./markup.ts";
@@ -75,7 +84,8 @@ export function profilePage(records: Records, shown: ProfileShown): Page {
       `palavras do seu.</p>${done}${appearsPart(records)}` +
       `<form class="sheet profile-form" method="post" action="${profilePath}">${hiddenField("chave", shown.secret)}` +
       `${workCards(work, shown.typed)}${samplePart(work)}` +
-      '<button class="btn primary">Salvar</button></form>',
+      '<button class="btn primary">Salvar</button></form>' +
+      settingsForm(records.profile.settings ?? defaults, shown.secret),
   };
 }
 
@@ -182,5 +192,34 @@ function samplePart(work: WorkWord): string {
   return (
     '<section class="sample" aria-labelledby="amostra"><h2 id="amostra">Como fica nas telas, com a palavra salva</h2>' +
     `<ul>${sentences.map((each) => `<li>${each}</li>`).join("")}</ul></section>`
+  );
+}
+
+function settingsForm(settings: Settings, secret: string): string {
+  const toggle = (key: string, label: string, on: boolean) =>
+    `<label class="choice"><input type="checkbox" name="${key}" value="sim"${on ? " checked" : ""}>${label}</label>`;
+  const text = (key: string, label: string, word: string) =>
+    `<label class="field">${label}<input class="input text" name="${key}" value="${escapeHtml(word)}" maxlength="30" pattern="[\\p{L} \\-]*\\p{L}[\\p{L} \\-]*" required></label>`;
+  return (
+    '<form class="sheet profile-form" method="post" action="/perfil">' +
+    hiddenField("chave", secret) +
+    hiddenField("palavra", "preferencias") +
+    '<h2>Como você trabalha</h2><div class="pair">' +
+    text("cliente", "Cliente", settings.client) +
+    text("fechamento", "Fechamento", settings.closing) +
+    "</div>" +
+    '<fieldset class="choices"><legend>Formas de combinado em uso</legend><div class="work-grid">' +
+    shapeKeys.map((key) => toggle(key, shapes[key], settings.shapes.includes(key))).join("") +
+    "</div></fieldset>" +
+    '<fieldset class="choices"><legend>Módulos</legend>' +
+    toggle("agenda", "Agenda", settings.agenda) +
+    toggle("costs", "Custos repassados", settings.costs) +
+    toggle("team", "Pagamentos à equipe", settings.team) +
+    "</fieldset>" +
+    '<label class="field">Ritmo de fechamento<select class="input" name="ritmo">' +
+    Object.entries(rhythms)
+      .map(([key, name]) => `<option value="${key}"${settings.rhythm === key ? " selected" : ""}>${name}</option>`)
+      .join("") +
+    '</select></label><button class="btn primary">Salvar preferências</button></form>'
   );
 }

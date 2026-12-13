@@ -1,7 +1,7 @@
 import { accepted, type Outcome, refused } from "./outcome.ts";
 
 // The business's profile: the words its screens use. The structure is the same for every business; the words are its
-// own. For now the profile holds one word, what the business calls a piece of work: `obra` for a contractor,
+// own. The business chooses what it calls a piece of work: `obra` for a contractor,
 // `encomenda` for a baker, `turma` for a teacher.
 
 /** Whether a word is feminine, `a obra`, or masculine, `o serviço`, which the articles before it agree with. */
@@ -14,7 +14,7 @@ export type Gender = "f" | "m";
 export type WorkWord = { readonly singular: string; readonly plural: string; readonly gender: Gender };
 
 /** The words of a business's screens: what it calls a piece of work. */
-export type Profile = { readonly work: WorkWord };
+export type Profile = { readonly work: WorkWord; readonly settings?: Settings };
 
 /** The word a business has until it chooses one: `obra`, `obras`, feminine. */
 export const defaultWorkWord: WorkWord = { singular: "obra", plural: "obras", gender: "f" };
@@ -112,4 +112,64 @@ export function workSaid(work: WorkWord, form: WorkForm): string {
 export function capitalised(text: string): string {
   const [first = "", ...rest] = text;
   return first.toUpperCase() + rest.join("");
+}
+
+export const shapes = {
+  single: "Único",
+  staged: "Em etapas",
+  recurring: "Mensal",
+  tab: "Conta",
+  pack: "Pacote",
+  pool: "Rateio",
+} as const;
+export type Shape = keyof typeof shapes;
+export const rhythms = {
+  day: "Dia",
+  week: "Semana",
+  fortnight: "Quinzena",
+  month: "Mês",
+  job: "Por trabalho",
+} as const;
+export type Rhythm = keyof typeof rhythms;
+export type Settings = {
+  readonly client: string;
+  readonly closing: string;
+  readonly rhythm: Rhythm;
+  readonly shapes: readonly Shape[];
+  readonly costs: boolean;
+  readonly team: boolean;
+  readonly agenda: boolean;
+};
+
+export const defaults: Settings = {
+  client: "cliente",
+  closing: "Fechamento",
+  rhythm: "job",
+  shapes: ["single"],
+  costs: true,
+  team: true,
+  agenda: false,
+};
+export const shapeKeys = Object.keys(shapes) as Shape[];
+
+/** Check preferences read from a database before using the words or switching on a module. */
+export function checkedSettings(value: unknown): Settings {
+  const s = value as Settings;
+  if (
+    !s ||
+    typeof s.client !== "string" ||
+    wordOf(s.client) !== s.client ||
+    typeof s.closing !== "string" ||
+    !wordOf(s.closing) ||
+    typeof s.rhythm !== "string" ||
+    !Object.hasOwn(rhythms, s.rhythm) ||
+    !Array.isArray(s.shapes) ||
+    !s.shapes.every((shape) => shapeKeys.includes(shape)) ||
+    typeof s.agenda !== "boolean" ||
+    typeof s.costs !== "boolean" ||
+    typeof s.team !== "boolean"
+  ) {
+    throw new Error("profile: invalid business settings");
+  }
+  return s;
 }

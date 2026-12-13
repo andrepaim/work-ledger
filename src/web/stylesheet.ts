@@ -926,6 +926,7 @@ function profile(): string {
 .appears-none { flex: 0 0 100%; font-size: 14px; line-height: 1.45; color: var(--ink-2); }
 .appears a { font-size: 14px; font-weight: 500; }
 .profile-form { display: grid; gap: 24px; }
+.profile-form + .profile-form { margin-top: 24px; }
 .work-cards { min-width: 0; margin: 0; padding: 0; border: 0; }
 .work-cards > legend { margin-bottom: 12px; padding: 0; font-size: 12px; font-weight: 600; line-height: 1.4; color: var(--ink-2); }
 .work-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }

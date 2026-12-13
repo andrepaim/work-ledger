@@ -296,3 +296,7 @@ fails when a claim has no test or a test cites an identifier that is not listed 
 
 - The read-only sources page shows the coverage kept for the bank, WhatsApp and documents, explains how to import each source and discloses what AI reading sends. The import history lists completed bank and chat reads newest first, with their local time, inclusive days covered and the four counts of changes. Account and chat identifiers stay out of the page. {#accept-sources-page}
 - The server can run an import requested from *Fontes* using its existing command, in dry-run mode whenever the server is. The forms require the server secret and the same origin checks as decisions. A valid period is required. A conversation also requires its identifier, a job and consent to send content for reading. While an import runs another is refused. The result discloses no command output. The demo has no importer. {#accept-import-from-sources}
+
+## Business preferences
+
+- The owner can change the client and closing labels, closing rhythm, active agreement shapes and optional modules separately from the job word. Old profiles keep their word and use the defaults. Invalid settings are refused. Saving preferences never changes the ledger. {#accept-business-settings}

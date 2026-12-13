@@ -116,6 +116,7 @@ describe("accept-profile-page: Perfil do negócio shows how the business appears
     expect(await mainAt("/perfil")).toBe(
       `<main id="conteudo">${head}${noOwnRecord}` +
         form(`${presetCards("obras")}${otherCard(false, otherFields())}`, feminineSample) +
+        initialSettings +
         "</main>",
     );
   });
@@ -176,6 +177,7 @@ describe("accept-profile-page: Perfil do negócio shows how the business appears
     expect(await mainAt("/perfil?feito=salvo")).toBe(
       `<main id="conteudo">${head}${done}${noOwnRecord}` +
         form(`${presetCards("obras")}${otherCard(false, otherFields())}`, feminineSample) +
+        initialSettings +
         "</main>",
     );
     for (const query of ["", "?feito=salva", "?feito=", "?salvo"]) {
@@ -487,3 +489,95 @@ describe("accept-profile-page: the profile is saved from its page, in one transa
     expect(store.read()).toEqual(prumo());
   });
 });
+
+const settingsFields = {
+  chave: secret,
+  palavra: "preferencias",
+  cliente: "  Responsável ",
+  fechamento: "Acerto   de sexta",
+  ritmo: "week",
+  staged: "sim",
+  tab: "sim",
+  agenda: "sim",
+  team: "sim",
+};
+const settings = {
+  client: "responsável",
+  closing: "Acerto de sexta",
+  rhythm: "week",
+  shapes: ["staged", "tab"],
+  agenda: true,
+  team: true,
+  costs: false,
+};
+
+describe("accept-business-settings: the owner can change words, agreement shapes, modules and closing rhythm independently of work", () => {
+  it("saves and edits preferences without losing a work word or altering the ledger", async () => {
+    const { store, own } = await serving();
+    const before = store.read();
+    expect(await send(own, settingsFields)).toMatchObject({ status: 303, location: "/perfil?feito=salvo" });
+    expect(store.read()).toEqual({ ...before, profile: { ...before.profile, settings } });
+    const page = (await ask(`${own}/perfil`)).body;
+    expect(page).toContain('name="cliente" value="responsável"');
+    expect(page).toContain('name="fechamento" value="Acerto de sexta"');
+    expect(page).toContain('<option value="week" selected>Semana</option>');
+    expect(page).toContain('name="staged" value="sim" checked>Em etapas');
+    expect(page).toContain('name="tab" value="sim" checked>Conta');
+    expect(page).toContain('name="agenda" value="sim" checked>Agenda');
+    expect(page).toContain('name="team" value="sim" checked>Pagamentos à equipe');
+    expect(page).toContain('name="costs" value="sim">Custos repassados');
+    expect(page).toContain('name="single" value="sim">Único');
+    await send(own, { chave: secret, palavra: "serviços" });
+    expect(store.read().profile).toEqual({ ...services, settings });
+    expect((await ask(`${own}/combinados`)).body).toContain("A receber de cada responsável e a pagar a fornecedores.");
+    expect((await send(own, { ...settingsFields, ritmo: "month", costs: "sim", agenda: "", team: "" })).status).toBe(
+      303,
+    );
+    expect(store.read().profile).toEqual({
+      ...services,
+      settings: { ...settings, rhythm: "month", costs: true, agenda: false, team: false },
+    });
+  });
+  it("rejects invalid words, missing fields, unknown rhythms and unauthorized writes", async () => {
+    const { store, own } = await serving();
+    const before = store.read();
+    for (const change of [{ cliente: "<X>" }, { fechamento: "123" }, { ritmo: "hora" }]) {
+      expect((await send(own, { ...settingsFields, ...change })).status).toBe(400);
+    }
+    for (const field of ["cliente", "fechamento", "ritmo"]) {
+      const form: Record<string, string> = { ...settingsFields };
+      delete form[field];
+      expect((await send(own, form)).status).toBe(400);
+    }
+    expect((await send(own, { ...settingsFields, chave: "wrong" })).status).toBe(403);
+    expect(store.read()).toEqual(before);
+  });
+});
+
+const initialSettings = (() => {
+  const word = (name: string, label: string) =>
+    `<label class="field">${label}<input class="input text" name="${name}" value="${name === "cliente" ? name : label}" maxlength="30" pattern="[\\p{L} \\-]*\\p{L}[\\p{L} \\-]*" required></label>`;
+  const choice = (key: string, name: string, checked = false) =>
+    `<label class="choice"><input type="checkbox" name="${key}" value="sim"${checked ? " checked" : ""}>${name}</label>`;
+  return (
+    '<form class="sheet profile-form" method="post" action="/perfil">' +
+    `<input type="hidden" name="chave" value="${keys.secret}"><input type="hidden" name="palavra" value="preferencias">` +
+    '<h2>Como você trabalha</h2><div class="pair">' +
+    word("cliente", "Cliente") +
+    word("fechamento", "Fechamento") +
+    '</div><fieldset class="choices"><legend>Formas de combinado em uso</legend><div class="work-grid">' +
+    choice("single", "Único", true) +
+    choice("staged", "Em etapas") +
+    choice("recurring", "Mensal") +
+    choice("tab", "Conta") +
+    choice("pack", "Pacote") +
+    choice("pool", "Rateio") +
+    '</div></fieldset><fieldset class="choices"><legend>Módulos</legend>' +
+    choice("agenda", "Agenda") +
+    choice("costs", "Custos repassados", true) +
+    choice("team", "Pagamentos à equipe", true) +
+    '</fieldset><label class="field">Ritmo de fechamento<select class="input" name="ritmo">' +
+    '<option value="day">Dia</option><option value="week">Semana</option><option value="fortnight">Quinzena</option><option value="month">Mês</option><option value="job" selected>Por trabalho</option>' +
+    '</select></label><button class="btn primary">Salvar preferências</button></form>'
+  );
+})();

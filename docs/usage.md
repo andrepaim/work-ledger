@@ -276,6 +276,10 @@ forms of up to 30 characters using letters, spaces and hyphens, and choose the g
 **Salvar** to apply the preference across the app. Save another value to change it again. Addresses stay
 the same, including `/obras`.
 
+Under **Como você trabalha**, enter the words for the client and closing. Choose which agreement shapes you use,
+optional modules and how often you close. Press **Salvar preferências** separately. Changing these choices preserves
+the ledger and the work word.
+
 ## Checking the connections
 
 These optional checks run outside CI. Use live checks only with your own accounts. `check:saldo`,

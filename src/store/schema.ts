@@ -448,4 +448,5 @@ export const migrations: readonly string[] = [
     UNIQUE (source, transaction_id)
   ) STRICT;
   `,
+  `ALTER TABLE profile ADD COLUMN settings TEXT CHECK (settings IS NULL OR json_valid(settings));`,
 ];

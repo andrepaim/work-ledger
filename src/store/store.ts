@@ -156,7 +156,7 @@ function tables(): Readonly<Record<keyof Rows, Columns>> {
     },
     people: { key: ["id"], rest: ["name"], removable: true },
     person_identifiers: { key: ["kind", "value"], rest: ["person", "source"], whole: true },
-    profile: { key: [], rest: ["work_singular", "work_plural", "work_gender"], whole: true },
+    profile: { key: [], rest: ["work_singular", "work_plural", "work_gender", "settings"], whole: true },
   };
 }
 

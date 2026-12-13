@@ -32,7 +32,9 @@ export function agreementList(records: Records, query: string): Page {
     screen: "agreements",
     content:
       '<div class="head"><h1>Combinados</h1><a class="btn primary" href="/pessoas">Novo combinado</a></div>' +
-      '<p class="lead">Tudo o que foi combinado com clientes e fornecedores.</p>' +
+      (records.profile.settings === undefined
+        ? '<p class="lead">Tudo o que foi combinado com clientes e fornecedores.</p>'
+        : `<p class="lead">A receber de cada ${escapeHtml(records.profile.settings.client)} e a pagar a fornecedores.</p>`) +
       '<div class="chips" role="group" aria-label="Filtrar combinados">' +
       `<a href="${receive}"${out ? "" : current}>A receber<span class="n">${incoming.length}</span></a>` +
       `<a href="${pay}"${out ? current : ""}>A pagar<span class="n">${outgoing.length}</span></a></div>` +

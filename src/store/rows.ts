@@ -24,7 +24,7 @@ import {
 } from "../core/ledger.ts";
 import { centavos } from "../core/money.ts";
 import { type Identifier, type People, recordPerson } from "../core/people.ts";
-import { defaultProfile, type Gender, type Profile, wellFormedWork } from "../core/profile.ts";
+import { checkedSettings, defaultProfile, type Gender, type Profile, wellFormedWork } from "../core/profile.ts";
 import type { Action, Change, Command, Proposal, ProposalState } from "../core/proposals.ts";
 import { readingOf } from "../core/reading.ts";
 import type { Line, Settlement, SettlementState } from "../core/settlements.ts";
@@ -284,7 +284,12 @@ type PersonIdentifierRow = { readonly person: string; readonly value: string } &
 );
 
 /** The business's profile: what it calls a piece of work. */
-type ProfileRow = { readonly work_singular: string; readonly work_plural: string; readonly work_gender: Gender };
+type ProfileRow = {
+  readonly work_singular: string;
+  readonly work_plural: string;
+  readonly work_gender: Gender;
+  readonly settings: string | null;
+};
 
 /** The records as rows, one list per table. The names are the tables' and the fields are their columns. */
 export type Rows = {
@@ -373,7 +378,12 @@ export function toRows(records: Records): Rows {
       ),
     ),
     profile: [
-      { work_singular: profile.work.singular, work_plural: profile.work.plural, work_gender: profile.work.gender },
+      {
+        work_singular: profile.work.singular,
+        work_plural: profile.work.plural,
+        work_gender: profile.work.gender,
+        settings: profile.settings === undefined ? null : JSON.stringify(profile.settings),
+      },
     ],
   };
 }
@@ -459,7 +469,7 @@ function profileOf(rows: readonly ProfileRow[]): Profile {
       `profile: what is kept as the word for a piece of work is not well formed: ${JSON.stringify(work)}`,
     );
   }
-  return { work };
+  return row.settings === null ? { work } : { work, settings: checkedSettings(JSON.parse(row.settings)) };
 }
 
 /** The people the rows hold, each recorded in turn by the core's rules, with the identifiers rows name for them. */

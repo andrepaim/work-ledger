@@ -357,8 +357,8 @@ the business appears (the own record's name, edited on its own page) and lets th
 calls a piece of work**: seven presets (*Obras e reformas*, *Encomendas*, *Atendimentos*, *Serviços*, *Projetos*,
 *Turmas e aulas*, *Pedidos de clientes*) or a word of its own, singular, plural and gender. Every screen that names a
 piece of work uses it, with the agreement Portuguese asks of its gender; addresses do not change. The change takes
-effect on saving, the pages having no script. What follows in this section (the client's word, the closing, the
-shapes, the modules, the rhythm) is still the design, not built.
+effect on saving, the pages having no script. A second form saves the client and closing labels,
+active shapes, modules and closing rhythm. Demo datasets remain separate from real records.
 
 - **Tipo de negócio**: cards for presets: "Obras e reformas", "Encomendas", "Mensalidades", "Atendimentos com hora
   marcada", "Vendas na conta", "Personalizado". The three presets with data (section 9) switch the whole prototype; the

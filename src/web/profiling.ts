@@ -1,5 +1,15 @@
 import { accepted, type Outcome, refused } from "../core/outcome.ts";
-import { type WorkWord, workPresets, workWordOf } from "../core/profile.ts";
+import {
+  capitalised,
+  type Rhythm,
+  rhythms,
+  type Settings,
+  shapeKeys,
+  type WorkWord,
+  wordOf,
+  workPresets,
+  workWordOf,
+} from "../core/profile.ts";
 import type { Records } from "../store/rows.ts";
 import { formFrom, malformed, seeOther } from "./own-form.ts";
 import {
@@ -20,7 +30,7 @@ import { frameOf, page, type Response, type View } from "./respond.ts";
 // server reads the headers and the body, and runs `saved` in one transaction of the store.
 
 /** What the form asks: the word it gives, or, when `Outro` gives one that cannot be taken, what it held. */
-export type Profiling = Outcome<WorkWord, ProfileTyped>;
+export type Profiling = Outcome<WorkWord | Settings, ProfileTyped>;
 
 /**
  * What the form `body` holds, each field by its first value: refused, before any other field is used, when its `chave`
@@ -35,6 +45,7 @@ export function profilingOf(body: Uint8Array, secret: string): Outcome<Profiling
     return form;
   }
   const choice = form.value.get(profileFields.choice);
+  if (choice === "preferencias") return preferences(form.value);
   const preset = workPresets.find(({ word }) => presetChoice(word) === choice);
   if (preset !== undefined) {
     return accepted(accepted(preset.word));
@@ -58,7 +69,13 @@ export type NotSaved = { readonly records: Records; readonly typed: ProfileTyped
  */
 export function saved(records: Records, asked: Profiling): Outcome<Records, NotSaved> {
   return asked.ok
-    ? accepted({ ...records, profile: { work: asked.value } })
+    ? accepted({
+        ...records,
+        profile: {
+          ...records.profile,
+          ...("client" in asked.value ? { settings: asked.value } : { work: asked.value }),
+        },
+      })
     : refused({ records, typed: asked.refusal });
 }
 
@@ -72,4 +89,23 @@ export function profilingAnswer(outcome: Outcome<Records, NotSaved>, view: View)
   }
   const { records, typed } = outcome.refusal;
   return page(frameOf(records, view), profilePage(records, { secret: view.keys.secret, saved: false, typed }), 422);
+}
+
+function preferences(form: URLSearchParams): Outcome<Profiling, Response> {
+  const client = wordOf(form.get("cliente") ?? "");
+  const closing = wordOf(form.get("fechamento") ?? "");
+  const rhythm = form.get("ritmo");
+  if (!client || !closing || rhythm === null || !Object.hasOwn(rhythms, rhythm)) return refused(malformed);
+  const on = (name: string) => form.get(name) === "sim";
+  return accepted(
+    accepted({
+      client,
+      closing: capitalised(closing),
+      rhythm: rhythm as Rhythm,
+      shapes: shapeKeys.filter(on),
+      agenda: on("agenda"),
+      costs: on("costs"),
+      team: on("team"),
+    }),
+  );
 }

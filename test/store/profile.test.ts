@@ -82,7 +82,7 @@ describe("accept-profile-kept: the business's profile is kept as one row, and no
     expect(reopened.read().profile).toEqual(bakery);
     reopened.close();
     expect(rowsOf(file)).toEqual([
-      { position: 1, work_singular: "encomenda", work_plural: "encomendas", work_gender: "f" },
+      { position: 1, settings: null, work_singular: "encomenda", work_plural: "encomendas", work_gender: "f" },
     ]);
   });
 
@@ -96,7 +96,9 @@ describe("accept-profile-kept: the business's profile is kept as one row, and no
     keep(store, defaultProfile);
     store.close();
 
-    expect(rowsOf(file)).toEqual([{ position: 1, work_singular: "obra", work_plural: "obras", work_gender: "f" }]);
+    expect(rowsOf(file)).toEqual([
+      { position: 1, settings: null, work_singular: "obra", work_plural: "obras", work_gender: "f" },
+    ]);
     const reopened = openStore(file);
 
     expect(reopened.read().profile).toEqual(defaultProfile);
@@ -224,7 +226,58 @@ describe("accept-profile-kept: a database of the last version is brought forward
     expect(schemaOf(created).map((each) => (each as { readonly name: string }).name)).toContain("profile");
     const database = new Database(file);
 
-    expect(database.pragma("user_version", { simple: true })).toBe(15);
+    expect(database.pragma("user_version", { simple: true })).toBe(16);
     database.close();
+  });
+});
+
+describe("accept-business-settings: profile options survive a restart", () => {
+  const settings = {
+    client: "responsável",
+    closing: "Dia de acertar",
+    rhythm: "fortnight",
+    shapes: ["recurring", "pack"],
+    costs: false,
+    team: true,
+    agenda: true,
+  } as const;
+  it("stores the choices and accepts an older row with only the original word", () => {
+    const file = newFile();
+    const db = new Database(file);
+    for (const step of migrations.slice(0, 15)) db.exec(step);
+    db.pragma("user_version = 15");
+    insert(db);
+    db.close();
+    const store = openStore(file);
+    expect(store.read().profile).toEqual(defaultProfile);
+    keep(store, { ...bakery, settings });
+    store.close();
+    const again = openStore(file);
+    expect(again.read().profile).toEqual({ ...bakery, settings });
+    again.close();
+  });
+  it.each([
+    null,
+    ...[
+      { client: null },
+      { client: "Abc" },
+      { closing: null },
+      { closing: "123" },
+      { rhythm: "toString" },
+      { rhythm: ["job"] },
+      { shapes: null },
+      { shapes: ["tab", "other"] },
+      { agenda: 1 },
+      { team: "yes" },
+      { costs: null },
+    ].map((change) => ({ ...settings, ...change })),
+  ])("refuses malformed preferences %j", (value) => {
+    const file = newFile();
+    const db = direct(file);
+    insert(db, { settings: JSON.stringify(value) });
+    db.close();
+    const store = openStore(file);
+    expect(() => store.read()).toThrow("profile: invalid business settings");
+    store.close();
   });
 });
