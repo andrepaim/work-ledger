@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { defaults } from "../../src/core/profile.ts";
 import { emptyRecords, fromRows, toRows } from "../../src/store/rows.ts";
 import { bought, ledgerOf, owed, paid } from "../core/support.ts";
 
@@ -15,6 +16,13 @@ describe("accept-profile-kept: earlier databases can lack preferences, dates and
     expect(rows.payments[0]?.stated_day).toBeNull();
     expect(rows.obligations.map((o) => o.plan)).toStrictEqual([null, null]);
     expect(fromRows(rows).ledger).toStrictEqual(ledger);
+  });
+  it("preserves chosen preferences instead of replacing them with the defaults", () => {
+    const settings = { ...defaults, agenda: !defaults.agenda };
+    const profile = { ...emptyRecords.profile, settings };
+    const rows = toRows({ ...emptyRecords, profile });
+    expect(rows.profile[0]?.settings).toBe(JSON.stringify(settings));
+    expect(fromRows(rows).profile).toStrictEqual(profile);
   });
   it("accept-agreement-plans: preserves dated terms independently of the purpose of the charge", () => {
     const expense = bought("receipt", 20);
