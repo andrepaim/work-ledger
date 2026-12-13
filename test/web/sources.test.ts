@@ -20,7 +20,9 @@ async function sources(records: Records) {
 describe("accept-sources-page: source coverage and import history are visible without revealing raw identifiers", () => {
   it("explains the two read-only sources, AI disclosure and first import when nothing has been read", async () => {
     const page = await sources(emptyRecords);
-    expect(page).toContain("<h1>Fontes</h1>");
+    expect(page).toContain('<div class="head"><h1>Fontes</h1></div><div class="stack"><div class="cols">');
+    expect(page).toContain("<h2>Como atualizar</h2>");
+    expect(page).toContain('</section></div><p class="sheet empty">Nenhuma importação registrada.</p></div></main>');
     expect(page).toContain("nada importado ainda");
     expect(page).toContain("Nenhuma importação registrada.");
     expect(page).toContain("Nada é enviado nem marcado como lido.");
@@ -48,6 +50,10 @@ describe("accept-sources-page: source coverage and import history are visible wi
     expect(page).toContain("1 conversa, lida até 09/01/2026");
     expect(page).toContain("importado até 11/01/2026");
     expect(page).toContain("<h2>Importações recentes</h2>");
+    expect(page).toContain("O resultado mostra mensagens ou movimentos que mudaram em cada leitura.");
+    expect(page).toContain('<ol class="read-history"><li>');
+    expect(page).toContain("</li><li><div><strong>Banco");
+    expect(page).toContain("</li></ol></section></div></main>");
     expect(page).toContain("<strong>WhatsApp</strong><span>10/01/2026 às 11:00</span>");
     expect(page).toMatch(
       /11:00.*09\/01\/2026.*Novos: 0 · Alterados: 0 · Ausentes: 1 · De volta: 0.*Banco.*09:00.*05\/01 a 11\/01\/2026.*Novos: 1.*WhatsApp.*08:05.*Novos: 1/,

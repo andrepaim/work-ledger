@@ -922,7 +922,7 @@ function narrow(): string {
   return `
 @media (max-width: 899px) {
   body { padding-left: 0; background: var(--paper); }
-  .conversation { scroll-margin-top: 76px; }
+  .conversation { scroll-margin-top: 122px; }
   .rail {
     position: sticky; bottom: auto; width: auto; flex-direction: row; align-items: center; gap: 8px;
     padding: 4px 8px 4px 16px; overflow: visible; border-right: 0; border-bottom: 1px solid var(--rule);

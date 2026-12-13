@@ -124,6 +124,12 @@ export async function respond(records: Records, view: View, request: Request): P
     const said = ownerSaid(records.people, records.bank);
     return page(frame, moneyPage(records.bank, said, query, movementLine(records)));
   }
+  return detailAnswer(records, view, frame, request);
+}
+
+/** Sources, settings, supporting documents and individual jobs. */
+function detailAnswer(records: Records, view: View, frame: Frame, request: Request): Response | Promise<Response> {
+  const { path } = request;
   if (path === "/fontes") return page(frame, sourcesPage(records));
   if (path === profilePath) {
     return page(

@@ -223,7 +223,19 @@ Choose **É este o pagamento** to record the payment, its evidence and, if neces
 explains when a movement is unavailable. A confirmed link appears under **Pagamento** with a link to its decision.
 Undoing it returns the question to **A conferir → Pagamentos**.
 
+### Find a person or an amount
+
+Use **Nome ou valor** in the navigation to search names and aliases, or type an exact amount such as `480,00`
+to find matching movements and documents. The search runs locally. The term stays out of the address.
+
+Under **Fontes**, compare source coverage with the history of completed imports. Each row shows the period read
+and the counts of new, changed, missing and returning records. The import timestamp refers to the read itself.
+
 ### Pessoas
+
+Use **Conversa** to follow messages, documents and bank movements in order. In a group you see the other
+participants too. The period above the conversation also filters **Dinheiro**. Follow **Responder em Pedidos**
+to review a suggestion. After you answer, the same message links to your decision.
 
 Filter by source or **Com saldo**. Each entry brings together the names, recent appearances, bank movements,
 documents and questions about a party's identity. If you recognize an entry, resolve its pending identity
