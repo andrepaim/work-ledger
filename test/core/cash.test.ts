@@ -14,6 +14,7 @@ import {
   removePayment,
 } from "../../src/core/ledger.ts";
 import { type Books, decide } from "../../src/core/proposals.ts";
+import { waitingByKind } from "../../src/core/waiting.ts";
 import { accepted, reais } from "./support.ts";
 
 const person = { id: "invented", name: "Loja Inventada", identifiers: [] };
@@ -77,6 +78,8 @@ describe("accept-cash: recording cash immediately as a declared payment", () => 
       expect(recordCash(paid, { ...asked, ...fields }).ok).toBe(false);
     }
     const undone = undo(paid);
+    expect(waitingByKind(paid.proposals).total).toBe(0);
+    expect(waitingByKind(undone.proposals)).toMatchObject({ total: 1, payments: 1, others: 0 });
     expect(undone.ledger).toEqual(emptyLedger);
     expect(cashOf(undone.proposals, person.id)).toBeUndefined();
     expect(recordCash(undone, asked).ok).toBe(false);
