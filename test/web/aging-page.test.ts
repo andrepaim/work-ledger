@@ -35,6 +35,8 @@ async function get(query: string, books: Records = records) {
     { method: "GET", path: "/dinheiro", query },
   );
   expect(reply.status).toBe(200);
+  expect(reply.body).toContain("<title>Dinheiro · Work Ledger</title>");
+  expect(reply.body).toContain("<h1>Dinheiro</h1>");
   expect(reply.body).toContain('<a href="/dinheiro" aria-current="page">');
   return mainOf(String(reply.body));
 }
@@ -72,7 +74,10 @@ describe("accept-money-aging: Dinheiro displays current balances by person and m
     );
     expect(page).toContain("10/12/2026 · Vencido");
     expect(page).toContain(`<a href="/conferir">${value(100)} a conferir</a>`);
-    expect(page).toContain("Pessoa não registrada");
+    expect(page).toContain('<th scope="row">Pessoa não registrada<details><summary>1 combinado</summary>');
+    expect(page).toContain(
+      `<th scope="row"><a href="/pessoas/${codeOf(`p:${contractor.id}`)}">João &amp; &lt;b&gt;</a><details><summary>2 combinados</summary>`,
+    );
     expect(page).toContain("Sem data");
     expect(page).not.toMatch(/<i>|<b>|unknown|segredo|primeira dívida|fornecedor/);
     expect(page).toContain(
