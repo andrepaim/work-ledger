@@ -20,7 +20,7 @@ import { codeOf, contents, friday, gif, holding, jpeg, keys, pdf, png, proposedI
  */
 const everything = (): Records => ({
   ...friday(),
-  ledger: { ...demoFriday.ledger, items: [...demoFriday.ledger.items, proposedItem(contents.quote)] },
+  ledger: { ...demoFriday.ledger, bankEvidence: [], items: [...demoFriday.ledger.items, proposedItem(contents.quote)] },
   bank: bankOf([...weekMovements(), nearGravel()]),
 });
 
@@ -234,6 +234,7 @@ describe("accept-shell-on-every-page: every page carries the navigation, marks i
           "/combinados",
           "/combinados?lado=pagar",
           "/combinados?novo=1",
+          ...["brita", "areia", "etapa-1", "cimento", "instalacao-eletrica"].map((id) => `/combinados/${codeOf(id)}`),
           "/obras",
           `/obras/${codeOf("Reforma da cozinha")}`,
           `/obras/${codeOf("cozinha")}`,

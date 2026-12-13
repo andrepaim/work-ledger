@@ -68,7 +68,7 @@ const everything = (): Records => {
   const records = friday();
   return {
     ...records,
-    ledger: { ...demoFriday.ledger, items: [...demoFriday.ledger.items, kitchenItem()] },
+    ledger: { ...demoFriday.ledger, bankEvidence: [], items: [...demoFriday.ledger.items, kitchenItem()] },
     bank: bankOf([...weekMovements(), nearGravel()]),
     proposals: [...records.proposals, whoIsWho],
   };

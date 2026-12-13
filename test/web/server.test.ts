@@ -209,7 +209,10 @@ describe("accept-local-only: the application answers only on this machine, to re
 /** The application serving the invented Friday with the invented week at the bank, reading the clock `now` if given. */
 async function servingTheWeek(now?: () => Date): Promise<Running> {
   const store = openStore(":memory:");
-  store.change(() => ({ ok: true, value: { ...friday, bank: week() } }));
+  store.change(() => ({
+    ok: true,
+    value: { ...friday, ledger: { ...friday.ledger, bankEvidence: [] }, bank: week() },
+  }));
   return serving(store, now === undefined ? {} : { now });
 }
 

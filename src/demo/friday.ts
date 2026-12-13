@@ -1,5 +1,6 @@
-import { emptyBank } from "../core/bank.ts";
+import type { Observation } from "../core/bank.ts";
 import { emptyConversations } from "../core/conversation.ts";
+import { ownSide } from "../core/ledger.ts";
 import { centavos } from "../core/money.ts";
 import { defaultProfile } from "../core/profile.ts";
 import type { Records } from "../store/rows.ts";
@@ -8,7 +9,7 @@ import type { Records } from "../store/rows.ts";
 // still to be reimbursed. Each reimbursement points at the receipt it repays, recorded as an item; none was read from a
 // photo here, so none has evidence. No name, item, supplier or amount here is real.
 
-export const demoBusiness = "Empreiteiro";
+export const demoBusiness = ownSide;
 
 export const demoJob = "Reforma da cozinha";
 
@@ -16,6 +17,29 @@ const fromClient = { payer: "Cliente", receiver: demoBusiness, job: demoJob, ori
 const owedByClient = { debtor: "Cliente", creditor: demoBusiness, job: demoJob } as const;
 
 const bought = { job: demoJob, day: "2026-01-08", supplierTaxNumber: undefined, evidence: [] } as const;
+
+/** The two Pix deposits, linked below to the single payment each one confirms. */
+function deposit(transaction: string, time: string, description: string, amount: number): Observation {
+  return {
+    movement: {
+      source: "saldo",
+      transaction,
+      account: "conta-demo",
+      date: `2026-01-09T${time}:00.000Z`,
+      amount: centavos(amount),
+      direction: "in",
+      description,
+      bankDescription: "PIX RECEBIDO CLIENTE INVENTADO",
+      counterparty: "Cliente Inventado",
+      accountKind: "bank",
+      rail: "PIX",
+      classification: "income",
+    },
+    firstImport: "sexta",
+    previous: [],
+    missingSince: undefined,
+  };
+}
 
 export const friday: Records = {
   ledger: {
@@ -51,6 +75,7 @@ export const friday: Records = {
         receiver: "Eletricista",
         job: demoJob,
         origin: "statement",
+        statedDay: "2026-01-09",
         amount: centavos(1_200_00),
         documents: [],
       },
@@ -97,14 +122,40 @@ export const friday: Records = {
     ],
     withdrawals: [],
     refunds: [],
-    bankEvidence: [],
+    bankEvidence: [
+      { id: "comprovante-materiais", source: "saldo", transaction: "brita-areia", payment: "pix-reembolso" },
+      { id: "comprovante-etapa", source: "saldo", transaction: "etapa", payment: "pix-etapa-1" },
+    ],
   },
   proposals: [],
   settlements: [],
-  bank: emptyBank,
+  bank: {
+    imports: [
+      {
+        id: "sexta",
+        source: "saldo",
+        from: "2026-01-09",
+        to: "2026-01-09",
+        accounts: [],
+        at: "2026-01-09T18:00:00.000Z",
+        availableUpTo: "2026-01-09T17:59:00.000Z",
+        rows: 2,
+        leftOut: { forecast: 0, pending: 0, otherCurrency: 0 },
+        result: { added: 2, changed: 0, missing: 0, returned: 0 },
+      },
+    ],
+    pendingCards: [],
+    observations: [
+      deposit("brita-areia", "14:40", "Reembolso de brita e areia", 800_00),
+      deposit("etapa", "14:52", "Etapa 1 da cozinha", 5_000_00),
+    ],
+  },
   conversations: emptyConversations,
   readings: [],
   days: [],
-  people: [],
+  people: [
+    { id: "Cliente", name: "Cliente Inventado", identifiers: [{ kind: "name", value: "cliente inventado" }] },
+    { id: "Eletricista", name: "Eletricista Inventado", identifiers: [] },
+  ],
   profile: defaultProfile,
 };

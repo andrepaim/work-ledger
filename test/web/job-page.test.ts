@@ -371,7 +371,7 @@ describe("accept-job-without-business: a job's page says nothing of --business, 
       new RegExp(
         '^<main id="conteudo"><a class="back" href="/obras">Obras</a><h1>Reforma da cozinha</h1><div class="figures">' +
           '<section class="sheet"><h2>Recebido</h2>[\\s\\S]*</div><p class="after">Recebido e pago aparecem lado a ' +
-          'lado e não são somados em um resultado.</p><section class="job-items">',
+          'lado e não são somados em um resultado.</p><section class="job-agreements">',
       ),
     );
     expect(main).toContain(

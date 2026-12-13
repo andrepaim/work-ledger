@@ -69,7 +69,7 @@ describe("accept-summary-shows-friday: the summary page shows the invented Frida
   it("says that received and paid are not added into one result", async () => {
     expect(await contentAt(summary)).toContain(
       '</div><p class="after">Recebido e pago aparecem lado a lado e não são somados em um resultado.</p>' +
-        '<section class="job-items">',
+        '<section class="job-agreements"><h2 class="section-title">Combinados</h2>',
     );
   });
 
