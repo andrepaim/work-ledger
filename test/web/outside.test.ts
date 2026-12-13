@@ -111,7 +111,9 @@ async function everyPage(fetched: Fetch = get): Promise<ReadonlyMap<string, stri
       const body = String((await fetched(path)).body);
       pages.set(path, body);
       waiting.push(
-        ...addressesIn(body).filter((each) => /^\/(obras|documentos|dinheiro|conferir|pessoas)|^\/(\?|$)/.test(each)),
+        ...addressesIn(body).filter((each) =>
+          /^\/(combinados|obras|documentos|dinheiro|conferir|pessoas)|^\/(\?|$)/.test(each),
+        ),
       );
     }
   }
@@ -174,6 +176,8 @@ describe("accept-nothing-from-outside: a page asks no other machine for anything
         expect.arrayContaining([
           "/",
           "/?periodo=outro",
+          "/combinados",
+          "/combinados?lado=pagar",
           "/obras",
           `/obras/${codeOf("Reforma da cozinha")}`,
           `/obras/${codeOf("cozinha")}`,

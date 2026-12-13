@@ -290,7 +290,7 @@ function changesToApply(proposal: Proposal, asked: Asking): readonly Change[] | 
  * The changes the last decision on `proposal` applied and that are in force: the proposal's own for a confirmation,
  * the command's own for a correction, and none for a rejection, a leaving for later or an undo, or with no decision.
  */
-function lastApplied(proposal: Proposal): readonly Change[] {
+export function lastApplied(proposal: Proposal): readonly Change[] {
   const last = proposal.decisions.at(-1);
   if (last?.action === "confirm") {
     return proposal.changes;

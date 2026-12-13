@@ -48,6 +48,10 @@ const peopleIcon = iconOf(
   '<circle cx="9" cy="8.5" r="3.2"/><path d="M3.5 19c.6-3 2.8-4.6 5.5-4.6s4.9 1.6 5.5 4.6"/>' +
     '<path d="M15.5 5.6a3 3 0 0 1 0 5.8M17.5 14.6c1.6.6 2.6 2 3 4.4"/>',
 );
+const agreementsIcon = iconOf(
+  '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/>' +
+    '<path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
+);
 const jobsIcon = iconOf(
   '<rect x="5" y="3.5" width="14" height="17" rx="2"/><path d="M9 3.5V5h6V3.5M8.5 10h7M8.5 13.5h7M8.5 17h4"/>',
 );
@@ -71,6 +75,7 @@ type Screen =
   | "Hoje"
   | "A conferir"
   | "Pessoas"
+  | "Combinados"
   | "Obras"
   | "Dinheiro"
   | "Documentos"
@@ -89,6 +94,7 @@ function navigationOf(current: Screen, waiting = 1): string {
     `<nav aria-label="Principal"><ul class="nav"><li><a href="/"${marked("Hoje")}>${homeIcon}Hoje</a></li>` +
     `<li><a href="/conferir"${marked("A conferir")}>${reviewIcon}A conferir${count}</a></li>` +
     `<li><a href="/pessoas"${marked("Pessoas")}>${peopleIcon}Pessoas</a></li>` +
+    `<li><a href="/combinados"${marked("Combinados")}>${agreementsIcon}Combinados</a></li>` +
     `<li><a href="/obras"${marked("Obras")}>${jobsIcon}Obras</a></li>` +
     `<li><a href="/dinheiro"${marked("Dinheiro")}>${moneyIcon}Dinheiro</a></li></ul>` +
     `<ul class="nav bottom"><li><a href="/documentos"${marked("Documentos")}>${documentsIcon}Documentos</a></li>` +
@@ -112,6 +118,9 @@ function screenOf(path: string): Screen {
   if (path === "/pessoas" || path.startsWith("/pessoas?") || path.startsWith("/pessoas/")) {
     return "Pessoas";
   }
+  if (/^\/combinados([?/]|$)/.test(path)) {
+    return "Combinados";
+  }
   if (path === "/obras" || path.startsWith("/obras/")) {
     return "Obras";
   }
@@ -130,7 +139,7 @@ function pageLinksIn(page: string): readonly string[] {
   return [...page.matchAll(/ href="(\/[^"]*)"/g)]
     .map((match) => String(match[1]).replaceAll("&amp;", "&"))
     .filter((path) =>
-      /^\/(\?|$)|^\/(obras|documentos|conferir|pessoas)(\/|$)|^\/(dinheiro|conferir|pessoas|fontes|perfil)(\?|$)/.test(
+      /^\/(\?|$)|^\/(combinados|obras|documentos|conferir|pessoas)(\/|$)|^\/(combinados|dinheiro|conferir|pessoas|fontes|perfil)(\?|$)/.test(
         path,
       ),
     );
@@ -192,6 +201,7 @@ const unknown = [
   "/arquivos/nada",
   "/letras/nada.woff2",
   "/obras/",
+  "/combinados/nada",
   "/conferir/nada",
   "/conferir/",
   "/conferir/%E0%A4%A",
@@ -220,6 +230,8 @@ describe("accept-shell-on-every-page: every page carries the navigation, marks i
           "/documentos",
           "/fontes",
           "/perfil",
+          "/combinados",
+          "/combinados?lado=pagar",
           "/obras",
           `/obras/${codeOf("Reforma da cozinha")}`,
           `/obras/${codeOf("cozinha")}`,
@@ -287,6 +299,7 @@ describe("accept-shell-on-every-page: every page carries the navigation, marks i
       "/",
       "/conferir",
       "/pessoas",
+      "/combinados",
       "/obras",
       "/dinheiro",
       "/documentos",
@@ -311,6 +324,7 @@ describe("accept-shell-on-every-page: every page carries the navigation, marks i
     expect(await titleOf("/?periodo=outro")).toBe("Hoje · Work Ledger");
     expect(await titleOf("/pessoas?mostrar=conversa")).toBe("Pessoas · Work Ledger");
     expect(await titleOf(`/pessoas/${codeOf(depot)}`)).toBe("Depósito Exemplo Ltda · Work Ledger");
+    expect(await titleOf("/combinados")).toBe("Combinados · Work Ledger");
     expect(await titleOf("/obras")).toBe("Obras · Work Ledger");
     expect(await titleOf(`/obras/${codeOf("Reforma da cozinha")}`)).toBe("Reforma da cozinha · Work Ledger");
     expect(await titleOf("/dinheiro?periodo=total")).toBe("Dinheiro · Work Ledger");
@@ -483,6 +497,12 @@ describe("the visual system: the stylesheet keeps the rules the pages rely on", 
     expect(rules).toContain("\n.period { display: grid; justify-items: end; gap: 8px; }");
     expect(phone).toContain(".head.has-period { grid-template-columns: minmax(0, 1fr); }");
     expect(phone).toContain(".period { justify-items: start; }");
+  });
+
+  it("keeps progress visible beside the amounts and stacks agreements on narrow screens", async () => {
+    const rules = await sheet();
+    expect(rules).toContain(".deals progress, .deal-state progress {");
+    expect(rules).toContain("@media (max-width: 1099px) {\n  table.deals, table.deals tbody { display: block; }");
   });
 
   it("draws Hoje's figures as sheets that are links, with a hover and a focus, and its two columns as one below 1100 px", async () => {

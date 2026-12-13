@@ -9,6 +9,7 @@ import { jobs, jobTotals, recordedFor } from "../core/totals.ts";
 import { waitingItemsFor } from "../core/waiting.ts";
 import type { Records } from "../store/rows.ts";
 import { coded } from "./address-code.ts";
+import { agreementList, agreementPage } from "./agreement-pages.ts";
 import { jobAgreementsPart } from "./agreements.ts";
 import { agreementsToldOf, agreementToldCoded } from "./agreements-told.ts";
 import { documentAskedLine } from "./asked-lines.ts";
@@ -128,7 +129,7 @@ export async function respond(records: Records, view: View, request: Request): P
   return detailAnswer(records, view, frame, request);
 }
 
-/** Sources, settings, supporting documents and individual jobs. */
+/** Agreements, sources, settings, supporting documents and individual jobs. */
 function detailAnswer(records: Records, view: View, frame: Frame, request: Request): Response | Promise<Response> {
   const { path } = request;
   if (path === "/fontes")
@@ -136,6 +137,14 @@ function detailAnswer(records: Records, view: View, frame: Frame, request: Reque
       frame,
       sourcesPage(records, view.today, request.query, view.takeImport === undefined ? undefined : view.keys.secret),
     );
+  if (path === "/combinados") {
+    return page(frame, agreementList(records, request.query));
+  }
+  const agreement = after(path, "/combinados/");
+  if (agreement !== undefined) {
+    const content = agreementPage(records, agreement);
+    return content === undefined ? notFound(frame) : page(frame, content);
+  }
   if (path === profilePath) {
     return page(
       frame,

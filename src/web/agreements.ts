@@ -76,14 +76,14 @@ export function jobAgreementsPart(records: Records, job: string): string {
 }
 
 /** The job of an agreement on a person's page, a link to the job's page. */
-const jobLink = ({ job }: Obligation) => `<a class="agreed-job" href="${jobPath(job)}">${escapeHtml(job)}</a>`;
+export const jobLink = ({ job }: Obligation) => `<a class="agreed-job" href="${jobPath(job)}">${escapeHtml(job)}</a>`;
 
 /**
  * With whom an agreement on a job's page is: `com` and the person recorded under the id of its side that is not the
  * business's own, their name a link to their page; or, when nobody recorded has that id, `com alguém que não está
  * registrado`, never the id.
  */
-function withWhom(records: Records, { debtor, creditor }: Obligation): string {
+export function withWhom(records: Records, { debtor, creditor }: Obligation): string {
   const other = debtor === ownSide ? creditor : debtor;
   const person = records.people.find(({ id }) => id === other);
   return person === undefined
@@ -114,10 +114,18 @@ function row(records: Records, obligation: Obligation, what: string, below: stri
  * it points at, in the secondary look; nothing for any other obligation. The ledger holds the item of every
  * reimbursement it holds.
  */
-function reimbursedItem(records: Records, { purpose }: Obligation): string {
+export function reimbursedItem(records: Records, { purpose }: Obligation): string {
   const item =
     purpose.kind === "reimbursement" ? records.ledger.items.find(({ id }) => id === purpose.item) : undefined;
   return item === undefined ? "" : `<span class="agreed-what">reembolso de ${escapeHtml(item.description)}</span>`;
+}
+
+/** Active shares of payments towards this obligation, in payment order, then allocation order. */
+export function allocatedPayments({ ledger }: Records, obligation: Obligation) {
+  const put = activeAllocations(ledger).filter((each) => each.obligation === obligation.id);
+  return ledger.payments.flatMap((payment) =>
+    put.filter((each) => each.payment === payment.id).map((allocation) => ({ payment, allocation })),
+  );
 }
 
 /**
@@ -129,11 +137,8 @@ function reimbursedItem(records: Records, { purpose }: Obligation): string {
  */
 function settlementLines(records: Records, obligation: Obligation, path: string, keys: FormKeys): string {
   const { ledger } = records;
-  const put = activeAllocations(ledger).filter((each) => each.obligation === obligation.id);
-  const putLines = ledger.payments.flatMap((payment) =>
-    put
-      .filter((each) => each.payment === payment.id)
-      .map((each) => `<li>${paymentLine(records, payment, each.amount)}</li>`),
+  const putLines = allocatedPayments(records, obligation).map(
+    ({ payment, allocation }) => `<li>${paymentLine(records, payment, allocation.amount)}</li>`,
   );
   const offered = ledger.payments.filter((payment) => maySettle(ledger, payment, obligation));
   const offeredLines = offered.map(
@@ -162,7 +167,7 @@ function settlementLines(records: Records, obligation: Obligation, path: string,
  * that amount; and each of its documents as the line of what a movement pays names them (`paidDocumentName`), in its
  * order; the parts apart by a middle dot.
  */
-function paymentLine(records: Records, payment: Payment, part: Centavos): string {
+export function paymentLine(records: Records, payment: Payment, part: Centavos): string {
   const day = paymentDay(records.ledger, records.bank, payment.id, jobTimeZone);
   const whole = part === payment.amount ? "" : ` de um pagamento de ${reais(payment.amount)}`;
   const documents = paidDocuments(records.ledger, records.readings, payment).map(paidDocumentName);

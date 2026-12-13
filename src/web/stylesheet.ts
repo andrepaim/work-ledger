@@ -6,7 +6,7 @@ import { fontFaces, fontPath } from "./fonts.ts";
 /** The stylesheet: the tokens, a rule for each font the application knows, then the pages' rules. */
 export function stylesheet(): string {
   return (
-    `${tokens()}${fontRules()}${base()}${shell()}${surfaces()}${documents()}${money()}${jobs()}${home()}` +
+    `${tokens()}${fontRules()}${base()}${shell()}${surfaces()}${documents()}${money()}${jobs()}${home()}${agreements()}` +
     `${review()}${people()}${profile()}${narrow()}`
   );
 }
@@ -382,6 +382,44 @@ h1 + .job-items, h1 + .job-agreements { margin-top: 0; }
 .job-items .line { margin: 0; }
 table.items td.desc, table.items td.who { overflow-wrap: anywhere; }
 table.items td.docs a { white-space: nowrap; }
+`;
+}
+
+/** Agreement progress and payments. On small screens each row stacks below its name, with the balance beside the status. */
+function agreements(): string {
+  return `
+.head > a.btn.primary { text-decoration: none; }
+.deals .tag { margin-left: 8px; }
+.deals td { padding-block: 12px; }
+h1:has(+ .deal-about) { overflow-wrap: anywhere; }
+.deal-about + .figures .amt { white-space: normal; overflow-wrap: anywhere; }
+.deal-name { font-weight: 500; overflow-wrap: anywhere; }
+.deals .agreed-what, .deal-about .agreed-what { display: block; margin-top: 4px; }
+.paid-part { font-size: 13px; color: var(--ink-2); }
+.deals progress, .deal-state progress {
+  appearance: none; display: block; width: 100%; height: 5px; margin-top: 5px; background: var(--rule);
+  border: 0; border-radius: 4px; overflow: hidden;
+}
+:is(.deals, .deal-state) progress::-webkit-progress-bar { background: var(--rule); }
+:is(.deals, .deal-state) progress::-webkit-progress-value { background: var(--accent); }
+:is(.deals, .deal-state) progress::-moz-progress-bar { background: var(--accent); }
+.deal-state { display: flex; align-items: center; gap: 12px; margin: 16px 0 24px; color: var(--ink-2); font-size: 14px; }
+.deal-state progress { flex: 1; margin: 0; }
+.deal-payments .settled-lines { gap: 8px; font-size: 14px; }
+@media (max-width: 1099px) {
+  table.deals, table.deals tbody { display: block; }
+  table.deals thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  table.deals tbody tr {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px;
+    padding: 12px 16px; border-bottom: 1px solid var(--rule);
+  }
+  table.deals tbody tr:last-child { border-bottom: 0; }
+  table.deals td { display: block; height: auto; min-width: 0; padding: 0; border: 0; grid-column: 1 / -1; }
+  table.deals td.num { grid-column: 2; grid-row: 4; }
+  table.deals td.num::before { content: "Saldo "; font-size: 12px; color: var(--ink-2); }
+  table.deals td:last-child { grid-column: 1; grid-row: 4; }
+  table.deals .paid-part { margin: 6px 0; }
+}
 `;
 }
 

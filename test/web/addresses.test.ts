@@ -238,7 +238,7 @@ const addressesIn = (page: string) =>
 
 /** Whether an address is a page of the application, to be followed. */
 const followed = (address: string) =>
-  /^\/(\?|$)|^\/(conferir|pessoas|obras|documentos|dinheiro|perfil)(\/|\?|$)/.test(address);
+  /^\/(\?|$)|^\/(conferir|pessoas|combinados|obras|documentos|dinheiro|perfil)(\/|\?|$)/.test(address);
 
 /**
  * A form sent with POST: its address, its version, the value of each of its buttons, the movement it names, if it
@@ -474,7 +474,17 @@ async function agree(
   }
   seen.written.push({ address: answer.location, records: after });
   const jobsAfter = jobs(after.ledger).map((job) => `/obras/${codeOf(job)}`);
-  for (const address of [answer.location, "/conferir?tipo=decididas", "/", "/pessoas", ...jobsAfter]) {
+  const agreements = after.ledger.obligations.map(({ id }) => `/combinados/${codeOf(id)}`);
+  for (const address of [
+    answer.location,
+    "/conferir?tipo=decididas",
+    "/",
+    "/pessoas",
+    "/combinados",
+    "/combinados?lado=pagar",
+    ...agreements,
+    ...jobsAfter,
+  ]) {
     const page = String((await get(after, view, address)).body);
     seen.written.push(...addressesIn(page).map((each) => ({ address: each, records: after })));
     for (const form of postedIn(page).filter(({ buttons }) => buttons[0] === "quitar")) {
@@ -641,6 +651,7 @@ const paths = [
   "/",
   "/conferir",
   "/pessoas",
+  "/combinados",
   "/obras",
   "/dinheiro",
   "/documentos",
@@ -652,6 +663,7 @@ const paths = [
   `/conferir/pedido/${hex32}`,
   `/conferir/aviso/${hex32}`,
   `/pessoas/${hex32}`,
+  `/combinados/${hex32}`,
   `/obras/${hex32}`,
   "/documentos/[0-9a-f]{64}(?:#no-banco)?",
   "/arquivos/[0-9a-f]{64}",
@@ -659,6 +671,7 @@ const paths = [
 
 /** The names and values of a query the application defines. */
 const parameters = [
+  "lado=pagar",
   "tipo=(?:itens|pagamentos|pedidos|pessoas|religar|outras|decididas)",
   `feito=(?:${hex32}|registrada|nome|combinado|ligado|sou-eu)`,
   "mostrar=(?:registradas|conversa|documentos|banco|saldo)",
@@ -672,12 +685,13 @@ const shape = new RegExp(
   `^(?:#conteudo|/estilo\\.css|/documentos/[0-9a-f]{64}\\?feito=pago#no-banco|/perfil\\?feito=salvo|(?:${paths.join("|")})(?:\\?(?:${parameters})(?:&(?:${parameters}))*)?)$`,
 );
 
-/** The codes `records` give: of each proposal's id, of each entry's key, and of each job's name. */
+/** The codes `records` give: of each proposal's id, of each entry's key, each agreement's id and each job's name. */
 function codesOf(records: Records, texts: Texts) {
   const { appearances } = appearancesOf(records.conversations, records.bank, records.readings);
   return {
     conferir: records.proposals.map(({ id }) => codeOf(id)),
     pessoas: everyone(records.people, appearances).map((entry) => codeOf(keyOf(entry))),
+    combinados: records.ledger.obligations.map(({ id }) => codeOf(id)),
     obras: [texts.job, texts.otherJob].map(codeOf),
   };
 }
@@ -779,7 +793,7 @@ function check(seen: Seen, texts: Texts): void {
     }
     known.addresses.add(address);
     const { codes } = known;
-    const [, list, code] = /^\/(conferir|pessoas|obras)\/([0-9a-f]{32})/.exec(address) ?? [];
+    const [, list, code] = /^\/(conferir|pessoas|combinados|obras)\/([0-9a-f]{32})/.exec(address) ?? [];
     if (list !== undefined) {
       expect([address, codes[list as keyof typeof codes]]).toEqual([address, expect.arrayContaining([code])]);
     }
@@ -809,7 +823,7 @@ describe("accept-addresses-hold-no-names: every address the application writes i
       const quoteItem = `item-proposal:${contents.quote}`;
       const sandItem = `item-proposal:${contents.sand}`;
       const addresses = seen.written.map(({ address }) => address);
-      const lists = ["conferir", "pessoas", "obras", "documentos"];
+      const lists = ["combinados", "conferir", "pessoas", "obras", "documentos"];
 
       for (const list of lists) {
         expect([list, addresses.some((address) => address.startsWith(`/${list}/`))]).toEqual([list, true]);

@@ -136,8 +136,8 @@ Repeat `--account <id>` to restrict the import to specific accounts. This comman
 
 Work Ledger checks that Saldo is installed, supports read-only access, needs no migration and returns a recognized
 response. It never asks Saldo to synchronize or write. Each run reads the requested period again. Work Ledger
-keeps each posted BRL transaction once, retains revisions and marks an absent transaction as missing. It skips
-pending rows, forecasts and foreign currencies.
+keeps posted BRL transactions, retains revisions and marks an absent transaction as missing. Pending BRL card purchases
+appear separately until posted. Forecasts, other pending rows and foreign currencies are skipped.
 
 The report includes the data path, source dates, account kinds, skipped and imported counts, suggested identities
 and payments that need new bank evidence. It omits names, amounts, account IDs and transaction descriptions.
