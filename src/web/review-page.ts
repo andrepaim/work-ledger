@@ -812,7 +812,7 @@ function doneWords(action: Exclude<Action, "undo">, answers: Answers, question: 
  * words of their own: a payment of a document, a payment said of an agreement, a reimbursement asked, a payment told and
  * an amount agreed in the chat; nothing for any other.
  */
-function answeredDone(action: "confirm" | "reject", question: Question): string | undefined {
+export function answeredDone(action: "confirm" | "reject", question: Question): string | undefined {
   switch (question.as) {
     case "payment":
       return paymentDone[action];

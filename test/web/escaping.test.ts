@@ -377,7 +377,7 @@ type PeopleTexts = {
  * the same whatever the texts, but for the circle's tint of the person, which depends on their name.
  */
 async function peoplePagesOf(texts: PeopleTexts): Promise<readonly string[]> {
-  const named: Message = { ...gravel, senderName: texts.senderName };
+  const named: Message = { ...gravel, senderName: texts.senderName, text: texts.personName };
   const stranger: Message = { ...sand, message: "3EB0STRANGER", sender: texts.sender, senderName: undefined };
   const reading = readingOf({
     receiver: {
@@ -489,6 +489,7 @@ describe("accept-pages-show-text-as-text: what the records hold is shown on the 
         const pages = await peoplePagesOf(texts);
 
         expect(pages.map(peopleTagsOf)).toEqual(neutral.map(peopleTagsOf));
+        expect(pages.join("")).toContain(`<p class="words">${asText(texts.personName)}</p>`);
         const { sender: _id, ...shown } = texts;
         for (const text of Object.values(shown)) {
           expect(pages.some((page) => page.includes(asText(text)))).toBe(true);

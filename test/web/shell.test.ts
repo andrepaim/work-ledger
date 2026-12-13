@@ -201,7 +201,7 @@ describe("accept-shell-on-every-page: every page carries the navigation, marks i
           `/obras/${codeOf("cozinha")}`,
           "/pessoas",
           ...["conversa", "documentos", "banco"].map((filter) => `/pessoas?mostrar=${filter}`),
-          ...[contractor, depot].map((key) => `/pessoas/${codeOf(key)}`),
+          `/pessoas/${codeOf(depot)}`,
           ...[
             "",
             "?periodo=dia",
@@ -210,7 +210,7 @@ describe("accept-shell-on-every-page: every page carries the navigation, marks i
             "?periodo=mes",
             "?periodo=total",
             "?periodo=outro",
-          ].map((period) => `/pessoas/${codeOf(client)}${period}`),
+          ].flatMap((period) => [contractor, client].map((key) => `/pessoas/${codeOf(key)}${period}`)),
           ...[contents.gravel, contents.sand, contents.quote, contents.proof, contents.late].map(
             (hash) => `/documentos/${hash}`,
           ),

@@ -139,7 +139,7 @@ describe("accept-agreements-shown: a recorded person's page says what was agreed
         '<h2 class="section-title">Como aparece</h2>.*?</section><section class="person-part"><h2 ' +
           'class="section-title">Combinados</h2><p class="sheet empty">Nenhum combinado com esta pessoa\\.</p>' +
           `${disclosure(cimento, []).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}</section>` +
-          '<section class="person-part"><div class="head has-period part-head"><h2 class="section-title">Dinheiro</h2>',
+          '<div class="entry-period">.*?<section class="person-part"><h2 class="section-title">Dinheiro</h2>',
       ),
     );
   });

@@ -1,6 +1,6 @@
 import { agreementOf, settlementOf } from "../core/agreements.ts";
 import { type Appearances, appearancesOf } from "../core/appearances.ts";
-import { dayIn, jobTimeZone } from "../core/days.ts";
+import { jobTimeZone } from "../core/days.ts";
 import {
   appearancesIn,
   documentRoles,
@@ -24,10 +24,12 @@ import { type Proposal, undoRefusal } from "../core/proposals.ts";
 import { longestName } from "../core/reading.ts";
 import { mineOf, type NobodysEntry, recordingOf, renameOf } from "../core/register.ts";
 import { type Waiting, waitingQuestions } from "../core/review.ts";
+import { streamWith } from "../core/stream.ts";
 import type { Records } from "../store/rows.ts";
 import type { Agreeing } from "./agreement-fields.ts";
 import { agreementsPart } from "./agreements.ts";
 import { balanceCell, balanceFigure, entryBalance, hasOpen } from "./balance-figure.ts";
+import { conversationPart } from "./conversation.ts";
 import { documentPath } from "./document-bank.ts";
 import { labelOf, movementLine } from "./document-pages.ts";
 import { documentsOf } from "./documents.ts";
@@ -46,6 +48,7 @@ import {
 } from "./people-query.ts";
 import { notValidLine, periodControl } from "./period-control.ts";
 import type { PeriodQuery } from "./period-query.ts";
+import { daysTold } from "./reimbursements.ts";
 import { undoForm } from "./review-page.ts";
 import { proposalCode, reviewAddress } from "./review-query.ts";
 import { appearanceCards, identifierWords, keptWords } from "./review-questions.ts";
@@ -56,7 +59,7 @@ import type { Page } from "./shell.ts";
 // documents. Read only but for these forms: on the page of an entry of nobody's that no question waiting touches, one
 // that registers it as a person and one that says it is the business's own, and on a person's page one that renames
 // them and one that says what was agreed with them. Only what the engine can tell is shown: a person's balance is what
-// is open of what was agreed with them, each way, never netted, and there is no role or timeline. Every name comes from
+// is open of what was agreed with them, each way, never netted, and the timeline shows only their conversations. Every name comes from
 // the records and
 // goes through `escapeHtml`, and is only ever the content of an element, but for the name a form's field holds, its
 // value; an entry's address holds the code of its key, and neither a key nor an id, a person's or a chat sender's, is
@@ -321,8 +324,8 @@ function pageOf(records: Records, entry: Someone, waiting: readonly Waiting[], s
       `<p class="status">${statusOf(entry)}</p>${unconfirmed(entry, asking)}</div>` +
       `${balanceFigure(entryBalance(records.ledger, entry))}</div>` +
       `${alert}${registerForm(records, entry, asking, shown)}${renameForm(entry, shown)}` +
-      `${appearing(entry)}${agreementsOf(records, entry, shown)}${moneyPart(records, entry, shown.query)}` +
-      `${documentsPart(records, entry)}${chatPart(entry)}`,
+      `${appearing(entry)}${agreementsOf(records, entry, shown)}${periodParts(records, entry, shown.query)}` +
+      `${documentsPart(records, entry)}`,
   };
 }
 
@@ -483,28 +486,22 @@ function appearing(entry: Someone): string {
   return part("Como aparece", `<div class="cards">${appearanceCards(appearancesIn(entry))}</div>${line}`);
 }
 
-/**
- * The money at the bank, when the entry appears there at all: the period control, then for the period what came in
- * and went out, counting only what counts, with what the owner said of the bank (`ownerSaid`), and the movements as the
- * money page's table, each with what it pays or the
- * documents it is near under its description (`movementLine`), or that there are none; for Outro with no days yet, how
- * to choose them.
- */
-function moneyPart(records: Records, entry: Someone, query: PeriodQuery): string {
+/** One period for the conversation and Dinheiro. The documents below them cover the whole record. */
+function periodParts(records: Records, entry: Someone, query: PeriodQuery): string {
   const said = ownerSaid(records.people, records.bank);
-  if (moneyWith(records.bank, entry, undefined, jobTimeZone, said).rows.length === 0) {
-    return "";
-  }
+  const all = moneyWith(records.bank, entry, undefined, jobTimeZone, said);
+  if (all.rows.length === 0 && seenOf(entry).chat === undefined) return "";
+  const control = `<div class="entry-period">${periodControl(query, { path: entryPath(entry), kept: [] })}</div>${notValidLine(query)}`;
   const { shown } = query;
-  const head =
-    '<div class="head has-period part-head"><h2 class="section-title">Dinheiro</h2>' +
-    `${periodControl(query, { path: entryPath(entry), kept: [] })}</div>${notValidLine(query)}`;
-  if (shown.kind === "nothing") {
-    return `<section class="person-part">${head}${chooseDays}</section>`;
-  }
-  const money = moneyWith(records.bank, entry, shown.kind === "days" ? shown.period : undefined, jobTimeZone, said);
-  const listed = money.rows.length === 0 ? noMovement : movementsTable(money.rows, "tudo", movementLine(records));
-  return `<section class="person-part">${head}${figures(figuresOf(money), "h3")}${listed}</section>`;
+  if (shown.kind === "nothing") return control + chooseDays;
+  const period = shown.kind === "days" ? shown.period : undefined;
+  const stream = streamWith(records, entry, period, daysTold);
+  const aside = movementLine(records);
+  const conversation = stream === undefined ? "" : conversationPart(records, stream, aside);
+  if (all.rows.length === 0) return control + conversation;
+  const money = moneyWith(records.bank, entry, period, jobTimeZone, said);
+  const listed = money.rows.length === 0 ? noMovement : movementsTable(money.rows, "tudo", aside);
+  return control + conversation + part("Dinheiro", figures(figuresOf(money), "h3") + listed);
 }
 
 /** What each pair of roles in a document is said as. */
@@ -534,20 +531,6 @@ function documentsPart(records: Records, entry: Someone): string {
     ];
   });
   return rows.length === 0 ? "" : part("Documentos", `<ul class="sheet rows">${rows.join("")}</ul>`);
-}
-
-/** How many messages the entry has in the chat, and from which day to which, in São Paulo; nothing when none. */
-function chatPart(entry: Someone): string {
-  const { chat } = seenOf(entry);
-  if (chat === undefined) {
-    return "";
-  }
-  const [from, to] = [chat.first, chat.last].map((instant) => formatDay(dayIn(instant, jobTimeZone)));
-  const when = from === to ? `em ${from}` : `de ${from} a ${to}`;
-  return part(
-    "Conversa",
-    `<p class="sheet chat-line">${counted(chat.messages, "mensagem", "mensagens")}, ${when}.</p>`,
-  );
 }
 
 /** A section of an entry's page: its heading, then its content. */

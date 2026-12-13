@@ -200,12 +200,12 @@ function foundIn(books: AskedBooks, told: DaysTold): readonly Found[] {
 export type DayAsk = { readonly of: DayOf; readonly day: Day; readonly ask: Ask };
 
 /**
- * The asks of the kind `kind` of the days of `books`: for each day record read whose day, as `dayOf` makes it from the
+ * The asks of the days of `books`, optionally restricted to `kind`: for each day record read whose day, as `dayOf` makes it from the
  * conversations kept with what was read of their files in the zone `told` names, is current (`dayStatusOf`, under the
- * hash `told` gives), each of its asks of that kind. The newest day first, the days of a day in the order the records
+ * hash `told` gives), each of its matching asks. The newest day first, the days of a day in the order the records
  * are kept, then the asks in the day's order.
  */
-export function currentAsks(books: AskedBooks, told: DaysTold, kind: AskKind): readonly DayAsk[] {
+export function currentAsks(books: AskedBooks, told: DaysTold, kind?: AskKind): readonly DayAsk[] {
   return books.days
     .toSorted((left, right) => right.day.localeCompare(left.day))
     .flatMap((record) => (record.state === "read" ? currentDayAsks(books, told, record, kind) : []));
@@ -216,7 +216,7 @@ function currentDayAsks(
   books: AskedBooks,
   told: DaysTold,
   record: Extract<DayRecord, { readonly state: "read" }>,
-  kind: AskKind,
+  kind: AskKind | undefined,
 ): readonly DayAsk[] {
   const day = dayOf(books.conversations, books.readings, { ...record, zone: told.zone });
   if (day === undefined) {
@@ -227,7 +227,7 @@ function currentDayAsks(
     return [];
   }
   const of = { source: record.source, conversation: record.conversation };
-  return record.reading.asks.filter((ask) => ask.kind === kind).map((ask) => ({ of, day, ask }));
+  return record.reading.asks.filter((ask) => kind === undefined || ask.kind === kind).map((ask) => ({ of, day, ask }));
 }
 
 /**
@@ -283,7 +283,7 @@ function keptMessages(conversations: Conversations, of: DayOf, id: string): read
 }
 
 /** The record of the document the attachment of `message` was read as, when its file was fetched and read. */
-function documentOf(books: AskedBooks, message: Message): ReadDocument | undefined {
+export function documentOf(books: AskedBooks, message: Message): ReadDocument | undefined {
   const file = attachmentRecordOf(books.conversations, message);
   const hash = file?.state === "fetched" ? file.hash : undefined;
   return books.readings.find((record): record is ReadDocument => record.hash === hash && record.state === "read");

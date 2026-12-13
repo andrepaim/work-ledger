@@ -260,7 +260,7 @@ shape only: who pays, how much, for which job; the rows are a ruled sheet with a
 left, with no shape tag, bar or date yet. Since slice 25b a row also lists the payments put towards it and offers
 those that may be of it, each with *É deste combinado*.
 
-Tabs:
+Since slice 30a the page uses a *Conversa* section before *Dinheiro*. Both share the chosen period. A document opens from the message that brought it, and a request links to its question or decision. The tabs below describe the longer-term design.
 
 - **Linha do tempo** (default). The conversation and the money as one chronological stream, newest last, grouped by day:
   chat bubbles (theirs left, the owner's right), and between them, in the centre column, **fact cards**: a transfer (amount,

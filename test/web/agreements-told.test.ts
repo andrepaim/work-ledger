@@ -632,3 +632,19 @@ describe("accept-addresses-hold-no-names: an agreement told is named in an addre
     ).toBe(true);
   });
 });
+
+it("accept-conversation-links: a agreements-told question on the timeline follows the decision and its undo", async () => {
+  const records = settling();
+  const page = (books: Records) => mainAt(contractorAt, books);
+  expect(await page(records)).toContain(`valor combinado · <a href="${stageAt}?tipo=pedidos">Responder em Pedidos</a>`);
+  const yes = answer(records, "confirmar").after;
+  expect(await page(yes)).toContain(
+    `valor combinado · <a href="/conferir/${answeredCode}?tipo=decididas">Combinado registrado.</a>`,
+  );
+  expect(await page(answer(records, "recusar").after)).toContain(
+    `valor combinado · <a href="/conferir/${answeredCode}?tipo=decididas">Anotado: não é um combinado.</a>`,
+  );
+  expect(await page(decide(yes, "settled-amount:pedido-1", 2))).toContain(
+    `valor combinado · <a href="/conferir/${answeredCode}?tipo=pedidos">Responder em Pedidos</a>`,
+  );
+});

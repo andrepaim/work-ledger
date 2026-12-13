@@ -447,7 +447,7 @@ describe("accept-person-page: /pessoas/<code of a key> is one entry: who, whethe
     expect(String(answer.body)).toContain("<title>Página não encontrada · Work Ledger</title>");
   });
 
-  it("shows nothing of balances, roles or a timeline, not even as a zero, and what was agreed only under Combinados", async () => {
+  it("shows no invented balance or role, and what was agreed only under Combinados", async () => {
     for (const key of ["p:person:marina", contractorKey, depotKey, postKey]) {
       expect(await mainAt(entryAt(key))).not.toMatch(
         /Saldo|Acordo|Papel|Linha do tempo|Extrato|Pagamento em dinheiro/i,
@@ -461,7 +461,7 @@ describe("accept-person-money: an entry's page shows its money at the bank in a 
     const page = await mainAt(marinaPath);
 
     expect(page).toContain(
-      '<section class="person-part"><div class="head has-period part-head"><h2 class="section-title">Dinheiro</h2>' +
+      '<div class="entry-period">' +
         `<div class="period"><div class="seg" role="group" aria-label="Período"><a href="${marinaPath}?periodo=dia">Dia</a>`,
     );
     expect(page).toContain(`<a href="${marinaPath}?periodo=total" aria-current="true">Total</a>`);
@@ -506,12 +506,99 @@ describe("accept-person-documents-and-chat: an entry's page lists its documents,
     expect(await mainAt(entryAt(depotKey))).toContain("14/01/2026 · como recebedor</span>");
   });
 
-  it("says how many messages the entry has in the chat and from which day to which, in São Paulo", async () => {
-    expect(await mainAt(marinaPath)).toContain(
-      '<section class="person-part"><h2 class="section-title">Conversa</h2>' +
-        '<p class="sheet chat-line">2 mensagens, de 05/01/2026 a 09/01/2026.</p></section></main>',
+  it("accept-conversation-page: interleaves the whole group and the person's bank cards under one period", async () => {
+    const page = await mainAt(marinaPath);
+    expect(page.match(/aria-label="Período"/g)).toHaveLength(1);
+    expect(page).toMatch(/Combinados<.*entry-period.*id="conversa".*Dinheiro<.*Documentos</);
+    const stream = page.split('id="conversa"')[1]?.split("</section>")[0] ?? "";
+    expect(stream).toContain(
+      '<h2 class="section-title">Conversa</h2><p class="note">4 mensagens e 2 movimentos no período.</p>',
     );
-    expect(await mainAt(entryAt(strangerKey))).toContain('<p class="sheet chat-line">1 mensagem, em 08/01/2026.</p>');
+    expect(stream).toMatch(
+      /05\/01\/2026.*Bom dia.*09:10.*06\/01\/2026.*5\.000,00.*08\/01\/2026.*Remetente sem nome.*09\/01\/2026.*200,00.*Nota da brita.*23:30/,
+    );
+    expect(stream).toContain(`<a class="sender" href="${entryAt(contractorKey)}">Empreiteiro Inventado</a>`);
+    expect(stream).toContain(
+      `<a class="chat-file" href="/documentos/${contents.gravel}">Recibo · ${reais("480,00")}</a>`,
+    );
+    expect(stream).not.toContain("Marina");
+    expect(stream).toContain('</li></ol><h3 class="chat-day">06/01/2026</h3>');
+    expect(stream).toContain('</li><li class="bubble"><strong>');
+    expect(stream.match(/No banco/g)).toHaveLength(2);
+    expect(stream.match(/class="sheet pair-move"/g)).toHaveLength(2);
+    expect(stream).not.toContain("Total que conta");
+  });
+
+  it("accept-conversation-page: uses local dates, counts only the kinds present and shares the period with Dinheiro", async () => {
+    for (const [day, expected] of [
+      ["05", "1 mensagem no período."],
+      ["06", "1 movimento no período."],
+      ["09", "2 mensagens e 1 movimento no período."],
+      ["10", "Nada nesta conversa no período."],
+    ]) {
+      const page = await mainAt(`${marinaPath}?de=2026-01-${day}&ate=2026-01-${day}`);
+      expect(page).toContain(`<p class="note">${expected}</p>`);
+      expect(page.includes("23:30")).toBe(day === "09");
+      expect(page.includes("Movimento inventado")).toBe(day === "06" || day === "09");
+      expect(page.includes('class="chat-day"')).toBe(day !== "10");
+    }
+    expect(await mainAt(entryAt(strangerKey))).toContain("4 mensagens no período.");
+    expect(await mainAt(entryAt(depotKey))).not.toContain("entry-period");
+    expect(await mainAt(`${marinaPath}?periodo=outro`)).not.toMatch(/id="conversa"|<h2 class="section-title">Dinheiro/);
+  });
+
+  it("accept-conversation-page: marks replies and forwards and keeps captions with files that have no reading", async () => {
+    const message = said(10, "2026-01-08T12:00:00Z", marinaChat, "Marina");
+    const other = {
+      ...message,
+      message: "owner",
+      fromOwner: true,
+      quotes: "private-id",
+      forwarded: true,
+      text: undefined,
+      attachment: {
+        kind: "audio" as const,
+        caption: "Voz & som",
+        fileName: undefined,
+        mimeType: undefined,
+        onMachine: false,
+      },
+    };
+    const page = await mainAt(marinaPath, {
+      ...town(),
+      conversations: { imports: [], observations: [kept(message), kept(other)], attachments: [] },
+    });
+    expect(page).toContain('<li class="bubble"><p class="words">Bom dia</p><span class="chat-time">09:00</span>');
+    expect(page).toContain(
+      '<li class="bubble mine"><span class="chat-meta">respondendo a uma mensagem</span><span class="chat-meta">encaminhada</span><p class="words">Voz &amp; som</p><span class="chat-file">Áudio</span>',
+    );
+    expect(page).not.toContain("private-id");
+  });
+
+  it.each([
+    ["image", "Imagem"],
+    ["video", "Vídeo"],
+    ["other", "Anexo"],
+    ["document", "Documento"],
+  ] as const)("shows an unread %s without inventing a caption or a document link", async (kind, label) => {
+    const message = {
+      ...gravel,
+      text: undefined,
+      attachment: { kind, caption: undefined, fileName: undefined, mimeType: undefined, onMachine: false },
+    };
+    const page = await mainAt(entryAt(contractorKey), recordsOf({ observations: [kept(message)] }));
+    expect(page).toContain(
+      `<li class="bubble"><span class="chat-file">${label}</span><span class="chat-time">12:05</span></li>`,
+    );
+    expect(page).not.toContain("undefined");
+  });
+
+  it("leaves the amount off the file link when the receipt was read without one", async () => {
+    const page = await mainAt(marinaPath, {
+      ...town(),
+      readings: [readFile(contents.gravel, readingOf({ total: absent }))],
+    });
+    expect(page).toContain(`<a class="chat-file" href="/documentos/${contents.gravel}">Recibo</a>`);
   });
 
   it("leaves out the documents and the chat of an entry in neither", async () => {
@@ -604,7 +691,13 @@ describe("accept-person-documents-and-chat: an entry's documents, each as which 
     const post = await mainAt(entryAt(postKey));
 
     expect(contractor).toMatch(
-      /<p class="ids-line">Reconhecido por: quem escreve na conversa<\/p><\/section><section class="person-part"><h2 class="section-title">Conversa<\/h2><p class="sheet chat-line">1 mensagem, em 09\/01\/2026\.<\/p><\/section><\/main>$/,
+      /quem escreve na conversa<\/p><\/section><div class="entry-period">.*id="conversa".*<\/section><\/main>$/,
+    );
+    expect(await mainAt(entryAt(depotKey))).toContain(
+      '</section><section class="person-part"><h2 class="section-title">Documentos</h2>',
+    );
+    expect(post).toContain(
+      'tudo o que foi importado</p></div></div><section class="person-part"><h2 class="section-title">Dinheiro</h2>',
     );
     expect(post).toMatch(/<\/tfoot><\/table><\/div><\/section><\/main>$/);
   });
@@ -670,7 +763,8 @@ describe("accept-movement-near-documents: a movement in an entry's money says wh
     });
     const descriptions = [...page.matchAll(/<td class="desc" role="cell">(.*?)<\/td>/g)].map((match) => match[1]);
 
-    expect(descriptions).toEqual([
+    expect(descriptions.slice(0, 3)).toEqual(descriptions.slice(3).reverse());
+    expect(descriptions.slice(3)).toEqual([
       'Movimento inventado<span class="bank-text">MOVIMENTO INVENTADO</span>' +
         `<span class="near">Parece com: <a href="/documentos/${contents.gravel}#no-banco">Recibo de 14/01/2026</a></span>`,
       'Movimento inventado<span class="bank-text">MOVIMENTO INVENTADO</span>',
@@ -681,7 +775,7 @@ describe("accept-movement-near-documents: a movement in an entry's money says wh
 
 describe("accept-person-money: Outro with no days yet", () => {
   it("says how to choose the days, under the period control", async () => {
-    expect(await mainAt(`${marinaPath}?periodo=outro`)).toContain(`</div>${chooseDays}</section>`);
+    expect(await mainAt(`${marinaPath}?periodo=outro`)).toContain(`</div>${chooseDays}`);
   });
 });
 

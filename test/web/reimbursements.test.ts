@@ -688,3 +688,31 @@ describe("accept-reimbursement-asked: a day the run of readings keeps is current
     store.close();
   });
 });
+
+it("accept-conversation-links: a reimbursements question on the timeline follows the decision and its undo", async () => {
+  const records = asking();
+  const page = (books: Records) => mainAt(contractorAt, books);
+  expect(await page(records)).toContain(
+    `pediu reembolso · <a href="${gravelAt}?tipo=pedidos">Responder em Pedidos</a>`,
+  );
+  const yes = answer(records, "confirmar").after;
+  expect(await page(yes)).toContain(
+    `pediu reembolso · <a href="/conferir/${answeredCode}?tipo=decididas">Reembolso registrado.</a>`,
+  );
+  expect(await page(answer(records, "recusar").after)).toContain(
+    `pediu reembolso · <a href="/conferir/${answeredCode}?tipo=decididas">Anotado: não é reembolso.</a>`,
+  );
+  expect(await page(decide(yes, "reimbursed:pedido-1", 2))).toContain(
+    `pediu reembolso · <a href="/conferir/${answeredCode}?tipo=pedidos">Responder em Pedidos</a>`,
+  );
+});
+
+it("accept-conversation-links: one message may say two things before either has a question", async () => {
+  const page = await mainAt(
+    contractorAt,
+    asking({ items: [], asks: { "2026-10-19": [gravelAsk({ kind: "payment-request", saidIn: [2] }), gravelAsk()] } }),
+  );
+  expect(page).toContain(
+    '<p class="asked-line"><span>pediu um pagamento</span></p><p class="asked-line"><span>pediu reembolso</span></p>',
+  );
+});

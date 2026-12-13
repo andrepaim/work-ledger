@@ -709,3 +709,21 @@ describe("accept-addresses-hold-no-names: a payment told is named in an address 
     expect(payment().id).toBe("bank-payment:told");
   });
 });
+
+it("accept-conversation-links: a notices question on the timeline follows the decision and its undo", async () => {
+  const records = telling();
+  const page = (books: Records) => mainAt(contractorAt, books);
+  expect(await page(records)).toContain(
+    `avisou um pagamento · <a href="${toldAt}?tipo=pedidos">Responder em Pedidos</a>`,
+  );
+  const yes = answer(records, "confirmar").after;
+  expect(await page(yes)).toContain(
+    `avisou um pagamento · <a href="/conferir/${answeredCode}?tipo=decididas">Pagamento ligado a 3 itens.</a>`,
+  );
+  expect(await page(answer(records, "recusar").after)).toContain(
+    `avisou um pagamento · <a href="/conferir/${answeredCode}?tipo=decididas">Anotado: não foi isso.</a>`,
+  );
+  expect(await page(decide(yes, "told:pedido-1", 2))).toContain(
+    `avisou um pagamento · <a href="/conferir/${answeredCode}?tipo=pedidos">Responder em Pedidos</a>`,
+  );
+});
