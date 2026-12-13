@@ -674,7 +674,7 @@ const parameters = [
   `dia=${day}`,
   `de=${day}`,
   `ate=${day}`,
-  "filtro=(?:tudo|entradas|saidas|suas-contas|cartao)",
+  "filtro=(?:tudo|sem-explicacao|sugeridos|entradas|saidas|suas-contas|cartao)",
 ].join("|");
 
 const shape = new RegExp(

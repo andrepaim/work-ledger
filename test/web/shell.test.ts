@@ -262,6 +262,8 @@ describe("accept-shell-on-every-page: every page carries the navigation, marks i
           ...["dia", "semana", "15dias", "mes", "total", "outro"].flatMap((period) =>
             [
               "",
+              "&filtro=sem-explicacao",
+              "&filtro=sugeridos",
               "&filtro=entradas",
               "&filtro=saidas",
               "&filtro=suas-contas",

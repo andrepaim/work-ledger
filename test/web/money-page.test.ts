@@ -222,6 +222,8 @@ describe("accept-money-screen: the page lists the period's movements and says wh
         `e ${amountOf("R$ 800,00")} saíram. <a href="/dinheiro${days}&amp;filtro=suas-contas">Ver</a></p>` +
         '<div class="chips" role="group" aria-label="Filtrar movimentos">' +
         `<a href="/dinheiro${days}" aria-current="true">Tudo</a>` +
+        `<a href="/dinheiro${days}&amp;filtro=sem-explicacao">Sem explicação</a>` +
+        `<a href="/dinheiro${days}&amp;filtro=sugeridos">Sugeridos</a>` +
         `<a href="/dinheiro${days}&amp;filtro=entradas">Entradas</a>` +
         `<a href="/dinheiro${days}&amp;filtro=saidas">Saídas</a>` +
         `<a href="/dinheiro${days}&amp;filtro=suas-contas">Entre suas contas</a>` +
@@ -464,6 +466,8 @@ describe("accept-money-filters: what each filter lists and what its foot row add
     expect(await pageAt(`${theWeek}&filtro=saidas`)).toContain(
       '<div class="chips" role="group" aria-label="Filtrar movimentos">' +
         '<a href="/dinheiro?de=2026-01-05&amp;ate=2026-01-11">Tudo</a>' +
+        '<a href="/dinheiro?de=2026-01-05&amp;ate=2026-01-11&amp;filtro=sem-explicacao">Sem explicação</a>' +
+        '<a href="/dinheiro?de=2026-01-05&amp;ate=2026-01-11&amp;filtro=sugeridos">Sugeridos</a>' +
         '<a href="/dinheiro?de=2026-01-05&amp;ate=2026-01-11&amp;filtro=entradas">Entradas</a>' +
         '<a href="/dinheiro?de=2026-01-05&amp;ate=2026-01-11&amp;filtro=saidas" aria-current="true">Saídas</a>' +
         '<a href="/dinheiro?de=2026-01-05&amp;ate=2026-01-11&amp;filtro=suas-contas">Entre suas contas</a>' +
@@ -491,14 +495,22 @@ describe("accept-money-filters: what each filter lists and what its foot row add
   });
 
   it("splits the engine's rows into Entradas, Saídas and Entre suas contas, lists the card's under No cartão, and adds up each filter's foot", async () => {
-    const filters: readonly MoneyFilter[] = ["tudo", "entradas", "saidas", "suas-contas", "cartao"];
+    const filters: readonly MoneyFilter[] = [
+      "tudo",
+      "entradas",
+      "saidas",
+      "suas-contas",
+      "cartao",
+      "sem-explicacao",
+      "sugeridos",
+    ];
 
     await fc.assert(
       fc.asyncProperty(someMovements, someQuery, async (movements, query) => {
         const bank = bankOf(movements, { from: "2026-01-01", to: "2026-01-31" });
         const { rows } = engineFor(bank, query);
         const pages = await Promise.all(filters.map((filter) => pageAt(`${query}&filtro=${filter}`, bank, january)));
-        const [all, entering, leaving, between, onCard] = pages.map(listedIn);
+        const [all, entering, leaving, between, onCard, unexplained, suggested] = pages.map(listedIn);
         const described = (keep: (row: (typeof rows)[number]) => boolean) =>
           rows.filter(keep).map((row) => row.movement.description);
 
@@ -506,6 +518,8 @@ describe("accept-money-filters: what each filter lists and what its foot row add
         expect(leaving).toEqual(described((row) => row.own === undefined && row.movement.direction === "out"));
         expect(between).toEqual(described((row) => row.own !== undefined));
         expect(onCard).toEqual(described((row) => row.movement.accountKind === "card"));
+        expect(unexplained).toEqual(described((row) => row.own === undefined));
+        expect(suggested).toEqual([]);
         expect([...(entering ?? []), ...(leaving ?? []), ...(between ?? [])].toSorted()).toEqual(all?.toSorted());
 
         filters.forEach((filter, index) => {
@@ -705,6 +719,8 @@ describe("accept-money-period-in-address: the period is in the address, the pres
       ),
       filter: fc.constantFrom(
         "",
+        "filtro=sem-explicacao",
+        "filtro=sugeridos",
         "filtro=entradas",
         "filtro=saidas",
         "filtro=suas-contas",
@@ -739,7 +755,7 @@ describe("accept-money-period-in-address: the period is in the address, the pres
           reach === "" ? [] : [expect.objectContaining({ choice: "total", filter: asked.filter })],
         );
         const ownLink = page.includes("fora dessas somas") ? 1 : 0;
-        expect(others.length).toBe(asked.shown.kind === "nothing" ? 3 : 8 + ownLink);
+        expect(others.length).toBe(asked.shown.kind === "nothing" ? 3 : 10 + ownLink);
         expect(others.map(readLink).map(({ filter: _filter, ...kept }) => kept)).toEqual(others.map(() => wanted));
       }),
     );
@@ -865,7 +881,7 @@ describe("accept-pending-cards-shown: Dinheiro shows provisional purchases separ
     expect(html).not.toContain("Nenhum movimento com este filtro");
     expect(await pageAt("?periodo=dia", bank)).not.toContain(title);
     expect(await pageAt("?periodo=outro", bank)).not.toContain(title);
-    for (const filter of ["entradas", "saidas", "suas-contas"]) {
+    for (const filter of ["sem-explicacao", "sugeridos", "entradas", "saidas", "suas-contas"]) {
       expect(await pageAt(`?periodo=total&filtro=${filter}`, bank)).not.toContain(title);
     }
     const after = accepted(recordImport(bank, reading("later", [latest])));

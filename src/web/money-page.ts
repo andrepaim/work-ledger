@@ -2,11 +2,13 @@ import type { Bank, Movement } from "../core/bank.ts";
 import { jobTimeZone } from "../core/days.ts";
 import { type Centavos, centavos, sum } from "../core/money.ts";
 import { type BankOwn, currentRows, type MoneyRow, type Own, type OwnerSaid } from "../core/money-moved.ts";
+import type { Records } from "../store/rows.ts";
 import { moneyTabs } from "./aging-page.ts";
 import { formatDay, formatTime } from "./format.ts";
-import { amount, bankBadge, escapeHtml, signedAmount } from "./markup.ts";
+import { amount, bankBadge, escapeHtml, signedAmount, suggestedBadge } from "./markup.ts";
 import { counts, type Figure, listedBy, movements, periodMoney } from "./money-period.ts";
 import { filterAddress, filterPairs, type MoneyFilter, type MoneyQuery, moneyFilters } from "./money-query.ts";
+import { type MovementStatus, movementStatus } from "./movement-status.ts";
 import { notValidLine, periodHead } from "./period-control.ts";
 import type { Page } from "./shell.ts";
 
@@ -20,6 +22,8 @@ const sourceNames: Readonly<Record<Movement["source"], string>> = { saldo: "Sald
 
 const filterLabels: Readonly<Record<MoneyFilter, string>> = {
   tudo: "Tudo",
+  "sem-explicacao": "Sem explicação",
+  sugeridos: "Sugeridos",
   entradas: "Entradas",
   saidas: "Saídas",
   "suas-contas": "Entre suas contas",
@@ -37,16 +41,17 @@ const whyWords: Readonly<Record<BankOwn["why"], string>> = {
 export type Aside = (row: MoneyRow) => string;
 
 /**
- * The money page for `bank`, with what the owner said of it (`ownerSaid`), showing what `query` asks for, each row of
+ * The money page for `records`, with what the owner said of it (`ownerSaid`), showing what `query` asks for, each row of
  * its table with its `aside`.
  */
-export function moneyPage(bank: Bank, said: OwnerSaid, query: MoneyQuery, aside: Aside): Page {
+export function moneyPage(records: Records, said: OwnerSaid, query: MoneyQuery, aside: Aside): Page {
+  const { bank } = records;
   const head = periodHead("Dinheiro", undefined, query, { path: "/dinheiro", kept: filterPairs(query.filter) });
   const money = periodMoney(bank, said, query, (each) => figures(each, "h2"));
   const listed =
     money.moved === undefined
       ? ""
-      : `${chips(query)}${listing(money.moved.rows, query.filter, aside, pendingSection(bank, query))}`;
+      : `${chips(query)}${listing(records, money.moved.rows, query.filter, aside, pendingSection(bank, query))}`;
   return {
     title: "Dinheiro",
     screen: "money",
@@ -75,12 +80,35 @@ function chips(query: MoneyQuery): string {
 }
 
 /** The rows `filter` lists, in the engine's order, as `movementsTable` draws them; or that there are none. */
-function listing(rows: readonly MoneyRow[], filter: MoneyFilter, aside: Aside, pending: string): string {
-  const listed = rows.filter(listedBy[filter]);
-  if (listed.length !== 0) {
-    return movementsTable(listed, filter, aside) + pending;
+function listing(
+  records: Records,
+  rows: readonly MoneyRow[],
+  filter: MoneyFilter,
+  aside: Aside,
+  pending: string,
+): string {
+  if (filter === "sem-explicacao" || filter === "sugeridos") {
+    const classify = movementStatus(records);
+    const listed = rows.flatMap((row) => {
+      const status = classify(row);
+      return status?.kind === filter ? [{ row, aside: aside(row) + statusLine(status) }] : [];
+    });
+    if (listed.length !== 0) return `<div class="sheet table">${moneyTable(listed, filter)}</div>`;
+  } else {
+    const listed = rows.filter(listedBy[filter]);
+    if (listed.length !== 0) return movementsTable(listed, filter, aside) + pending;
   }
   return pending || (rows.length === 0 ? noMovement : '<p class="sheet empty">Nenhum movimento com este filtro.</p>');
+}
+
+function statusLine(status: MovementStatus): string {
+  if (status.kind === "sem-explicacao")
+    return '<span class="near"><span class="badge ask">Sem explicação</span></span>';
+  const links = status.links.map((address, index) => {
+    const label = status.links.length === 1 ? "Conferir" : `Conferir ${index + 1}`;
+    return `<a href="${escapeHtml(address)}">${label}</a>`;
+  });
+  return `<span class="near">${suggestedBadge()} ${links.join(" · ")}</span>`;
 }
 
 /** A provisional purchase has no posted proof, matching links or share in either figure. */

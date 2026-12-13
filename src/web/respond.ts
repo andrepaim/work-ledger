@@ -137,8 +137,7 @@ export async function respond(records: Records, view: View, request: Request): P
     const said = ownerSaid(records.people, records.bank);
     return page(
       frame,
-      agingPage(records, request.query, query, view.today) ??
-        moneyPage(records.bank, said, query, movementLine(records)),
+      agingPage(records, request.query, query, view.today) ?? moneyPage(records, said, query, movementLine(records)),
     );
   }
   return detailAnswer(records, view, frame, request);

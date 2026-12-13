@@ -12,8 +12,10 @@ import { filterAddress, type MoneyFilter, type MoneyQuery, periodAddress } from 
 /** Whether a row counts as money in or out: it is not between the owner's own accounts. */
 export const counts = (row: MoneyRow) => row.own === undefined;
 
-/** What each filter of the money page lists of the period's rows. */
-export const listedBy: Readonly<Record<MoneyFilter, (row: MoneyRow) => boolean>> = {
+/** Filters that can be decided from a single row of the bank statement. */
+export const listedBy: Readonly<
+  Record<Exclude<MoneyFilter, "sem-explicacao" | "sugeridos">, (row: MoneyRow) => boolean>
+> = {
   tudo: () => true,
   entradas: (row) => counts(row) && row.movement.direction === "in",
   saidas: (row) => counts(row) && row.movement.direction === "out",

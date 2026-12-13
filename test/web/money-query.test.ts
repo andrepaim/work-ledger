@@ -19,7 +19,15 @@ const month = { kind: "days", period: { from: "2026-01-01", to: today } } as con
 const read = (search: string) => moneyQueryOf(search, today);
 
 const choices: readonly PeriodChoice[] = ["dia", "semana", "15dias", "mes", "total", "outro"];
-const filters: readonly MoneyFilter[] = ["tudo", "entradas", "saidas", "suas-contas", "cartao"];
+const filters: readonly MoneyFilter[] = [
+  "tudo",
+  "sem-explicacao",
+  "sugeridos",
+  "entradas",
+  "saidas",
+  "suas-contas",
+  "cartao",
+];
 
 /** The query the page reads from `address`, an address the page wrote. */
 const readBack = (address: string) => {
@@ -142,7 +150,7 @@ describe("accept-money-period-in-address: the period and the filter are read fro
   });
 
   it.each([
-    ["an unknown filter", "?filtro=sugeridos"],
+    ["an unknown filter", "?filtro=inexistente"],
     ["a filter in capitals", "?filtro=TUDO"],
     ["an empty filter", "?filtro="],
     ["a filter written as its label", "?filtro=Sa%C3%ADdas"],

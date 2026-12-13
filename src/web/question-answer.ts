@@ -13,7 +13,7 @@ import { formatDay } from "./format.ts";
 import { amount, escapeHtml } from "./markup.ts";
 import { figures, moneyTable, noMovement } from "./money-page.ts";
 import { figuresOf, link, listedBy } from "./money-period.ts";
-import { filterPairs, type MoneyFilter, periodAddress } from "./money-query.ts";
+import { filterPairs, periodAddress } from "./money-query.ts";
 import { peopleAddress, personPath } from "./people-query.ts";
 import { addressOf } from "./period-query.ts";
 
@@ -44,7 +44,11 @@ export function answerOf(records: Records, filters: Answer): string {
   }
 }
 
-function moved(records: Records, { entry, period, job, label, openPerson }: Answer, filter: MoneyFilter): string {
+function moved(
+  records: Records,
+  { entry, period, job, label, openPerson }: Answer,
+  filter: "tudo" | "entradas" | "saidas",
+): string {
   const { bank } = records;
   const { importedTo } = bankReach(bank);
   if (importedTo === undefined) return '<p class="sheet empty">Nenhum extrato importado ainda.</p>';

@@ -340,6 +340,11 @@ moved in the period, and *A receber* and *A pagar* show what was open at its end
   expands to its open parts. A foot row with totals.
 - **A pagar.** The same, mirrored, in `--pay`.
 
+*As built for movement filters.* *Entre suas contas* and *No cartão* are also available. Among counted movements
+without a current payment link, *Sugeridos* shows a unique pair or an open, applicable proposal to link or replace
+bank evidence. *Conferir* opens the corresponding question. *Sem explicação* shows the rest, including movements
+that resemble several documents. Provisional purchases on a card stay out of both filters until posted.
+
 *As built in slice 32c.* The balance views use the **current** confirmed open amounts. The period end is a reference
 for classifying maturities. A due date alone cannot establish when a charge first existed or when all changes to
 its allocations took effect. *Sem data* groups balances without a known due date. Expanding a person shows the

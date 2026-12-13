@@ -12,7 +12,15 @@ import {
 // and the movements they list. It reads `filtro`, by its first value, beside the period.
 
 /** The filters of the movements, as the address names them, in the order the page shows them. */
-export const moneyFilters = ["tudo", "entradas", "saidas", "suas-contas", "cartao"] as const;
+export const moneyFilters = [
+  "tudo",
+  "sem-explicacao",
+  "sugeridos",
+  "entradas",
+  "saidas",
+  "suas-contas",
+  "cartao",
+] as const;
 export type MoneyFilter = (typeof moneyFilters)[number];
 
 /** What the address asks of the money page: the period, and the movements listed. */

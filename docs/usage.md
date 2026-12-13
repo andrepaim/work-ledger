@@ -210,6 +210,11 @@ Transfers between your own accounts, including credit card bill payments and inv
 separately from incoming and outgoing money. Use **Entre suas contas** to inspect them. **Parece com** links a
 possible match to its document. **Pago** and **Recebido** identify confirmed links.
 
+Use **Sugeridos** for unlinked movements with a single eligible document match or a proposed bank link you can
+still confirm. Choose **Conferir** on a row to inspect the question in **A conferir**. **Sem explicação** shows
+the remaining unlinked movements that count toward the totals. A row can still say **Parece com** when more
+than one match is possible. Both filters keep the period totals at the top and sum the visible rows at the foot.
+
 Under **Tudo** and **No cartão**, pending purchases are marked **Pendente**. They stay out of totals, matches
 and payment evidence. Refresh the same period to pick up a purchase that posts or disappears. If the original
 import only counted pending entries, import those dates again.
